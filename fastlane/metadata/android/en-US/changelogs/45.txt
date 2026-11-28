@@ -1,0 +1,3 @@
+- Each signal path step is marked 1:1 or Altered (server 5.22.0, renderer 0.18.0)
+- The bit-perfect badge stays on when every step keeps every bit
+- Room EQ shows as off while the renderer's Direct output is on

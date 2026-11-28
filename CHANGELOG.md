@@ -8,6 +8,19 @@ Do not hard-wrap the notes: GitHub renders a newline inside a release body as
 a line break, so a wrapped sentence arrives broken. One line per bullet or
 paragraph, however long; blank lines separate paragraphs.
 
+## 0.30.0
+
+Each step of the signal path says whether it keeps every bit, and the bit-perfect badge stays on a track that is only zero-padded or passed exactly through room correction's float stage. Works with server 5.19.0 or later. The marks need server 5.22.0 and renderer 0.18.0; with an older server or renderer every step reads Altered, and the badge behaves as before. Upgrade to this release with renderer 0.18.0: that renderer describes a path for every track, and 0.29.0 hides the badge whenever there is one.
+
+### Added
+- Each step of the signal path, in the stream info and in renderer settings' playback chain, is marked with a grey 1:1 when it keeps every bit or a light-blue ≈ Altered when it changes the samples (server 5.22.0, renderer 0.18.0).
+- The path shows each change of form the renderer reports: the float round trip through room correction, back to integer, zero-padding into a wider container, repacking, mono copied to both speakers, and the software volume, whose mark follows the slider.
+
+### Changed
+- The bit-perfect badge is withheld only when a step alters the samples, no longer whenever there is a signal path.
+- The stream info dialog says Altered instead of Processed.
+- Room EQ shows as off, and does not open, while the renderer's Direct output is on.
+
 ## 0.29.0
 
 Works with server 5.19.0 or later. Favourites, the thumb-down, Keep playing and similar tracks in the queue need a server speaking REST API 0.27; Room EQ's headroom modes, signed gain and FIR plotting need REST API 0.26, and importing a REW profile needs REST API 0.25 — against an older server none of these show, as before.
