@@ -92,7 +92,7 @@ class _LibraryActivityLineState extends ConsumerState<LibraryActivityLine> {
                 style: ButtonStyle(
                   minimumSize: const WidgetStatePropertyAll(Size(48, 48)),
                   padding: const WidgetStatePropertyAll(
-                    EdgeInsets.symmetric(horizontal: 14),
+                    EdgeInsets.symmetric(horizontal: 16),
                   ),
                   shape: const WidgetStatePropertyAll(StadiumBorder()),
                   textStyle: WidgetStatePropertyAll(
@@ -119,7 +119,7 @@ class _LibraryActivityLineState extends ConsumerState<LibraryActivityLine> {
                   mainAxisSize: MainAxisSize.min,
                   children: [
                     const _ActivityRing(size: 18),
-                    const SizedBox(width: 10),
+                    const SizedBox(width: 8),
                     const Flexible(child: Text('Updating library')),
                     const SizedBox(width: 4),
                     Icon(
