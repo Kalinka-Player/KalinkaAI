@@ -352,11 +352,12 @@ class _CustomiseLine extends StatelessWidget {
             onPressed: onCustomise,
             style: TextButton.styleFrom(
               foregroundColor: KalinkaColors.textPrimary,
+              iconColor: KalinkaColors.textSecondary,
               minimumSize: const Size(48, 48),
               padding: const EdgeInsets.symmetric(horizontal: 8),
               textStyle: KalinkaFonts.sans(
                 fontSize: KalinkaTypography.baseSize + 1,
-                fontWeight: FontWeight.w600,
+                fontWeight: FontWeight.w500,
               ),
             ),
             icon: const Icon(Icons.tune, size: 18),
@@ -393,7 +394,7 @@ class _PinHint extends StatelessWidget {
               const SizedBox(width: 10),
               Flexible(
                 child: Text(
-                  'Pin any catalogue or saved search to see it here.',
+                  'Pin any catalog or saved search to see it here.',
                   style: KalinkaTextStyles.trackRowSubtitle.copyWith(
                     fontSize: KalinkaTypography.baseSize + 3,
                     color: KalinkaColors.textSecondary,
@@ -412,6 +413,7 @@ class _PinHint extends StatelessWidget {
             minimumSize: const Size(48, 48),
             padding: const EdgeInsets.symmetric(horizontal: 16),
             foregroundColor: KalinkaColors.textPrimary,
+            iconColor: KalinkaColors.textSecondary,
             textStyle: KalinkaFonts.sans(
               fontSize: KalinkaTypography.baseSize + 3,
               fontWeight: FontWeight.w500,
