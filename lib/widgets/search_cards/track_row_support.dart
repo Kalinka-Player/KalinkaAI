@@ -129,14 +129,16 @@ class MatchBadge extends StatelessWidget {
       padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
       decoration: BoxDecoration(
         color: KalinkaColors.accentSubtle,
-        borderRadius: BorderRadius.circular(5),
+        borderRadius: BorderRadius.circular(4),
         border: Border.all(color: KalinkaColors.accentBorder),
       ),
       child: Text(
         'EXACT NAME',
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
         style: KalinkaFonts.mono(
-          fontSize: KalinkaTypography.baseSize - 3,
-          fontWeight: FontWeight.w700,
+          fontSize: KalinkaTypography.baseSize - 1,
+          fontWeight: FontWeight.w600,
           letterSpacing: 1.2,
           color: KalinkaColors.accentTint,
         ),
@@ -176,7 +178,7 @@ class TrackRowTrailing extends StatelessWidget {
 List<Widget> matchBadge(BrowseItem item) => item.match?.tier == MatchTier.exact
     ? const [
         Align(alignment: Alignment.centerLeft, child: MatchBadge()),
-        SizedBox(height: 3),
+        SizedBox(height: 4),
       ]
     : const [];
 
@@ -189,7 +191,7 @@ TextSpan entityTypeSubtitle(String type, String rest) {
     children: [
       TextSpan(
         text: type,
-        style: const TextStyle(fontWeight: FontWeight.w700),
+        style: const TextStyle(fontWeight: FontWeight.w600),
       ),
       if (rest.isNotEmpty) TextSpan(text: ' · $rest'),
     ],

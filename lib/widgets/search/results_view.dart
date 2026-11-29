@@ -7,6 +7,7 @@ import '../../providers/listing_presentation_provider.dart';
 import '../../providers/search_session_provider.dart';
 import '../../theme/app_theme.dart';
 import '../browse_filters/filters_match_nothing.dart';
+import '../failure_note.dart';
 import '../fast_scroller.dart';
 import '../search_cards/artwork_grid_card.dart';
 import 'browse_visit_scope.dart';
@@ -108,15 +109,10 @@ class _ResultsViewState extends ConsumerState<ResultsView> {
               else if (session.searchError != null)
                 SliverToBoxAdapter(
                   child: Padding(
-                    padding: const EdgeInsets.symmetric(
-                      vertical: 16,
-                      horizontal: 4,
-                    ),
-                    child: Text(
-                      session.searchError!,
-                      style: KalinkaTextStyles.trackRowSubtitle.copyWith(
-                        color: KalinkaColors.actionDelete,
-                      ),
+                    padding: const EdgeInsets.symmetric(vertical: 16),
+                    child: Semantics(
+                      liveRegion: true,
+                      child: FailureNote(message: session.searchError!),
                     ),
                   ),
                 )
