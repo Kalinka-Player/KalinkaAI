@@ -34,8 +34,16 @@ class NameMatchesBlock extends StatelessWidget {
   /// Narrow overviews preview names only when inspired results follow.
   final bool preview;
 
+  /// How far above its heading the block starts, room for the Grid/List
+  /// toggle to centre on the heading while the heading keeps every tab's
+  /// gap.
+  final double reach;
+
   /// How many lead the block before View All.
   static const previewCount = 4;
+
+  /// The room a toggle needs above a heading of usual size.
+  static const toggleReach = 16.0;
 
   const NameMatchesBlock({
     super.key,
@@ -46,6 +54,7 @@ class NameMatchesBlock extends StatelessWidget {
     required this.onRetry,
     required this.onReset,
     this.preview = true,
+    this.reach = 0,
     this.layout,
     this.grid = false,
   });
@@ -108,7 +117,12 @@ class NameMatchesBlock extends StatelessWidget {
                     if (layout == null) return heading;
                     return Row(
                       children: [
-                        Expanded(child: heading),
+                        Expanded(
+                          child: Padding(
+                            padding: EdgeInsets.symmetric(vertical: reach),
+                            child: heading,
+                          ),
+                        ),
                         const SizedBox(width: 12),
                         PresentationToggle(
                           layout: layout,
