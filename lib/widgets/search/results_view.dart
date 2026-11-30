@@ -81,6 +81,20 @@ class _ResultsViewState extends ConsumerState<ResultsView> {
         session.expandedBlock == null &&
         (session.resultsFilter.genreIds.isNotEmpty ||
             session.resultsFilter.sources.isNotEmpty);
+    // Share the gap above the results evenly around applied chips.
+    final top = hasFilterChips ? 13.0 : 21.0;
+    final blocks =
+        !session.searchLoading && session.searchError == null && results != null
+        ? _blocks(
+            results,
+            session.resultsShown,
+            notifier,
+            wide: wide,
+            layout: layout,
+            grid: grid,
+            top: top,
+          )
+        : null;
 
     // Slivers, so a block opened in full builds only the rows in view.
     return CustomScrollView(
@@ -95,10 +109,9 @@ class _ResultsViewState extends ConsumerState<ResultsView> {
             ),
           ),
         SliverPadding(
-          // Share the gap above the results evenly around applied chips.
           padding: EdgeInsets.fromLTRB(
             _gutter - gridInset,
-            hasFilterChips ? 13 : 21,
+            top - (blocks?.reach ?? 0),
             _gutter - gridInset,
             24,
           ),
@@ -116,15 +129,8 @@ class _ResultsViewState extends ConsumerState<ResultsView> {
                     ),
                   ),
                 )
-              else if (results != null)
-                ..._blocks(
-                  results,
-                  session.resultsShown,
-                  notifier,
-                  wide: wide,
-                  layout: layout,
-                  grid: grid,
-                ),
+              else if (blocks != null)
+                ...blocks.slivers,
             ],
           ),
         ),
@@ -132,13 +138,16 @@ class _ResultsViewState extends ConsumerState<ResultsView> {
     );
   }
 
-  List<Widget> _blocks(
+  /// The result blocks, and how far the leading one reaches into the [top]
+  /// gap above it.
+  ({List<Widget> slivers, double reach}) _blocks(
     SearchResults results,
     BrowseFilterQuery filter,
     SearchSessionNotifier notifier, {
     required bool wide,
     required ListingLayout? layout,
     required bool grid,
+    required double top,
   }) {
     final narrowed = results.narrow(filter);
     final inspired = InspiredBlock.visible(results, narrowed, filter);
@@ -152,16 +161,29 @@ class _ResultsViewState extends ConsumerState<ResultsView> {
       // Sorting alone cannot cause an empty result.
       final filtered =
           filter.copyWith(order: NameMatchOrder.relevance).activeCount > 0;
-      if (!filtered) return const [SliverToBoxAdapter(child: _NoMatches())];
-      return [
-        SliverToBoxAdapter(
-          child: Padding(
-            padding: const EdgeInsets.symmetric(vertical: 28),
-            child: FiltersMatchNothing(onReset: notifier.resetResults),
+      if (!filtered) {
+        return (
+          slivers: const [SliverToBoxAdapter(child: _NoMatches())],
+          reach: 0,
+        );
+      }
+      return (
+        slivers: [
+          SliverToBoxAdapter(
+            child: Padding(
+              padding: const EdgeInsets.symmetric(vertical: 28),
+              child: FiltersMatchNothing(onReset: notifier.resetResults),
+            ),
           ),
-        ),
-      ];
+        ],
+        reach: 0,
+      );
     }
+    // The Grid/List toggle centres on the names heading by reaching into
+    // the gap above it, so the heading sits where it does on every tab.
+    final reach = matches && layout != null
+        ? NameMatchesBlock.toggleReach.clamp(0.0, top)
+        : 0.0;
     final names = NameMatchesBlock(
       results: results,
       narrowed: narrowed,
@@ -171,6 +193,7 @@ class _ResultsViewState extends ConsumerState<ResultsView> {
       onRetry: (source) => notifier.retry(ResultsLeg.matches, source),
       onReset: notifier.resetResults,
       preview: !wide && inspired,
+      reach: reach,
       layout: layout,
       grid: grid,
     );
@@ -186,40 +209,50 @@ class _ResultsViewState extends ConsumerState<ResultsView> {
       gutter: wide && matches ? 0 : _gutter,
     );
     if (wide && matches && inspired) {
-      return [
-        SliverCrossAxisGroup(
-          slivers: [
-            SliverCrossAxisExpanded(
-              flex: 11,
-              sliver: SliverPadding(
-                padding: const EdgeInsets.only(right: 24),
-                sliver: names,
+      return (
+        slivers: [
+          SliverCrossAxisGroup(
+            slivers: [
+              SliverCrossAxisExpanded(
+                flex: 11,
+                sliver: SliverPadding(
+                  padding: const EdgeInsets.only(right: 24),
+                  sliver: names,
+                ),
               ),
-            ),
-            SliverCrossAxisExpanded(
-              flex: 9,
-              sliver: DecoratedSliver(
-                decoration: const BoxDecoration(
-                  border: Border(
-                    left: BorderSide(color: KalinkaColors.borderSubtle),
+              SliverCrossAxisExpanded(
+                flex: 9,
+                // Suggestions keep the whole gap the toggle reaches into.
+                sliver: SliverPadding(
+                  padding: EdgeInsets.only(top: reach),
+                  sliver: DecoratedSliver(
+                    decoration: const BoxDecoration(
+                      border: Border(
+                        left: BorderSide(color: KalinkaColors.borderSubtle),
+                      ),
+                    ),
+                    sliver: SliverPadding(
+                      padding: const EdgeInsets.only(left: 24),
+                      sliver: suggestions,
+                    ),
                   ),
                 ),
-                sliver: SliverPadding(
-                  padding: const EdgeInsets.only(left: 24),
-                  sliver: suggestions,
-                ),
               ),
-            ),
-          ],
-        ),
-      ];
+            ],
+          ),
+        ],
+        reach: reach,
+      );
     }
-    return [
-      if (matches) names,
-      if (matches && inspired)
-        const SliverToBoxAdapter(child: SizedBox(height: 28)),
-      if (inspired) suggestions,
-    ];
+    return (
+      slivers: [
+        if (matches) names,
+        if (matches && inspired)
+          const SliverToBoxAdapter(child: SizedBox(height: 28)),
+        if (inspired) suggestions,
+      ],
+      reach: reach,
+    );
   }
 }
 
