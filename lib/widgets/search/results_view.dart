@@ -72,26 +72,29 @@ class _ResultsViewState extends ConsumerState<ResultsView> {
     final grid =
         layout != null &&
         watchPresentation(ref, layout) == ListingPresentation.grid;
+    // The results, unless loading or an error shows instead.
+    final listed = !session.searchLoading && session.searchError == null
+        ? results
+        : null;
     // The cards' frames extend into the gutter; their artwork and captions
-    // align with the heading, as in the catalogues.
-    final gridInset = grid && results != null && session.searchError == null
-        ? ArtworkGridCard.inset
-        : 0.0;
+    // align with the heading, as in the catalogues. Everything beside the
+    // grid keeps the gutter, so switching presentation moves nothing else.
+    final gridInset = grid && listed != null ? ArtworkGridCard.inset : 0.0;
     final hasFilterChips =
         session.expandedBlock == null &&
         (session.resultsFilter.genreIds.isNotEmpty ||
             session.resultsFilter.sources.isNotEmpty);
     // Share the gap above the results evenly around applied chips.
     final top = hasFilterChips ? 13.0 : 21.0;
-    final blocks =
-        !session.searchLoading && session.searchError == null && results != null
+    final blocks = listed != null
         ? _blocks(
-            results,
+            listed,
             session.resultsShown,
             notifier,
             wide: wide,
             layout: layout,
             grid: grid,
+            inset: gridInset,
             top: top,
           )
         : null;
@@ -147,6 +150,7 @@ class _ResultsViewState extends ConsumerState<ResultsView> {
     required bool wide,
     required ListingLayout? layout,
     required bool grid,
+    required double inset,
     required double top,
   }) {
     final narrowed = results.narrow(filter);
@@ -211,34 +215,43 @@ class _ResultsViewState extends ConsumerState<ResultsView> {
     if (wide && matches && inspired) {
       return (
         slivers: [
-          SliverCrossAxisGroup(
-            slivers: [
-              SliverCrossAxisExpanded(
-                flex: 11,
-                sliver: SliverPadding(
-                  padding: const EdgeInsets.only(right: 24),
-                  sliver: names,
-                ),
-              ),
-              SliverCrossAxisExpanded(
-                flex: 9,
-                // Suggestions keep the whole gap the toggle reaches into.
-                sliver: SliverPadding(
-                  padding: EdgeInsets.only(top: reach),
-                  sliver: DecoratedSliver(
-                    decoration: const BoxDecoration(
-                      border: Border(
-                        left: BorderSide(color: KalinkaColors.borderSubtle),
-                      ),
-                    ),
+          SliverLayoutBuilder(
+            builder: (context, constraints) {
+              // Names take 11 parts of 20 of the pane inside the gutters,
+              // and a grid's frames reach into the gutters either side.
+              final namesWidth =
+                  (constraints.crossAxisExtent - 2 * inset) * 11 / 20;
+              return SliverCrossAxisGroup(
+                slivers: [
+                  SliverConstrainedCrossAxis(
+                    maxExtent: namesWidth + inset,
                     sliver: SliverPadding(
-                      padding: const EdgeInsets.only(left: 24),
-                      sliver: suggestions,
+                      padding: EdgeInsets.only(right: 24 - inset),
+                      sliver: names,
                     ),
                   ),
-                ),
-              ),
-            ],
+                  SliverCrossAxisExpanded(
+                    flex: 1,
+                    // Suggestions keep the whole gap the toggle reaches
+                    // into, and the gutter a grid reaches into.
+                    sliver: SliverPadding(
+                      padding: EdgeInsets.only(top: reach, right: inset),
+                      sliver: DecoratedSliver(
+                        decoration: const BoxDecoration(
+                          border: Border(
+                            left: BorderSide(color: KalinkaColors.borderSubtle),
+                          ),
+                        ),
+                        sliver: SliverPadding(
+                          padding: const EdgeInsets.only(left: 24),
+                          sliver: suggestions,
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
+              );
+            },
           ),
         ],
         reach: reach,
@@ -249,7 +262,11 @@ class _ResultsViewState extends ConsumerState<ResultsView> {
         if (matches) names,
         if (matches && inspired)
           const SliverToBoxAdapter(child: SizedBox(height: 28)),
-        if (inspired) suggestions,
+        if (inspired)
+          SliverPadding(
+            padding: EdgeInsets.symmetric(horizontal: inset),
+            sliver: suggestions,
+          ),
       ],
       reach: reach,
     );
