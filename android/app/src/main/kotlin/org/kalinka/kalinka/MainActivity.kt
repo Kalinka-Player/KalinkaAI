@@ -10,6 +10,7 @@ class MainActivity : FlutterActivity() {
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
+        registerPlayUpdateCheck(applicationContext, flutterEngine.dartExecutor.binaryMessenger)
         flutterEngine.plugins.add(mediaPlugin)
         flutterEngine.plugins.add(KalinkaDocumentsPlugin())
     }

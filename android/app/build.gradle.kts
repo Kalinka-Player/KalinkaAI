@@ -14,7 +14,15 @@ if (keystorePropertiesFile.exists()) {
     keystorePropertiesFile.inputStream().use { keystoreProperties.load(it) }
 }
 
+// Flutter publishes an app bundle to Play and a separate universal APK to
+// GitHub/IzzyOnDroid. Keep the Play SDK out of the independent distribution.
+val playDistribution = providers.gradleProperty("kalinkaPlay").orNull?.toBooleanStrict()
+    ?: gradle.startParameter.taskNames.any { it.substringAfterLast(':') == "bundleRelease" }
+
 android {
+    sourceSets.getByName("main").kotlin.srcDir(
+        if (playDistribution) "src/play/kotlin" else "src/standalone/kotlin"
+    )
     namespace = "org.kalinka.kalinka"
     compileSdk = flutter.compileSdkVersion
     ndkVersion = flutter.ndkVersion
@@ -105,6 +113,7 @@ tasks.matching {
 }
 
 dependencies {
+    if (playDistribution) implementation("com.google.android.play:app-update:2.1.0")
     implementation("androidx.media:media:1.7.0")
     implementation("androidx.mediarouter:mediarouter:1.8.1")
     implementation("com.squareup.okhttp3:okhttp:4.12.0")

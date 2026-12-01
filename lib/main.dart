@@ -16,6 +16,7 @@ import 'providers/renderer_host_provider.dart';
 import 'providers/media_notification_provider.dart';
 import 'providers/network_setup_api.dart';
 import 'providers/pinned_server.dart';
+import 'providers/update_preview.dart';
 import 'utils/local_platform.dart';
 import 'widgets/clock_format_host.dart';
 import 'widgets/kalinka_toast_overlay.dart';
@@ -85,7 +86,10 @@ void main() async {
 
   runApp(
     ProviderScope(
-      overrides: [sharedPrefsProvider.overrideWithValue(prefs)],
+      overrides: [
+        sharedPrefsProvider.overrideWithValue(prefs),
+        ...updatePreviewOverrides(),
+      ],
       child: const KalinkaApp(),
     ),
   );

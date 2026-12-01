@@ -14,6 +14,7 @@ import '../../providers/search_session_provider.dart';
 import '../../providers/shell_nav_provider.dart';
 import '../../providers/source_modules_provider.dart';
 import '../../theme/app_theme.dart';
+import '../app_update_notice.dart';
 import '../home/home_layout.dart';
 import '../home/home_pins_shimmer.dart';
 import '../home/pinned_catalogs_section.dart';
@@ -130,6 +131,7 @@ class SearchZeroState extends ConsumerWidget {
               ),
               sliver: SliverList.list(
                 children: [
+                  const AppUpdateNotice(),
                   if (pins != null)
                     ValueListenableBuilder<double>(
                       valueListenable:
