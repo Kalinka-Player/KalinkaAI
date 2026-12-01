@@ -12,6 +12,7 @@ import 'package:kalinka/data_model/browse_filters.dart';
 import 'package:kalinka/data_model/data_model.dart';
 import 'package:kalinka/data_model/storage.dart';
 import 'package:kalinka/providers/search_session_provider.dart';
+import 'package:kalinka/providers/settings_updates_provider.dart';
 import 'package:kalinka/providers/kiosk_provider.dart';
 import 'package:kalinka/theme/app_theme.dart';
 import 'package:kalinka/widgets/browse_filters/search_filter_overlay.dart';
@@ -20,6 +21,7 @@ import 'package:kalinka/widgets/browse_filters/active_filter_chips.dart';
 import 'package:kalinka/widgets/home/catalog_pin_button.dart';
 import 'package:kalinka/widgets/kalinka_back_button.dart';
 import 'package:kalinka/widgets/server_chip.dart';
+import 'package:kalinka/widgets/settings_updates_button.dart';
 import 'package:kalinka/widgets/search/album_page_header.dart';
 import 'package:kalinka/widgets/search/catalog_page_view.dart';
 import 'package:kalinka/widgets/search/catalog_sliver_header.dart';
@@ -248,12 +250,21 @@ Future<ProviderContainer> _pump(
   CatalogPage? page,
   Key? captureKey,
   bool settle = true,
+  bool updates = false,
 }) async {
   final container = await pumpHomeShell(
     tester,
     queue: SettableQueue(queueOf(0)),
     api: api,
     size: size,
+    overrides: [
+      if (updates)
+        settingsUpdatesProvider.overrideWithValue((
+          sources: 0,
+          devices: 0,
+          system: true,
+        )),
+    ],
   );
   await tester.pumpWidget(
     UncontrolledProviderScope(
@@ -328,6 +339,47 @@ void main() {
           .load();
     }
   });
+
+  for (final width in [320.0, 375.0, 812.0, 1200.0]) {
+    testWidgets(
+      'catalog and album keep the update shortcut beside the server at $width',
+      (tester) async {
+        final container = await _pump(
+          tester,
+          _Api(),
+          updates: true,
+          size: Size(width, 800),
+          scale: width == 375 ? 2 : 1,
+        );
+        void checkControls() {
+          final alert = find.byType(SettingsUpdatesButton).hitTestable();
+          final server = find.byType(ServerChip).hitTestable();
+          expect(alert, findsOneWidget);
+          expect(server, findsOneWidget);
+          expect(
+            tester.getRect(alert).right,
+            lessThanOrEqualTo(tester.getRect(server).left),
+          );
+          expect(tester.takeException(), isNull);
+        }
+
+        checkControls();
+        tester.state<ScrollableState>(_scrollable).position.jumpTo(400);
+        await tester.pumpAndSettle();
+        checkControls();
+        container
+            .read(searchSessionProvider.notifier)
+            .openPage(
+              CatalogPage.category(
+                id: 'kalinka:jamendo:album:1',
+                title: 'Album 1',
+              ),
+            );
+        await tester.pumpAndSettle();
+        checkControls();
+      },
+    );
+  }
 
   testWidgets(
     'one arrow moves one album card and hover and focus reuse the covers',

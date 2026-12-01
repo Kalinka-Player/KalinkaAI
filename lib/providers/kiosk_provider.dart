@@ -26,14 +26,18 @@ final kioskLaunchProvider = Provider<bool>(
   ),
 );
 
-/// Set only by the server's flutter-pi launcher, which runs while the server's
-/// display setting is enabled. Browser and desktop launch flags stay separate.
-final localDisplayKioskProvider = Provider<bool>(
+/// The packaged flutter-pi client and development runs of its server launcher.
+/// This identifies the display even while it is browsing Home.
+final flutterPiProvider = Provider<bool>(
   (ref) =>
       !kIsWeb &&
       defaultTargetPlatform == TargetPlatform.linux &&
-      environmentValue('KALINKA_LOCAL_DISPLAY') == 'true' &&
-      ref.watch(kioskLaunchProvider),
+      (const bool.fromEnvironment('KALINKA_FLUTTER_PI') ||
+          environmentValue('KALINKA_LOCAL_DISPLAY') == 'true'),
+);
+
+final localDisplayKioskProvider = Provider<bool>(
+  (ref) => ref.watch(flutterPiProvider) && ref.watch(kioskLaunchProvider),
 );
 
 /// Physical panel size reported by the local launcher's EDID probe.

@@ -14,6 +14,8 @@ import 'catalog_section_provider.dart';
 import 'collections_provider.dart';
 import 'connection_settings_provider.dart';
 import 'kalinka_player_api_provider.dart';
+import 'plugin_catalog_provider.dart';
+import 'server_update_provider.dart';
 import 'source_modules_provider.dart';
 
 /// Persistent history of submitted search prompts (most-recent first).
@@ -796,6 +798,8 @@ class SearchSessionNotifier extends Notifier<SearchSessionState> {
   Future<void> refreshAll() {
     _pinnedPreviewsAt = DateTime.now();
     ref.invalidate(pinnedPreviewProvider);
+    ref.invalidate(serverUpdateProvider);
+    ref.invalidate(pluginUpdatesProvider);
     return _refreshCatalogs();
   }
 

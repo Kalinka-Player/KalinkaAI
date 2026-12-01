@@ -175,11 +175,11 @@ jobs:
       - name: Build installer
         shell: pwsh
         run: |
-          iscc packaging/windows/kalinka.iss `
-            /DAppVersion=$env:V `
+          iscc /DAppVersion=$env:V `
             /DSourceDir="$PWD\build\windows\x64\runner\Release" `
             /DOutputDir="$PWD\dist" `
-            /DOutputBaseFilename="kalinka-$env:V-windows-x64-setup"
+            /DOutputBaseFilename="kalinka-$env:V-windows-x64-setup" `
+            packaging/windows/kalinka.iss
       - uses: actions/upload-artifact@v4
         with:
           name: windows

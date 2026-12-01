@@ -4,12 +4,12 @@ import 'package:flutter/material.dart';
 
 import '../theme/app_theme.dart';
 import '../utils/click_cursor.dart';
+import 'settings_update_badge.dart';
 
 /// PLAYING / QUEUE's tab treatment, shared with Settings and search.
 class SectionTabButton extends StatelessWidget {
   static const spacing = 8.0;
   static const horizontalPadding = 8.0;
-  static const _badgeSize = 7.8;
 
   final String label;
   final String? semanticLabel;
@@ -100,45 +100,25 @@ class SectionTabButton extends StatelessWidget {
                             const SizedBox(width: 8),
                           ],
                           Flexible(
-                            child: Stack(
-                              // The dot uses the tab's existing padding,
-                              // following the text even when it ellipsizes.
-                              clipBehavior: Clip.none,
-                              children: [
-                                AnimatedDefaultTextStyle(
-                                  duration: duration,
-                                  curve: Curves.easeOutCubic,
-                                  style: KalinkaTextStyles.sectionLabel
-                                      .copyWith(
-                                        color: selected
-                                            ? KalinkaColors.textPrimary
-                                            : KalinkaColors.textSecondary,
-                                      ),
-                                  child: Text(
-                                    label.toUpperCase(),
-                                    maxLines: 1,
-                                    softWrap: false,
-                                    textAlign: TextAlign.center,
-                                    overflow: overflow,
-                                  ),
+                            child: SettingsUpdateBadge(
+                              visible: showBadge,
+                              dotKey: const ValueKey('section-tab-badge'),
+                              child: AnimatedDefaultTextStyle(
+                                duration: duration,
+                                curve: Curves.easeOutCubic,
+                                style: KalinkaTextStyles.sectionLabel.copyWith(
+                                  color: selected
+                                      ? KalinkaColors.textPrimary
+                                      : KalinkaColors.textSecondary,
                                 ),
-                                if (showBadge)
-                                  const Positioned(
-                                    top: -5.2,
-                                    right: -_badgeSize,
-                                    child: DecoratedBox(
-                                      key: ValueKey('section-tab-badge'),
-                                      decoration: BoxDecoration(
-                                        color: KalinkaColors.accent,
-                                        shape: BoxShape.circle,
-                                      ),
-                                      child: SizedBox(
-                                        width: _badgeSize,
-                                        height: _badgeSize,
-                                      ),
-                                    ),
-                                  ),
-                              ],
+                                child: Text(
+                                  label.toUpperCase(),
+                                  maxLines: 1,
+                                  softWrap: false,
+                                  textAlign: TextAlign.center,
+                                  overflow: overflow,
+                                ),
+                              ),
                             ),
                           ),
                         ],

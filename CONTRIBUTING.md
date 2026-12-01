@@ -26,6 +26,26 @@ Fork the repository, create a feature branch, and open a pull request describing
 
 Some cross-cutting changes — anything touching generated models or events — need `build_runner` re-run, and may also require a matching change in the backend repository ([KalinkaPlayer](https://github.com/Kalinka-Player/KalinkaPlayer)). Mention it in the pull request when that is the case.
 
+## Previewing updates
+
+Run a debug build with sample controller, streamer and plugin update indicators.
+
+```sh
+flutter run -d linux --dart-define=KALINKA_PREVIEW_UPDATES=true
+```
+
+Choose your Android device instead of `linux` to see the Google Play action.
+Open Home and connect to a streamer (or choose **Try demo server**) to see the
+crimson update icon beside the connection indicator. It opens Settings.
+Use the connection indicator to see the dot above Settings in the server menu.
+Dismiss the app notice to see the app update stay available
+in the server menu. The desktop preview opens the Kalinka downloads page and
+the Android preview opens the Play listing. Restart to show the notice again.
+On web and flutter-pi, the same flag previews only streamer and plugin updates.
+Omit the flag on your next run to use live update checks.
+
+[Android Home preview](docs/images/controller-update-android.png) · [Server-managed Home preview](docs/images/streamer-update-indicator.png)
+
 ## CI and merging
 
 The Tests workflow runs `flutter analyze` and the full `flutter test` suite on each pull request's test merge with its base branch, on merge-queue commits, and on every push to `main`. Keep the checkout on the event's commit, not just the PR head: independently passing changes can fail when combined. Only superseded PR runs are cancelled; each push to `main` keeps its own run.
