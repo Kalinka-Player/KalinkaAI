@@ -9,6 +9,7 @@ import '../../providers/url_resolver.dart';
 import '../../theme/app_theme.dart';
 import '../../utils/play_next.dart';
 import '../../utils/web_build_target.dart';
+import '../keyboard/remote_long_press.dart';
 import '../modifier_click.dart';
 import '../procedural_album_art.dart';
 import '../source_badge.dart';
@@ -304,6 +305,15 @@ class _SearchPlaylistRowState extends ConsumerState<SearchPlaylistRow>
         ),
       ),
     );
-    return HoverHighlight(child: row);
+    // The play button and chevron take focus: a held OK on either selects.
+    return RemoteLongPress(
+      onLongPress: selectionMode
+          ? null
+          : () => ref
+                .read(selectionStateProvider.notifier)
+                .toggleContainer(widget.item.id),
+      onHoldChanged: remoteHoldRing,
+      child: HoverHighlight(child: row),
+    );
   }
 }

@@ -132,12 +132,30 @@ If another application already uses the adapter’s logical address, the kiosk
 leaves it in place. To switch from that application, stop it and restart
 `kalinka-kiosk-cec.service` while the kiosk is running.
 
+Linux reports only the press and release of a remote or keyboard button on the
+Pi display, so the display repeats a held arrow itself wherever arrows act:
+browsing, menus, the on-screen keyboard and an adjusting slider. After 400 ms
+it steps every 200 ms for four steps, then each step comes a fifth sooner, up
+to twenty a second. Releasing the button stops it at once, and pressing another
+button ends it. Holding the button that wakes the display only wakes it.
+
 Choose Home on the now-playing display to browse with the same arrows.
 Back in the main pane follows browsing history one level at a time. At the
 root of Home, a rail source, Results or Settings opened from the rail, Back
 focuses the rail and leaves the destination open. Editors and dialogs handle Back
 first. Home restores the last available browsing control. In the
 server menu, arrows move between actions and Back returns to the server button.
+
+On the Pi display, holding a remote's OK does what a long press does on touch:
+on a result row, card or collection it selects, whichever of its controls has
+focus, and on a search suggestion it puts the text in the field to edit. A
+row's ring fills, or a card takes its pressed tint, while OK is held, and the
+long press comes at 450 ms. TVs usually send a held OK as a single press
+without repeating it, and the kernel then ends it at 550 ms, so the hold must
+count before that; a quick tap takes 75–300 ms. On these controls a shorter
+press acts on release, on the control it went down on, and moving focus
+mid-hold abandons it. On every other control OK still acts as soon as it is
+pressed, and away from the Pi display OK always acts on press.
 
 Opening a rail destination, activating the browsing toolbar's Back button, or
 choosing Show results in a filter returns focus to main content. Cancel returns

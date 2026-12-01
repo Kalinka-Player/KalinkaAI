@@ -6,6 +6,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:kalinka/data_model/data_model.dart';
 import 'package:kalinka/providers/connection_state_provider.dart';
 import 'package:kalinka/providers/kalinka_player_api_provider.dart';
+import 'package:kalinka/providers/kiosk_provider.dart';
+import 'package:kalinka/providers/selection_state_provider.dart';
 import 'package:kalinka/providers/source_modules_provider.dart';
 import 'package:kalinka/providers/url_resolver.dart';
 import 'package:kalinka/providers/wire_event_provider.dart'
@@ -18,6 +20,7 @@ import 'package:kalinka/widgets/search_cards/artwork_grid_card.dart';
 import 'package:kalinka/widgets/search_cards/browse_navigation_scope.dart';
 import 'package:kalinka/widgets/search_cards/cover_favorite_button.dart';
 import 'package:kalinka/widgets/search_cards/row_play_button.dart';
+import 'package:kalinka/widgets/tap_highlight.dart' show kalinkaOverlay;
 
 import 'support/favorites_server.dart';
 import 'support/focus.dart';
@@ -88,9 +91,11 @@ Future<void> _mount(
   double width = 300,
   double? dpr,
   List<ModuleInfo> sources = const [],
+  bool localDisplay = false,
 }) => tester.pumpWidget(
   ProviderScope(
     overrides: [
+      localDisplayKioskProvider.overrideWithValue(localDisplay),
       sourceModulesProvider.overrideWith((ref) => sources),
       urlResolverProvider.overrideWithValue(UrlResolver('https://art.example')),
       connectionStateProvider.overrideWith(SettableConnection.new),
@@ -531,5 +536,44 @@ void main() {
       expect(find.byType(RowPlayButton), findsOneWidget);
       expect(api.asked, isEmpty);
     });
+  });
+
+  testWidgets('holding OK on a cover tints it, then selects it', (
+    tester,
+  ) async {
+    final item = _albumOf('jamendo');
+    await _mount(tester, item, localDisplay: true);
+    await tester.pump();
+    traversableFocusNodesIn(find.byType(ArtworkGridCard)).first.requestFocus();
+    await tester.pump();
+    final tint = find.descendant(
+      of: find.byType(ArtworkGridCard),
+      matching: find.byWidgetPredicate(
+        (widget) =>
+            widget is DecoratedBox &&
+            widget.decoration is BoxDecoration &&
+            (widget.decoration as BoxDecoration).color ==
+                kalinkaOverlay.resolve(const {WidgetState.pressed}),
+      ),
+    );
+    final selection = ProviderScope.containerOf(
+      tester.element(find.byType(ArtworkGridCard)),
+    );
+
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.select);
+    await tester.pump(const Duration(milliseconds: 200));
+    expect(tint, findsOneWidget);
+    expect(
+      selection.read(selectionStateProvider).isContainerSelected(item.id),
+      isFalse,
+    );
+    await tester.pump(const Duration(milliseconds: 250));
+    expect(tint, findsNothing);
+    expect(
+      selection.read(selectionStateProvider).isContainerSelected(item.id),
+      isTrue,
+    );
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.select);
+    await tester.pump();
   });
 }

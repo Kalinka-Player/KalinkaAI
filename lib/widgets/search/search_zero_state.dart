@@ -18,6 +18,7 @@ import '../app_update_notice.dart';
 import '../home/home_layout.dart';
 import '../home/home_pins_shimmer.dart';
 import '../home/pinned_catalogs_section.dart';
+import '../keyboard/remote_long_press.dart';
 import '../measure_size.dart';
 import '../modifier_click.dart';
 import '../pull_to_refresh.dart';
@@ -767,21 +768,24 @@ class _HoverRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return ModifierClick(
-      onModifiedClick: onLongPress,
-      child: Material(
-        type: MaterialType.transparency,
-        child: InkWell(
-          mouseCursor: WidgetStateMouseCursor.clickable,
-          onTap: onTap,
-          onLongPress: onLongPress,
-          borderRadius: BorderRadius.circular(14),
-          hoverColor: KalinkaColors.surfaceElevated,
-          highlightColor: KalinkaColors.surfaceOverlay,
-          splashColor: KalinkaColors.surfaceOverlay,
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(10, 11, 10, 11),
-            child: child,
+    return RemoteLongPress(
+      onLongPress: onLongPress,
+      child: ModifierClick(
+        onModifiedClick: onLongPress,
+        child: Material(
+          type: MaterialType.transparency,
+          child: InkWell(
+            mouseCursor: WidgetStateMouseCursor.clickable,
+            onTap: onTap,
+            onLongPress: onLongPress,
+            borderRadius: BorderRadius.circular(14),
+            hoverColor: KalinkaColors.surfaceElevated,
+            highlightColor: KalinkaColors.surfaceOverlay,
+            splashColor: KalinkaColors.surfaceOverlay,
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(10, 11, 10, 11),
+              child: child,
+            ),
           ),
         ),
       ),
