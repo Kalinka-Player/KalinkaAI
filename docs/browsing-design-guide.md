@@ -132,6 +132,13 @@ If another application already uses the adapter’s logical address, the kiosk
 leaves it in place. To switch from that application, stop it and restart
 `kalinka-kiosk-cec.service` while the kiosk is running.
 
+Linux reports only the press and release of a remote or keyboard button on the
+Pi display, so the display repeats a held arrow itself wherever arrows act:
+browsing, menus, the on-screen keyboard and an adjusting slider. After 400 ms
+it steps every 200 ms for four steps, then each step comes a fifth sooner, up
+to twenty a second. Releasing the button stops it at once, and pressing another
+button ends it. Holding the button that wakes the display only wakes it.
+
 Choose Home on the now-playing display to browse with the same arrows.
 Back in the main pane follows browsing history one level at a time. At the
 root of Home, a rail source, Results or Settings opened from the rail, Back
