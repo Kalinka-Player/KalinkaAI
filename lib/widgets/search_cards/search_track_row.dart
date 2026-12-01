@@ -12,6 +12,7 @@ import '../../theme/app_theme.dart';
 import '../../utils/playback_utils.dart';
 import '../../utils/web_build_target.dart';
 import '../favorite_toggle.dart';
+import '../keyboard/remote_long_press.dart';
 import '../modifier_click.dart';
 import '../source_badge.dart';
 import '../swipe_to_act_row.dart';
@@ -590,7 +591,7 @@ class _SearchTrackRowState extends ConsumerState<SearchTrackRow>
       ),
     );
     // Wrap the focus target so keyboard focus highlights the whole row.
-    return HoverHighlight(
+    final highlighted = HoverHighlight(
       child: FocusableActionDetector(
         mouseCursor: SystemMouseCursors.click,
         onFocusChange: (focused) {
@@ -636,6 +637,15 @@ class _SearchTrackRowState extends ConsumerState<SearchTrackRow>
           child: row,
         ),
       ),
+    );
+    return RemoteLongPress(
+      onLongPress: selectionMode
+          ? null
+          : () => ref
+                .read(selectionStateProvider.notifier)
+                .enterSelectionMode(widget.item.id),
+      onHoldChanged: remoteHoldRing,
+      child: highlighted,
     );
   }
 }

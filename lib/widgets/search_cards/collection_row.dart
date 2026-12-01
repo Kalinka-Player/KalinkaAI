@@ -5,6 +5,7 @@ import '../../data_model/data_model.dart';
 import '../../providers/collection_edit_provider.dart';
 import '../../providers/selection_state_provider.dart';
 import '../../theme/app_theme.dart';
+import '../keyboard/remote_long_press.dart';
 import '../search/collection_menu_sheet.dart';
 import '../modifier_click.dart';
 import '../tap_highlight.dart';
@@ -59,29 +60,33 @@ class _CollectionRowState extends ConsumerState<CollectionRow>
     );
     final empty = (widget.item.playlist?.trackCount ?? 0) == 0;
 
-    return CollectionFace(
-      item: widget.item,
-      listed: true,
-      selected: selected && !editing,
-      partial: partial,
-      pressProgress: longPressing ? longPressProgress : 0,
-      onTap: selecting && !editing ? _select : open,
-      onSelectPressStart: selecting || editing
-          ? null
-          : () => startLongPressRing(_select),
-      onSelectPressStop: selecting || editing ? null : cancelLongPressRing,
-      onSelectAtOnce: selecting || editing ? null : _select,
-      trailing: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          if (editing && changes > 0) _ChangesChip(count: changes),
-          if (!empty && !selecting && widget.item.canAdd)
-            RowPlayButton(item: widget.item),
-          OpenChevronButton(
-            name: widget.item.playlist?.name ?? widget.item.name,
-            onTap: open,
-          ),
-        ],
+    return RemoteLongPress(
+      onLongPress: selecting || editing ? null : _select,
+      onHoldChanged: remoteHoldRing,
+      child: CollectionFace(
+        item: widget.item,
+        listed: true,
+        selected: selected && !editing,
+        partial: partial,
+        pressProgress: longPressing ? longPressProgress : 0,
+        onTap: selecting && !editing ? _select : open,
+        onSelectPressStart: selecting || editing
+            ? null
+            : () => startLongPressRing(_select),
+        onSelectPressStop: selecting || editing ? null : cancelLongPressRing,
+        onSelectAtOnce: selecting || editing ? null : _select,
+        trailing: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            if (editing && changes > 0) _ChangesChip(count: changes),
+            if (!empty && !selecting && widget.item.canAdd)
+              RowPlayButton(item: widget.item),
+            OpenChevronButton(
+              name: widget.item.playlist?.name ?? widget.item.name,
+              onTap: open,
+            ),
+          ],
+        ),
       ),
     );
   }

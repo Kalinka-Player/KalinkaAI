@@ -139,6 +139,17 @@ focuses the rail and leaves the destination open. Editors and dialogs handle Bac
 first. Home restores the last available browsing control. In the
 server menu, arrows move between actions and Back returns to the server button.
 
+On the Pi display, holding a remote's OK does what a long press does on touch:
+on a result row, card or collection it selects, whichever of its controls has
+focus, and on a search suggestion it puts the text in the field to edit. A
+row's ring fills, or a card takes its pressed tint, while OK is held, and the
+long press comes at 450 ms. TVs usually send a held OK as a single press
+without repeating it, and the kernel then ends it at 550 ms, so the hold must
+count before that; a quick tap takes 75–300 ms. On these controls a shorter
+press acts on release, on the control it went down on, and moving focus
+mid-hold abandons it. On every other control OK still acts as soon as it is
+pressed, and away from the Pi display OK always acts on press.
+
 Opening a rail destination, activating the browsing toolbar's Back button, or
 choosing Show results in a filter returns focus to main content. Cancel returns
 to the toolbar. Opening an album or a nested Settings page keeps focus in the
