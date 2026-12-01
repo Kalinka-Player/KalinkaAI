@@ -10,7 +10,7 @@ bool _lit(Set<WidgetState> states) =>
 /// Shared treatment for music sources and Connect in the home source strip.
 final homeSourceButtonStyle = ButtonStyle(
   minimumSize: const WidgetStatePropertyAll(Size(48, 48)),
-  padding: const WidgetStatePropertyAll(EdgeInsets.symmetric(horizontal: 18)),
+  padding: const WidgetStatePropertyAll(EdgeInsets.symmetric(horizontal: 16)),
   shape: const WidgetStatePropertyAll(StadiumBorder()),
   textStyle: WidgetStatePropertyAll(
     KalinkaFonts.sans(fontSize: 16, fontWeight: FontWeight.w500),

@@ -1,4 +1,7 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 
 import '../../data_model/browse_filters.dart';
 import '../../data_model/data_model.dart';
@@ -34,6 +37,10 @@ class NameMatchesBlock extends StatelessWidget {
   /// Narrow overviews preview names only when inspired results follow.
   final bool preview;
 
+  /// The gap above the heading, taken into the block so the Grid/List
+  /// toggle can centre on the heading by reaching into it.
+  final double reach;
+
   /// How many lead the block before View All.
   static const previewCount = 4;
 
@@ -46,6 +53,7 @@ class NameMatchesBlock extends StatelessWidget {
     required this.onRetry,
     required this.onReset,
     this.preview = true,
+    this.reach = 0,
     this.layout,
     this.grid = false,
   });
@@ -105,25 +113,28 @@ class NameMatchesBlock extends StatelessWidget {
                           : null,
                     );
                     final layout = this.layout;
-                    if (layout == null) return heading;
-                    return Row(
-                      children: [
-                        Expanded(child: heading),
-                        const SizedBox(width: 12),
-                        PresentationToggle(
-                          layout: layout,
-                          compact:
-                              constraints.maxWidth <
-                              600 *
-                                  MediaQuery.textScalerOf(context).scale(16) /
-                                  16,
-                        ),
-                      ],
+                    if (layout == null) {
+                      return Padding(
+                        padding: EdgeInsets.only(top: reach),
+                        child: heading,
+                      );
+                    }
+                    return _HeadingWithToggle(
+                      reach: reach,
+                      heading: heading,
+                      toggle: PresentationToggle(
+                        layout: layout,
+                        compact:
+                            constraints.maxWidth <
+                            600 *
+                                MediaQuery.textScalerOf(context).scale(16) /
+                                16,
+                      ),
                     );
                   },
                 ),
               ),
-              const SizedBox(height: 10),
+              const SizedBox(height: 12),
             ],
           ),
         ),
@@ -169,4 +180,115 @@ class NameMatchesBlock extends StatelessWidget {
       ],
     );
   }
+}
+
+/// The heading [reach] below the top, with the Grid/List toggle at the end
+/// of its line, centred on it. The toggle takes from the gap above and the
+/// space below only what a short heading leaves it.
+class _HeadingWithToggle extends MultiChildRenderObjectWidget {
+  final double reach;
+
+  _HeadingWithToggle({
+    required this.reach,
+    required Widget heading,
+    required Widget toggle,
+  }) : super(children: [heading, toggle]);
+
+  @override
+  RenderObject createRenderObject(BuildContext context) =>
+      _RenderHeadingWithToggle(reach, Directionality.of(context));
+
+  @override
+  void updateRenderObject(
+    BuildContext context,
+    _RenderHeadingWithToggle renderObject,
+  ) {
+    renderObject
+      ..reach = reach
+      ..textDirection = Directionality.of(context);
+  }
+}
+
+class _HeadingParentData extends ContainerBoxParentData<RenderBox> {}
+
+class _RenderHeadingWithToggle extends RenderBox
+    with
+        ContainerRenderObjectMixin<RenderBox, _HeadingParentData>,
+        RenderBoxContainerDefaultsMixin<RenderBox, _HeadingParentData> {
+  static const _gap = 12.0;
+
+  _RenderHeadingWithToggle(this._reach, this._textDirection);
+
+  double _reach;
+  set reach(double value) {
+    if (value == _reach) return;
+    _reach = value;
+    markNeedsLayout();
+  }
+
+  TextDirection _textDirection;
+  set textDirection(TextDirection value) {
+    if (value == _textDirection) return;
+    _textDirection = value;
+    markNeedsLayout();
+  }
+
+  @override
+  void setupParentData(RenderBox child) {
+    if (child.parentData is! _HeadingParentData) {
+      child.parentData = _HeadingParentData();
+    }
+  }
+
+  ({Size size, Offset heading, Offset toggle}) _arrange(
+    BoxConstraints constraints, {
+    required bool dry,
+  }) {
+    Size measure(RenderBox child, BoxConstraints childConstraints) {
+      if (dry) return child.getDryLayout(childConstraints);
+      child.layout(childConstraints, parentUsesSize: true);
+      return child.size;
+    }
+
+    final width = constraints.maxWidth;
+    final toggle = measure(lastChild!, constraints.loosen());
+    final heading = measure(
+      firstChild!,
+      BoxConstraints.tightFor(width: math.max(0, width - toggle.width - _gap)),
+    );
+    // Above a heading shorter than the toggle with a smaller gap than it
+    // needs, the toggle overhangs the top by that difference.
+    final toggleTop = _reach + (heading.height - toggle.height) / 2;
+    final ltr = _textDirection == TextDirection.ltr;
+    return (
+      size: constraints.constrain(
+        Size(
+          width,
+          math.max(_reach + heading.height, toggleTop + toggle.height),
+        ),
+      ),
+      heading: Offset(ltr ? 0 : width - heading.width, _reach),
+      toggle: Offset(ltr ? width - toggle.width : 0, toggleTop),
+    );
+  }
+
+  @override
+  Size computeDryLayout(BoxConstraints constraints) =>
+      _arrange(constraints, dry: true).size;
+
+  @override
+  void performLayout() {
+    final arranged = _arrange(constraints, dry: false);
+    size = arranged.size;
+    (firstChild!.parentData! as _HeadingParentData).offset = arranged.heading;
+    (lastChild!.parentData! as _HeadingParentData).offset = arranged.toggle;
+  }
+
+  @override
+  void paint(PaintingContext context, Offset offset) =>
+      defaultPaint(context, offset);
+
+  @override
+  bool hitTestChildren(BoxHitTestResult result, {required Offset position}) =>
+      defaultHitTestChildren(result, position: position);
 }

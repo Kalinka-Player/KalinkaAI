@@ -2799,7 +2799,7 @@ class _DiscoverHero extends StatelessWidget {
                 color: KalinkaColors.textPrimary,
               ),
             ),
-            const SizedBox(height: 18),
+            const SizedBox(height: 16),
           ],
           // The overlay it lifts into keeps its width.
           ConstrainedBox(
@@ -2829,7 +2829,7 @@ class _DiscoverHero extends StatelessWidget {
             ),
           ],
           if (suggestions.isNotEmpty) ...[
-            const SizedBox(height: 14),
+            const SizedBox(height: 16),
             // One line across the pane, scrolled and faded at its edges.
             EdgeFadingRail(
               storageId: 'discover-suggestions',
