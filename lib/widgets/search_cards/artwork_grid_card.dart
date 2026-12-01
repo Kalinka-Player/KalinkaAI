@@ -15,6 +15,7 @@ import '../../utils/web_build_target.dart';
 import '../catalog_art.dart';
 import '../favorite_toggle.dart';
 import '../fitted_art.dart';
+import '../keyboard/remote_long_press.dart';
 import '../modifier_click.dart';
 import '../source_badge.dart';
 import '../tap_highlight.dart' show kalinkaOverlay;
@@ -98,6 +99,8 @@ class _ArtworkGridCardState extends ConsumerState<ArtworkGridCard> {
   static final _frame = BorderRadius.circular(10 + _inset);
 
   final _interaction = WidgetStatesController();
+  // OK held on the remote: the tint a finger's press would give.
+  final _remoteHold = ValueNotifier(false);
   final _playButton = FocusNode(
     debugLabel: 'Grid card Play',
     skipTraversal: true,
@@ -110,6 +113,7 @@ class _ArtworkGridCardState extends ConsumerState<ArtworkGridCard> {
   @override
   void dispose() {
     _interaction.dispose();
+    _remoteHold.dispose();
     _playButton.dispose();
     _favoriteButton.dispose();
     super.dispose();
@@ -170,14 +174,17 @@ class _ArtworkGridCardState extends ConsumerState<ArtworkGridCard> {
                 _interaction.update(WidgetState.pressed, value),
             overlayColor: kalinkaOverlay,
             borderRadius: _frame,
-            child: ValueListenableBuilder<Set<WidgetState>>(
-              valueListenable: _interaction,
-              builder: (context, states, child) => DecoratedBox(
+            child: ListenableBuilder(
+              listenable: Listenable.merge([_interaction, _remoteHold]),
+              builder: (context, child) => DecoratedBox(
                 position: DecorationPosition.foreground,
                 decoration: BoxDecoration(
                   borderRadius: _frame,
+                  color: _remoteHold.value
+                      ? kalinkaOverlay.resolve(const {WidgetState.pressed})
+                      : null,
                   border: Border.all(
-                    color: states.isNotEmpty
+                    color: _interaction.value.isNotEmpty
                         ? KalinkaColors.borderDefault
                         : Colors.transparent,
                   ),
@@ -279,7 +286,11 @@ class _ArtworkGridCardState extends ConsumerState<ArtworkGridCard> {
         child: child,
       ),
     );
-    return highlighted(card);
+    return RemoteLongPress(
+      onLongPress: playable && !selecting ? select : null,
+      onHoldChanged: (holding) => _remoteHold.value = holding,
+      child: highlighted(card),
+    );
   }
 
   /// A catalog's card when [catalogTitle] is given, else a cover.

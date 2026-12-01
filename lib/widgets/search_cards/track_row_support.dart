@@ -13,6 +13,7 @@ import '../../theme/kalinka_icons.dart';
 import '../../utils/haptics.dart';
 import '../../utils/play_next.dart';
 import '../../utils/web_build_target.dart';
+import '../keyboard/remote_long_press.dart';
 import '../now_playing_bars.dart';
 import '../procedural_album_art.dart';
 
@@ -262,9 +263,13 @@ mixin LongPressRingMixin<T extends StatefulWidget> on State<T> {
   double longPressProgress = 0.0;
   Timer? _longPressTimer;
 
-  void startLongPressRing(VoidCallback onComplete) {
+  void startLongPressRing(
+    VoidCallback onComplete, {
+    Duration over = const Duration(milliseconds: 500),
+  }) {
     longPressing = true;
     longPressProgress = 0.0;
+    _longPressTimer?.cancel();
     _longPressTimer = Timer.periodic(const Duration(milliseconds: 16), (timer) {
       if (!mounted || !longPressing) {
         timer.cancel();
@@ -272,7 +277,10 @@ mixin LongPressRingMixin<T extends StatefulWidget> on State<T> {
         return;
       }
       setState(() {
-        longPressProgress = min(1.0, longPressProgress + 16 / 500);
+        longPressProgress = min(
+          1.0,
+          longPressProgress + 16 / over.inMilliseconds,
+        );
       });
       if (longPressProgress >= 1.0) {
         timer.cancel();
@@ -293,6 +301,12 @@ mixin LongPressRingMixin<T extends StatefulWidget> on State<T> {
     _longPressTimer?.cancel();
     if (mounted) setState(() => longPressProgress = 0.0);
   }
+
+  /// The ring for a held remote OK. [RemoteLongPress] times the hold and
+  /// does the long press itself; the ring only shows it filling.
+  void remoteHoldRing(bool holding) => holding
+      ? startLongPressRing(() {}, over: RemoteLongPress.hold)
+      : cancelLongPressRing();
 
   @override
   void dispose() {
