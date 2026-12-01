@@ -183,11 +183,10 @@ class _ResultsViewState extends ConsumerState<ResultsView> {
         reach: 0,
       );
     }
-    // The Grid/List toggle centres on the names heading by reaching into
-    // the gap above it, so the heading sits where it does on every tab.
-    final reach = matches && layout != null
-        ? NameMatchesBlock.toggleReach.clamp(0.0, top)
-        : 0.0;
+    // The names block takes the gap above it, so the Grid/List toggle can
+    // centre on the heading while the heading sits where it does on every
+    // tab.
+    final reach = matches && layout != null ? top : 0.0;
     final names = NameMatchesBlock(
       results: results,
       narrowed: narrowed,
