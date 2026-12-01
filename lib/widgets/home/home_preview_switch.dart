@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../providers/box_control_provider.dart';
@@ -28,8 +29,19 @@ class HomePreviewSwitch extends ConsumerStatefulWidget {
 }
 
 class _HomePreviewSwitchState extends ConsumerState<HomePreviewSwitch> {
+  static final _activationKeys = {
+    LogicalKeyboardKey.enter,
+    LogicalKeyboardKey.numpadEnter,
+    LogicalKeyboardKey.space,
+    LogicalKeyboardKey.select,
+    LogicalKeyboardKey.gameButtonA,
+  };
   final _menu = MenuController();
   final _buttonFocus = FocusNode();
+  final _choiceFocus = {
+    for (final type in HomePreviewType.choices)
+      type: FocusNode(debugLabel: 'Home preview ${type.name}'),
+  };
   Timer? _idle;
   ServerStorageKey? _openedServer;
 
@@ -44,6 +56,15 @@ class _HomePreviewSwitchState extends ConsumerState<HomePreviewSwitch> {
     _openedServer = ref.read(serverStorageKeyProvider);
     widget.onMenuChanged(_menu.close);
     _resetIdle();
+    // A remote or keyboard has no other way into the choices than to start
+    // on the current one. A tap leaves them unfocused, Shift-click included.
+    final keys = HardwareKeyboard.instance.logicalKeysPressed;
+    if (!keys.any(_activationKeys.contains)) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && _menu.isOpen) {
+        _choiceFocus[widget.pin.preview.choice]!.requestFocus();
+      }
+    });
   }
 
   void _closed() {
@@ -56,6 +77,9 @@ class _HomePreviewSwitchState extends ConsumerState<HomePreviewSwitch> {
     _idle?.cancel();
     widget.onMenuChanged(null);
     _buttonFocus.dispose();
+    for (final node in _choiceFocus.values) {
+      node.dispose();
+    }
     super.dispose();
   }
 
@@ -124,7 +148,10 @@ class _HomePreviewSwitchState extends ConsumerState<HomePreviewSwitch> {
           onPointerSignal: (_) => _resetIdle(),
           child: MouseRegion(
             onHover: (_) => _resetIdle(),
+            // Hears the choices' keys without becoming a stop between them.
             child: Focus(
+              canRequestFocus: false,
+              skipTraversal: true,
               onKeyEvent: (_, _) {
                 _resetIdle();
                 return KeyEventResult.ignored;
@@ -136,6 +163,7 @@ class _HomePreviewSwitchState extends ConsumerState<HomePreviewSwitch> {
                   width: (menuWidth - 24).clamp(0.0, 476.0),
                   selected: widget.pin.preview.choice,
                   sourceColor: sourceColor,
+                  focusNodes: _choiceFocus,
                   onSelected: _select,
                 ),
               ),

@@ -54,6 +54,7 @@ class HomePreviewGrid extends StatelessWidget {
   final HomePreviewType selected;
   final ValueChanged<HomePreviewType> onSelected;
   final Color sourceColor;
+  final Map<HomePreviewType, FocusNode>? focusNodes;
 
   const HomePreviewGrid({
     super.key,
@@ -61,6 +62,7 @@ class HomePreviewGrid extends StatelessWidget {
     required this.selected,
     required this.onSelected,
     this.sourceColor = KalinkaColors.accent,
+    this.focusNodes,
   });
 
   @override
@@ -84,6 +86,7 @@ class HomePreviewGrid extends StatelessWidget {
               selected: type == selected,
               sourceColor: sourceColor,
               compact: true,
+              focusNode: focusNodes?[type],
               onPressed: () => onSelected(type),
             ),
           ),
@@ -99,6 +102,7 @@ class HomePreviewOption extends StatelessWidget {
   final bool compact;
   final Color sourceColor;
   final VoidCallback onPressed;
+  final FocusNode? focusNode;
 
   const HomePreviewOption({
     super.key,
@@ -107,6 +111,7 @@ class HomePreviewOption extends StatelessWidget {
     required this.onPressed,
     this.compact = false,
     this.sourceColor = KalinkaColors.accent,
+    this.focusNode,
   });
 
   @override
@@ -119,6 +124,7 @@ class HomePreviewOption extends StatelessWidget {
       excludeFromSemantics: true,
       child: TextButton(
         key: ValueKey('home-preview-option-${type.name}'),
+        focusNode: focusNode,
         onPressed: onPressed,
         style: ButtonStyle(
           foregroundColor: const WidgetStatePropertyAll(
