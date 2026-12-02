@@ -39,7 +39,7 @@ class OnScreenKeyboardHost extends ConsumerStatefulWidget {
 }
 
 class _OnScreenKeyboardHostState extends ConsumerState<OnScreenKeyboardHost>
-    with SingleTickerProviderStateMixin {
+    with SingleTickerProviderStateMixin, WidgetsBindingObserver {
   late final OnScreenInputControl _input;
   final _presentation = KeyboardPresentationController();
   final _panel = GlobalKey<_KeyboardPanelState>();
@@ -50,6 +50,7 @@ class _OnScreenKeyboardHostState extends ConsumerState<OnScreenKeyboardHost>
   late final Animation<Offset> _slide;
   late bool _enabled;
   bool _refreshPending = false;
+  bool _platformKeyboardUp = false;
   bool _requested = false;
   bool _panelMounted = false;
   int _presentationRevision = 0;
@@ -114,6 +115,9 @@ class _OnScreenKeyboardHostState extends ConsumerState<OnScreenKeyboardHost>
       },
     );
     _enabled = ref.read(onScreenKeyboardProvider);
+    _presentation.usesPlatformKeyboard = !_enabled;
+    WidgetsBinding.instance.addObserver(this);
+    FocusManager.instance.addListener(_platformFocusChanged);
     if (_enabled) TextInput.setInputControl(_input);
     ref.listenManual(onScreenKeyboardProvider, (_, enabled) {
       // Installing a control does not attach an already-focused input client.
@@ -126,6 +130,8 @@ class _OnScreenKeyboardHostState extends ConsumerState<OnScreenKeyboardHost>
         TextInput.restorePlatformInputControl();
         _input.hide();
       }
+      _presentation.usesPlatformKeyboard = !enabled;
+      if (enabled && !_requested) unawaited(_presentation.setActive(false));
       setState(() => _enabled = enabled);
       _refresh();
       WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -133,6 +139,27 @@ class _OnScreenKeyboardHostState extends ConsumerState<OnScreenKeyboardHost>
       });
     });
     FocusManager.instance.addEarlyKeyEventHandler(_onKeyEvent);
+  }
+
+  @override
+  void didChangeMetrics() {
+    if (_enabled) return;
+    final up = View.of(context).viewInsets.bottom > 0;
+    if (up == _platformKeyboardUp) return;
+    _platformKeyboardUp = up;
+    // Android Back can dismiss the IME without finishing the field. Release
+    // that editor so tapping it again uses the same opening transition.
+    final focus = FocusManager.instance.primaryFocus;
+    if (!up && focus is SettingsEditingFocusNode) focus.unfocus();
+    unawaited(_presentation.setActive(up));
+  }
+
+  void _platformFocusChanged() {
+    if (_enabled || !_presentation.active || _platformKeyboardUp) return;
+    final focus = FocusManager.instance.primaryFocus?.context;
+    if (focus?.findAncestorStateOfType<EditableTextState>() == null) {
+      unawaited(_presentation.setActive(false));
+    }
   }
 
   KeyEventResult _onKeyEvent(KeyEvent event) {
@@ -259,6 +286,8 @@ class _OnScreenKeyboardHostState extends ConsumerState<OnScreenKeyboardHost>
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    FocusManager.instance.removeListener(_platformFocusChanged);
     _languageChoice?.complete(null);
     FocusManager.instance.removeEarlyKeyEventHandler(_onKeyEvent);
     if (_enabled) TextInput.restorePlatformInputControl();

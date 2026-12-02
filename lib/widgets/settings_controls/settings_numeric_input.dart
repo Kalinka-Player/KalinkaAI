@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../../theme/app_theme.dart';
 import '../keyboard/app_keyboard_navigation.dart';
+import '../keyboard/keyboard_presentation_scope.dart';
 
 /// Numeric input with optional constraints. 80px wide, right-aligned.
 /// Shows accent-colored border on focus.
@@ -55,7 +56,7 @@ class _SettingsNumericInputState extends State<SettingsNumericInput> {
     _committedValue = widget.value;
     _valueAtFocus = widget.value;
     _controller = TextEditingController(text: widget.value.toString());
-    _focusNode = FocusNode();
+    _focusNode = SettingsEditingFocusNode();
     _focusNode.addListener(_onFocusChange);
   }
 

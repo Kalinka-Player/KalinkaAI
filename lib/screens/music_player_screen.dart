@@ -287,13 +287,17 @@ class _MusicPlayerScreenState extends ConsumerState<MusicPlayerScreen>
                       !_miniPlayerHide.isCompleted));
     setState(() => _keyboardActive = visible);
     if (media.disableAnimations ||
+        (visible && _keyboardPresentation?.requiresImmediateInput == true) ||
         !TickerMode.valuesOf(context).enabled ||
         (visible && !barShowing)) {
       _keyboardHide.value = visible ? 1 : 0;
-    } else if (visible) {
-      await _keyboardHide.forward().orCancel;
     } else {
-      await _keyboardHide.reverse().orCancel;
+      try {
+        await (visible ? _keyboardHide.forward() : _keyboardHide.reverse())
+            .orCancel;
+      } on TickerCanceled {
+        // A different field or keyboard dismissal superseded this transition.
+      }
     }
   }
 

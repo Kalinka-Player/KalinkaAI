@@ -150,6 +150,9 @@ OptionSpec _toOptionSpec(RendererConfigOption option) {
 
 FieldSpec _toFieldSpec(RendererConfigField field) {
   final fir = field.path == RendererConfigField.rewFirProfile;
+  final speakerMap =
+      field.path == RendererConfigField.speakerMap &&
+      field.type == RendererFieldType.string;
   return FieldSpec(
     path: field.path,
     label: fir
@@ -157,9 +160,13 @@ FieldSpec _toFieldSpec(RendererConfigField field) {
         : field.title.isEmpty
         ? field.path
         : field.title,
-    widget: _widgetFor(field),
+    widget: speakerMap ? WidgetKind.speakerMap : _widgetFor(field),
     type: _typeNameFor(field.type),
-    help: fir || field.description.isEmpty ? null : field.description,
+    help: speakerMap
+        ? 'Match each speaker to a numbered output on your audio device.'
+        : fir || field.description.isEmpty
+        ? null
+        : field.description,
     helpDetails: fir
         ? [
             if (field.description.isNotEmpty) field.description,
@@ -171,6 +178,8 @@ FieldSpec _toFieldSpec(RendererConfigField field) {
             else
               'Room EQ shows the selected impulse filename. Its sample rate, channel count and tap count are unavailable here.',
           ].join('\n\n')
+        : speakerMap
+        ? 'Use the output count required by your device. Unassigned outputs stay silent. Choosing an occupied output swaps the two speakers.'
         : field.helpDetails,
     defaultValue: decodeRendererValue(field.type, field.defaultValue),
     readonly: field.readOnly,

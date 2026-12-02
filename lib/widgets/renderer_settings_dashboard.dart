@@ -90,10 +90,20 @@ class _RendererSettingsDashboardState
         (s) => s.renderers.where((r) => r.rendererId == rendererId).firstOrNull,
       ),
     );
+    final subwoofer = [
+      for (final section in state.sections)
+        ...section.fields.where(
+          (f) => RendererConfigField.subwooferFields.contains(f.path),
+        ),
+    ];
     final available = {
       for (final section in state.sections)
         section.id: section.fields
-            .where((f) => !roomEqFields.contains(f.path))
+            .where(
+              (f) =>
+                  !roomEqFields.contains(f.path) &&
+                  !RendererConfigField.subwooferFields.contains(f.path),
+            )
             .toList(),
     };
     final nameFields = available['renderer'];
@@ -255,37 +265,40 @@ class _RendererSettingsDashboardState
                   icon: Icons.speaker_outlined,
                   rows: audioRows,
                 ),
-              if (roomEqFields.isNotEmpty)
+              if (roomEqFields.isNotEmpty || subwoofer.isNotEmpty)
                 _Group(
                   title: 'Sound processing',
                   icon: Icons.graphic_eq_rounded,
                   rows: [
-                    SettingsActionRow(
-                      label: 'Room EQ',
-                      leading: Icons.equalizer_rounded,
-                      sublabel: [
-                        if (direct) 'Off while Direct output is on',
-                        if (!direct && state.values['dsp.bypass'] == true)
-                          'DSP bypassed',
-                        if (!hasPeq && !hasFir && state.hasHeadroom) 'Headroom',
-                        if (!direct && hasPeq)
-                          switch ((
-                            state.values['dsp.bypass'],
-                            state.values['dsp.enabled'],
-                          )) {
-                            (true, _) => 'Parametric EQ',
-                            (_, true) => 'Parametric EQ on',
-                            (_, false) => 'Parametric EQ off',
-                            _ => 'Parametric EQ',
-                          },
-                        if (!direct && hasFir)
-                          switch (widget.optionLabel(firPath)) {
-                            final name? => 'FIR · $name',
-                            null => 'FIR convolution',
-                          },
-                      ].join('  ·  '),
-                      onTap: direct ? null : () => widget.onRoomEq(null),
-                    ),
+                    ...subwoofer.map(field),
+                    if (roomEqFields.isNotEmpty)
+                      SettingsActionRow(
+                        label: 'Room EQ',
+                        leading: Icons.equalizer_rounded,
+                        sublabel: [
+                          if (direct) 'Off while Direct output is on',
+                          if (!direct && state.values['dsp.bypass'] == true)
+                            'DSP bypassed',
+                          if (!hasPeq && !hasFir && state.hasHeadroom)
+                            'Headroom',
+                          if (!direct && hasPeq)
+                            switch ((
+                              state.values['dsp.bypass'],
+                              state.values['dsp.enabled'],
+                            )) {
+                              (true, _) => 'Parametric EQ',
+                              (_, true) => 'Parametric EQ on',
+                              (_, false) => 'Parametric EQ off',
+                              _ => 'Parametric EQ',
+                            },
+                          if (!direct && hasFir)
+                            switch (widget.optionLabel(firPath)) {
+                              final name? => 'FIR · $name',
+                              null => 'FIR convolution',
+                            },
+                        ].join('  ·  '),
+                        onTap: direct ? null : () => widget.onRoomEq(null),
+                      ),
                   ],
                 ),
               if (available['dsd'] case final dsd? when dsd.isNotEmpty)

@@ -4,7 +4,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'room_eq_screen.dart';
 
 import '../data_model/presentation_schema.dart' show SectionSpec;
-import '../data_model/renderer_config.dart' show RendererApplyCost;
+import '../data_model/renderer_config.dart'
+    show RendererApplyCost, RendererConfigField;
 import '../providers/kalinka_player_api_provider.dart';
 import '../providers/renderer_provider.dart';
 import '../providers/renderer_settings_provider.dart';
@@ -409,7 +410,10 @@ class RendererSettingsScreenState
               section: section,
               isTopLevel: true,
               showHeading: false,
-              replaced: hasEq ? RoomEqScreen.fieldPaths : const {},
+              replaced: {
+                ...RendererConfigField.subwooferFields,
+                if (hasEq) ...RoomEqScreen.fieldPaths,
+              },
               subtitle: section.id == 'renderer'
                   ? _RendererAddressBadge(rendererId: widget.rendererId)
                   : null,
