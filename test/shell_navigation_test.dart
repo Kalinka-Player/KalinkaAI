@@ -52,6 +52,7 @@ import 'package:kalinka/utils/local_platform.dart';
 import 'package:kalinka/theme/kalinka_icons.dart';
 import 'package:kalinka/widgets/home/home_source_list.dart';
 import 'package:kalinka/widgets/mini_player.dart';
+import 'package:kalinka/widgets/keyboard/on_screen_keyboard_host.dart';
 import 'package:kalinka/widgets/now_playing_content.dart';
 import 'package:kalinka/widgets/renderer_switcher.dart';
 import 'package:kalinka/widgets/search/search_composer.dart';
@@ -1105,6 +1106,64 @@ void main() {
       },
     );
   }
+
+  testWidgets(
+    'settings clear playback before the platform IME and return after dismissal',
+    (tester) async {
+      final container = await pumpHomeShell(
+        tester,
+        queue: SettableQueue(queueOf(3)),
+        size: const Size(390, 844),
+        api: _RendererApi(),
+        themed: true,
+        wrapNavigator: (child) => OnScreenKeyboardHost(child: child),
+      );
+      container
+          .read(rendererSettingsRouteProvider.notifier)
+          .open('living', 'Living Room');
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Output'));
+      await tester.pumpAndSettle();
+      final settings = find.byType(RendererSettingsScreen);
+      final field = find.descendant(
+        of: settings,
+        matching: find.byType(TextField),
+      );
+      final mini = find.byType(MiniPlayer);
+      await tester.ensureVisible(field);
+      await tester.pumpAndSettle();
+      final top = tester.getTopLeft(settings);
+      expect(mini.hitTestable(), findsOneWidget);
+      await tester.tap(field);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 70));
+      expect(tester.testTextInput.isVisible, isFalse);
+      await tester.pump(kMiniPlayerHideDuration);
+      await tester.pump();
+      expect(mini.hitTestable(), findsNothing);
+      expect(tester.testTextInput.isVisible, isTrue);
+      tester.view.viewInsets = const FakeViewPadding(bottom: 320);
+      await tester.pumpAndSettle();
+      expect(tester.getTopLeft(settings), top);
+      expect(tester.getRect(field).bottom, lessThanOrEqualTo(844 - 320));
+      tester.view.viewInsets = const FakeViewPadding(bottom: 120);
+      await tester.pump();
+      expect(mini.hitTestable(), findsNothing);
+      tester.view.resetViewInsets();
+      await tester.pumpAndSettle();
+      expect(mini.hitTestable(), findsOneWidget);
+      expect(tester.getTopLeft(settings), top);
+      await tester.tap(field);
+      await tester.pump();
+      expect(tester.testTextInput.isVisible, isFalse);
+      await tester.pumpAndSettle();
+      expect(tester.testTextInput.isVisible, isTrue);
+    },
+    variant: const TargetPlatformVariant({
+      TargetPlatform.android,
+      TargetPlatform.iOS,
+    }),
+  );
 
   testWidgets('the keyboard keeps the active renderer field above its keys', (
     tester,

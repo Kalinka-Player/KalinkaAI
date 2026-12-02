@@ -15,6 +15,9 @@ typedef SignalStage = ({
   bool? bitPerfect,
 });
 
+const speakerMappingStage = 'speaker_mapping';
+const speakerCrossoverStage = 'speaker_crossover';
+
 String _rate(int hz, int unit) {
   final precision = unit == 1000000 ? 6 : 3;
   return (hz / unit)
@@ -138,8 +141,13 @@ List<SignalStage> signalStages(
     if (steps != null)
       for (final step in steps)
         (
-          kind: step.kind,
+          kind: switch ((step.kind, step.name)) {
+            ('channels', '2.1 crossover') => speakerCrossoverStage,
+            ('channels', 'Channel mapping') => speakerMappingStage,
+            _ => step.kind,
+          },
           label: switch ((step.kind, step.name)) {
+            ('channels', '2.1 crossover') => '2.1 crossover & bass mix',
             ('preamp', 'Preamp' || '') => 'Headroom',
             (_, '') => step.kind,
             _ => step.name,

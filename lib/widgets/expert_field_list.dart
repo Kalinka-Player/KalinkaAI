@@ -7,6 +7,7 @@ import 'package:flutter/rendering.dart' show ScrollCacheExtent;
 import '../data_model/presentation_schema.dart';
 import '../theme/app_theme.dart';
 import 'settings_controls/settings_binding.dart';
+import 'keyboard/keyboard_presentation_scope.dart';
 import 'settings_renderer.dart' show buildFieldControl;
 import 'settings_controls/settings_help_button.dart';
 import 'configuration_appearance.dart';
@@ -52,7 +53,7 @@ class ExpertFieldList extends StatefulWidget {
 
 class _ExpertFieldListState extends State<ExpertFieldList> {
   final _searchController = TextEditingController();
-  final _searchFocusNode = FocusNode();
+  final _searchFocusNode = SettingsEditingFocusNode();
   String _query = '';
   Timer? _debounce;
 
@@ -340,7 +341,7 @@ class _ExpertRow extends StatelessWidget {
     final isStaged = binding.isStaged(field.path);
     final isReadonly = field.readonly;
 
-    final control = isReadonly
+    final control = isReadonly && field.widget != WidgetKind.speakerMap
         ? _ReadOnlyValue(value: value)
         : buildFieldControl(
             field: field,

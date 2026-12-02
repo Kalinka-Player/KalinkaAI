@@ -23,6 +23,7 @@ import 'settings_controls/settings_action_row.dart';
 import 'settings_controls/settings_card.dart';
 import 'settings_controls/settings_row.dart';
 import 'settings_renderer.dart';
+import 'speaker_routing.dart';
 
 /// Groups fields from the selected renderer. A renderer with a different
 /// schema can still expose its own sections through the full section editor.
@@ -90,10 +91,20 @@ class _RendererSettingsDashboardState
         (s) => s.renderers.where((r) => r.rendererId == rendererId).firstOrNull,
       ),
     );
+    final subwoofer = [
+      for (final section in state.sections)
+        ...section.fields.where(
+          (f) => RendererConfigField.subwooferFields.contains(f.path),
+        ),
+    ];
     final available = {
       for (final section in state.sections)
         section.id: section.fields
-            .where((f) => !roomEqFields.contains(f.path))
+            .where(
+              (f) =>
+                  !roomEqFields.contains(f.path) &&
+                  !RendererConfigField.subwooferFields.contains(f.path),
+            )
             .toList(),
     };
     final nameFields = available['renderer'];
@@ -106,26 +117,34 @@ class _RendererSettingsDashboardState
         )
         .firstOrNull;
     final output = available['output'] ?? const <FieldSpec>[];
+    const devicePaths = {'output.device', 'output.driver'};
+    const limitPaths = {
+      'output.bit_depth',
+      'output.sample_rate',
+      RendererConfigField.channelCounts,
+    };
+    const volumePaths = {
+      'output.volume_mode',
+      'core.output.replaygain',
+      'output.session_start_volume_ceiling_percent',
+      'core.output.device_module',
+    };
     final inlineOutput = output.any(
       (f) => const {
-        'output.device',
-        'output.driver',
-        'output.volume_mode',
-        'core.output.replaygain',
-        'output.session_start_volume_ceiling_percent',
-        'output.bit_depth',
-        'output.sample_rate',
+        ...devicePaths,
+        ...limitPaths,
+        ...volumePaths,
+        'output.direct_mode',
       }.contains(f.path),
     );
     final limits = output
-        .where(
-          (f) =>
-              f.readonly &&
-              (f.path == 'output.bit_depth' ||
-                  f.path == 'output.sample_rate') &&
-              state.values[f.path]?.toString().trim().isNotEmpty == true,
-        )
+        .where((f) => f.readonly && limitPaths.contains(f.path))
         .toList();
+    final connected = available['core.output'] ?? const <FieldSpec>[];
+    final volume = [
+      ...output,
+      ...connected,
+    ].where((f) => volumePaths.contains(f.path));
     final hasPeq = state.values.containsKey('dsp.profile');
     final hasFir = state.values.containsKey(firPath);
     // The renderer then keeps every sample out of room EQ's reach.
@@ -182,6 +201,13 @@ class _RendererSettingsDashboardState
         }
 
         VoidCallback? shortcutFor(String kind) {
+          if ((kind == speakerCrossoverStage || kind == speakerMappingStage) &&
+              subwoofer.any((f) => !f.readonly)) {
+            return Actions.handler(
+              context,
+              OpenSpeakerRouting(crossover: kind == speakerCrossoverStage),
+            );
+          }
           final section = switch (kind) {
             'peq'
                 when hasPeq &&
@@ -211,12 +237,23 @@ class _RendererSettingsDashboardState
 
         final audioRows = <Widget>[
           if (widget.soundcard case final card?) target('soundcard', card),
+          for (final f in output.where((f) => devicePaths.contains(f.path)))
+            field(f),
+          if (limits.isNotEmpty)
+            _OutputLimits(fields: limits, values: state.values),
+          if (subwoofer.isNotEmpty)
+            const SpeakerRoutingLink(
+              key: ValueKey(RendererConfigField.speakerMap),
+            ),
           if (inlineOutput)
             for (final f in output)
-              if (limits.contains(f)) ...[
-                if (f == limits.first)
-                  _OutputLimits(fields: limits, values: state.values),
-              ] else
+              if (f.path == 'output.direct_mode') field(f),
+          if (inlineOutput)
+            for (final f in output)
+              if (!devicePaths.contains(f.path) &&
+                  !limits.contains(f) &&
+                  !volumePaths.contains(f.path) &&
+                  f.path != 'output.direct_mode')
                 field(f),
         ];
         return _DashboardLayout(
@@ -254,6 +291,12 @@ class _RendererSettingsDashboardState
                   title: 'Audio output',
                   icon: Icons.speaker_outlined,
                   rows: audioRows,
+                ),
+              if (volume.isNotEmpty)
+                _Group(
+                  title: 'Volume',
+                  icon: Icons.volume_up_outlined,
+                  rows: volume.map(field).toList(),
                 ),
               if (roomEqFields.isNotEmpty)
                 _Group(
@@ -294,12 +337,14 @@ class _RendererSettingsDashboardState
                   icon: Icons.waves_rounded,
                   rows: dsd.map(field).toList(),
                 ),
-              if (available['core.output'] case final connected?
-                  when connected.isNotEmpty)
+              if (connected.any((f) => !volumePaths.contains(f.path)))
                 _Group(
                   title: 'Connected device',
                   icon: Icons.power_settings_new_rounded,
-                  rows: connected.map(field).toList(),
+                  rows: connected
+                      .where((f) => !volumePaths.contains(f.path))
+                      .map(field)
+                      .toList(),
                 ),
               if (extra.isNotEmpty)
                 _Group(
@@ -366,26 +411,29 @@ class _OutputLimits extends StatelessWidget {
       children: [
         Text('Output limits', style: KalinkaTextStyles.trayRowSublabel),
         for (final f in fields)
-          Tooltip(
-            message: f.label,
-            child: DecoratedBox(
-              decoration: BoxDecoration(
-                color: KalinkaColors.surfaceElevated,
-                border: Border.all(color: KalinkaColors.borderSubtle),
-                borderRadius: BorderRadius.circular(16),
-              ),
-              child: Padding(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 10,
-                  vertical: 4,
+          if (values[f.path]?.toString().isNotEmpty == true)
+            Tooltip(
+              message: f.label,
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  color: KalinkaColors.surfaceElevated,
+                  border: Border.all(color: KalinkaColors.borderSubtle),
+                  borderRadius: BorderRadius.circular(16),
                 ),
-                child: Text(
-                  values[f.path].toString(),
-                  style: KalinkaTextStyles.trayRowSublabel,
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 10,
+                    vertical: 4,
+                  ),
+                  child: Text(
+                    f.path == RendererConfigField.channelCounts
+                        ? '${values[f.path]} channels'
+                        : values[f.path].toString(),
+                    style: KalinkaTextStyles.trayRowSublabel,
+                  ),
                 ),
               ),
             ),
-          ),
       ],
     ),
   );

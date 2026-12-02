@@ -11,6 +11,7 @@ import 'failure_note.dart';
 import 'kalinka_button.dart';
 import 'kalinka_dialog.dart';
 import 'keyboard/app_keyboard_navigation.dart';
+import 'keyboard/keyboard_presentation_scope.dart';
 
 class RendererNameDialog extends ConsumerStatefulWidget {
   final String rendererId;
@@ -28,6 +29,7 @@ class RendererNameDialog extends ConsumerStatefulWidget {
 
 class _RendererNameDialogState extends ConsumerState<RendererNameDialog> {
   late final TextEditingController _name;
+  final _focus = SettingsEditingFocusNode();
   String? _error;
 
   @override
@@ -49,6 +51,7 @@ class _RendererNameDialogState extends ConsumerState<RendererNameDialog> {
 
   @override
   void dispose() {
+    _focus.dispose();
     _name.dispose();
     super.dispose();
   }
@@ -106,6 +109,7 @@ class _RendererNameDialogState extends ConsumerState<RendererNameDialog> {
                 const SizedBox(height: 8),
                 AppKeyboardTextEntry(
                   child: TextField(
+                    focusNode: _focus,
                     controller: _name,
                     autofocus: true,
                     readOnly: state.saving,
