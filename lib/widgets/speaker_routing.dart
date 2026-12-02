@@ -1,28 +1,31 @@
-import 'dart:math' as math;
-
 import 'package:flutter/material.dart';
 
+import '../data_model/presentation_schema.dart';
+import '../data_model/renderer_config.dart';
 import '../theme/app_theme.dart';
+import 'kalinka_bottom_sheet.dart';
 import 'kalinka_button.dart';
-import 'keyboard/ink_focus_outline.dart';
+import 'keyboard/app_keyboard_navigation.dart';
+import 'settings_controls/option_picker.dart';
 import 'settings_controls/settings_action_row.dart';
+import 'settings_controls/settings_binding.dart';
+import 'room_eq/eq_card.dart';
+import 'settings_controls/settings_help_button.dart';
+import 'settings_controls/settings_jump_target.dart';
 import 'tap_highlight.dart';
 
 enum _Speaker {
-  left('L', 'Left', Icons.speaker_outlined),
-  right('R', 'Right', Icons.speaker_outlined),
-  sub('SUB', 'Subwoofer', Icons.surround_sound_outlined);
+  left('L', 'Left speaker'),
+  right('R', 'Right speaker'),
+  sub('SUB', 'Subwoofer');
 
-  const _Speaker(this.token, this.label, this.icon);
+  const _Speaker(this.token, this.label);
   final String token, label;
-  final IconData icon;
 }
 
-/// Null slots are unused physical outputs. An unknown map can only be replaced
-/// by an explicit reset, so opening the page never changes existing wiring.
 List<_Speaker?>? _decode(String value) {
   final tokens = value.trim().split(RegExp(r'\s+'));
-  if (tokens.length < 3 || tokens.length > 8) return null;
+  if (tokens.length < 2 || tokens.length > 8) return null;
   final slots = <_Speaker?>[];
   for (final token in tokens) {
     if (token == '-') {
@@ -33,368 +36,645 @@ List<_Speaker?>? _decode(String value) {
     if (speaker == null || slots.contains(speaker)) return null;
     slots.add(speaker);
   }
-  return _Speaker.values.every(slots.contains) ? slots : null;
+  return slots.contains(_Speaker.left) &&
+          slots.contains(_Speaker.right) &&
+          (slots.length == 2 || slots.contains(_Speaker.sub))
+      ? slots
+      : null;
 }
 
+List<_Speaker?> _resize(List<_Speaker?> slots, int count) {
+  final speakers = _Speaker.values.take(count);
+  final next = List<_Speaker?>.generate(
+    count,
+    (i) => i < slots.length && speakers.contains(slots[i]) ? slots[i] : null,
+  );
+  for (final speaker in speakers) {
+    if (!next.contains(speaker)) next[next.indexOf(null)] = speaker;
+  }
+  return next;
+}
+
+List<_Speaker?> _deviceLayout(
+  List<_Speaker?> slots,
+  List<int>? widths,
+  bool subwoofer,
+) {
+  final min = subwoofer ? 3 : 2;
+  final requested = slots.length.clamp(min, 8);
+  final available = widths?.where((n) => n >= min);
+  final count =
+      available?.where((n) => n >= requested).firstOrNull ??
+      available?.lastOrNull ??
+      requested;
+  return _resize(slots, count);
+}
+
+/// Null means this renderer could not report the selected PCM's widths.
+List<int>? supportedSpeakerWidths(Object? value) {
+  if (value is! String) return null;
+  if (value.isEmpty) return const [];
+  final counts = value.split(',').map((n) => int.tryParse(n.trim())).toList();
+  if (counts.contains(null)) return null;
+  return counts.whereType<int>().where((n) => n >= 2 && n <= 8).toList();
+}
+
+const _needsChannels = 'A subwoofer requires at least three output channels.';
+const _crossoverHelp =
+    'The crossover divides bass between the main speakers and the subwoofer. '
+    'A high-pass filter reduces bass in the left and right speakers. A matching low-pass filter sends the average of left and right to the subwoofer. '
+    'Both are fourth-order Linkwitz–Riley filters. Each rolls off at 24 dB per octave and is 6 dB down at the selected crossover frequency.';
+
 class OpenSpeakerRouting extends Intent {
-  const OpenSpeakerRouting();
+  const OpenSpeakerRouting({this.crossover = false});
+  final bool crossover;
 }
 
 class SpeakerRoutingLink extends StatelessWidget {
-  const SpeakerRoutingLink({super.key, required this.value});
-  final String value;
-  static const title = 'Speaker routing';
+  const SpeakerRoutingLink({super.key});
 
   @override
   Widget build(BuildContext context) {
-    final slots = _decode(value);
+    final binding = SettingsScope.of(context);
+    final value = binding.effectiveValue(RendererConfigField.speakerMap);
+    final slots = _decode(value?.toString() ?? '');
+    final enabled =
+        binding.effectiveValue(RendererConfigField.subwoofer) == true;
+    final supportedWidths = binding.isStaged('output.device')
+        ? null
+        : supportedSpeakerWidths(
+            binding.effectiveValue(RendererConfigField.channelCounts),
+          );
     return SettingsActionRow(
-      label: title,
-      leading: Icons.settings_input_component_outlined,
-      sublabel: slots == null
-          ? 'Set up speaker outputs'
-          : _Speaker.values
-                .map((s) => '${s.label} → ${slots.indexOf(s) + 1}')
-                .join('   ·   '),
+      label: 'Speaker configuration',
+      leading: Icons.speaker_group_outlined,
+      sublabel: !enabled
+          ? 'Stereo'
+          : slots == null
+          ? 'Speaker setup'
+          : '2.1 · Subwoofer on output ${_deviceLayout(slots, supportedWidths, true).indexOf(_Speaker.sub) + 1}',
       onTap: Actions.handler(context, const OpenSpeakerRouting()),
     );
   }
 }
 
-class SpeakerRoutingEditor extends StatefulWidget {
-  const SpeakerRoutingEditor({super.key, required this.value, this.onChanged});
+class SpeakerSetup extends StatelessWidget {
+  const SpeakerSetup({
+    super.key,
+    required this.fields,
+    required this.binding,
+    required this.saving,
+    required this.crossoverKey,
+  });
+  final List<FieldSpec> fields;
+  final SettingsBinding binding;
+  final bool saving;
+  final GlobalKey<SettingsJumpTargetState> crossoverKey;
+
+  @override
+  Widget build(BuildContext context) {
+    final settings = {for (final f in fields) f.path: f};
+    final toggle = settings[RendererConfigField.subwoofer];
+    final map = settings[RendererConfigField.speakerMap];
+    final cutoff = settings[RendererConfigField.crossover];
+    if (toggle == null && map == null && cutoff == null) {
+      return const Text('Speaker configuration is unavailable on this output.');
+    }
+    ValueChanged<T>? change<T>(FieldSpec f) =>
+        saving || f.readonly ? null : (value) => binding.stage(f.path, value);
+    final devicePending = binding.isStaged('output.device');
+    final widths = devicePending
+        ? null
+        : supportedSpeakerWidths(
+            binding.effectiveValue(RendererConfigField.channelCounts),
+          );
+    final mapValue =
+        (binding.effectiveValue(RendererConfigField.speakerMap) ??
+                map?.defaultValue ??
+                '')
+            .toString();
+    final enabled =
+        binding.effectiveValue(RendererConfigField.subwoofer) == true;
+    final direct = binding.effectiveValue('output.direct_mode') == true;
+    final canMap = !devicePending && !direct && widths?.isEmpty != true;
+    String? subwooferRestriction() {
+      if (devicePending) {
+        return 'Apply the output device change to check its channels.';
+      }
+      if (widths != null && !widths.any((n) => n >= 3)) return _needsChannels;
+      if (direct) return 'Turn off Direct output to use the subwoofer.';
+      if (const {
+        'native',
+        'dop',
+      }.contains(binding.effectiveValue('output.dsd_mode'))) {
+        return 'Set DSD output to Automatic, PCM or Disabled to use the subwoofer.';
+      }
+      return null;
+    }
+
+    final restriction = subwooferRestriction();
+    final subActive = enabled && restriction == null;
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final wide =
+            constraints.maxWidth >= MediaQuery.textScalerOf(context).scale(680);
+        final mapping = map == null
+            ? null
+            : Padding(
+                padding: const EdgeInsets.only(bottom: 12),
+                child: EqCard(
+                  spacing: 0,
+                  action: const Padding(
+                    padding: EdgeInsets.symmetric(horizontal: 16),
+                    child: _SpeakerHeading('Channel mapping'),
+                  ),
+                  child: SpeakerRoutingEditor(
+                    value: mapValue,
+                    supportedWidths: widths,
+                    subwoofer: subActive,
+                    onChanged: canMap ? change<String>(map) : null,
+                  ),
+                ),
+              );
+        final crossover = toggle == null && cutoff == null
+            ? null
+            : SettingsJumpTarget(
+                key: crossoverKey,
+                child: Padding(
+                  padding: const EdgeInsets.only(bottom: 12),
+                  child: EqCard(
+                    spacing: 0,
+                    fillBody: wide && mapping != null,
+                    action: toggle == null
+                        ? null
+                        : SwitchListTile.adaptive(
+                            title: Text(
+                              'Subwoofer',
+                              style: KalinkaTextStyles.cardTitle,
+                            ),
+                            subtitle: restriction == null
+                                ? null
+                                : Text(
+                                    restriction,
+                                    style: KalinkaTextStyles.trayRowSublabel,
+                                  ),
+                            contentPadding: const EdgeInsets.fromLTRB(
+                              16,
+                              4,
+                              12,
+                              4,
+                            ),
+                            activeTrackColor: KalinkaColors.accent,
+                            activeThumbColor: KalinkaColors.textPrimary,
+                            inactiveTrackColor: KalinkaColors.surfaceElevated,
+                            value: enabled,
+                            onChanged: restriction != null && !enabled
+                                ? null
+                                : change<bool>(toggle),
+                          ),
+                    child: cutoff == null
+                        ? null
+                        : _Crossover(
+                            showDivider: toggle != null,
+                            value:
+                                (binding.effectiveValue(cutoff.path) as num?)
+                                    ?.toInt() ??
+                                80,
+                            min: cutoff.constraints?.ge?.toInt() ?? 20,
+                            max: cutoff.constraints?.le?.toInt() ?? 250,
+                            step: cutoff.constraints?.step?.toInt() ?? 1,
+                            onChanged: subActive ? change<int>(cutoff) : null,
+                          ),
+                  ),
+                ),
+              );
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            if (wide && mapping != null && crossover != null)
+              Table(
+                columnWidths: const {
+                  0: FlexColumnWidth(1.08),
+                  1: FixedColumnWidth(14),
+                  2: FlexColumnWidth(),
+                },
+                defaultVerticalAlignment:
+                    TableCellVerticalAlignment.intrinsicHeight,
+                children: [
+                  TableRow(
+                    children: [mapping, const SizedBox.shrink(), crossover],
+                  ),
+                ],
+              )
+            else ...[
+              ?mapping,
+              ?crossover,
+            ],
+          ],
+        );
+      },
+    );
+  }
+}
+
+class _SpeakerHeading extends StatelessWidget {
+  const _SpeakerHeading(this.title, {this.help});
+  final String title;
+  final String? help;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.only(top: 4),
+    child: Row(
+      children: [
+        Flexible(child: Semantics(header: true, child: EqCard.title(title))),
+        if (help case final details?)
+          // The visible center of the card-title glyphs sits below the line box center.
+          Padding(
+            padding: EdgeInsets.only(
+              top: MediaQuery.textScalerOf(context).scale(4),
+            ),
+            child: SettingsHelpButton(label: title, details: details),
+          ),
+      ],
+    ),
+  );
+}
+
+class SpeakerRoutingEditor extends StatelessWidget {
+  const SpeakerRoutingEditor({
+    super.key,
+    required this.value,
+    this.onChanged,
+    this.supportedWidths,
+    this.subwoofer = true,
+  });
+  final List<int>? supportedWidths;
+  final bool subwoofer;
   final String value;
   final ValueChanged<String>? onChanged;
 
-  @override
-  State<SpeakerRoutingEditor> createState() => _SpeakerRoutingEditorState();
-}
-
-class _SpeakerRoutingEditorState extends State<SpeakerRoutingEditor> {
-  _Speaker _selected = _Speaker.sub;
-  bool get editable => widget.onChanged != null;
-
   void _stage(List<_Speaker?> slots) =>
-      widget.onChanged?.call(slots.map((s) => s?.token ?? '-').join(' '));
+      onChanged?.call(slots.map((s) => s?.token ?? '-').join(' '));
 
-  void _assign(_Speaker speaker, int output) {
-    final slots = _decode(widget.value);
-    if (!editable || slots == null || output >= slots.length) return;
+  void _assign(List<_Speaker?> current, _Speaker speaker, int output) {
+    final slots = [...current];
     final old = slots.indexOf(speaker);
-    if (old == output) return;
     slots[old] = slots[output];
     slots[output] = speaker;
     _stage(slots);
   }
 
+  Future<int?> _pick(
+    BuildContext context,
+    List<OptionSpec> options,
+    int selected,
+  ) async {
+    final result = await showKalinkaBottomSheet<String>(
+      context: context,
+      dialogMaxWidth: kKalinkaContentMaxWidth,
+      contentBuilder: (_) =>
+          OptionPicker(options: options, selectedValue: '$selected'),
+    );
+    return result == null ? null : int.parse(result);
+  }
+
+  Future<void> _chooseOutput(
+    BuildContext context,
+    List<_Speaker?> slots,
+    _Speaker speaker,
+  ) async {
+    final old = slots.indexOf(speaker);
+    final output = await _pick(context, [
+      for (final (i, assigned) in slots.indexed)
+        OptionSpec(
+          value: '$i',
+          label: 'Output ${i + 1}',
+          description: i == old
+              ? speaker.label
+              : assigned == null || (!subwoofer && assigned == _Speaker.sub)
+              ? 'Unused'
+              : 'Swap with ${assigned.label.toLowerCase()}',
+        ),
+    ], old);
+    if (context.mounted && output != null && output != old) {
+      _assign(slots, speaker, output);
+    }
+  }
+
+  Future<void> _chooseCount(BuildContext context, List<_Speaker?> slots) async {
+    final count = await _pick(context, [
+      for (final i in supportedWidths ?? const [2, 3, 4, 5, 6, 7, 8])
+        if (!subwoofer || i >= 3) OptionSpec(value: '$i', label: '$i outputs'),
+    ], slots.length);
+    if (!context.mounted || count == null || count == slots.length) return;
+    _stage(_resize(slots, count));
+  }
+
   @override
   Widget build(BuildContext context) {
-    final slots = _decode(widget.value);
-    if (slots == null) {
-      return Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(
-            'The current speaker assignment could not be read.',
-            style: KalinkaTextStyles.trayRowLabel,
-          ),
-          if (editable)
-            KalinkaButton(
-              label: 'Use standard 2.1 layout',
-              variant: KalinkaButtonVariant.neutral,
-              onTap: () => _stage([..._Speaker.values]),
+    final saved = _decode(value);
+    if (saved == null) {
+      return Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              'The current speaker assignment could not be read.',
+              style: KalinkaTextStyles.trayRowLabel,
             ),
-        ],
+            if (onChanged != null)
+              KalinkaButton(
+                label: 'Use standard layout',
+                variant: KalinkaButtonVariant.neutral,
+                onTap: () => _stage(
+                  _deviceLayout(
+                    [_Speaker.left, _Speaker.right],
+                    supportedWidths,
+                    subwoofer,
+                  ),
+                ),
+              ),
+          ],
+        ),
       );
     }
+    final slots = _deviceLayout(saved, supportedWidths, subwoofer);
+    final widthChoices = supportedWidths?.where((n) => !subwoofer || n >= 3);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Text(
-          editable
-              ? 'Tap a speaker, then its output. You can also press and hold a speaker to drag it.'
-              : 'These speakers are connected to the numbered outputs below.',
-          style: KalinkaTextStyles.trayRowLabel,
-        ),
-        const SizedBox(height: 14),
-        _TileLayout(
-          maxColumns: 3,
-          minimumWidth: 94,
-          children: [
-            for (final speaker in _Speaker.values)
-              _speakerTile(speaker, slots.indexOf(speaker) + 1),
-          ],
-        ),
-        const SizedBox(height: 24),
-        Wrap(
-          alignment: WrapAlignment.spaceBetween,
-          crossAxisAlignment: WrapCrossAlignment.center,
-          spacing: 12,
-          runSpacing: 4,
-          children: [
-            Text('Device outputs', style: KalinkaTextStyles.cardTitle),
-            Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                IconButton(
-                  tooltip: 'Remove an output',
-                  icon: const Icon(Icons.remove),
-                  onPressed: !editable || slots.length <= 3
-                      ? null
-                      : () {
-                          final next = [...slots];
-                          final removed = next.removeLast();
-                          if (removed != null) {
-                            next[next.indexOf(null)] = removed;
-                          }
-                          _stage(next);
-                        },
-                ),
-                Semantics(
-                  label: '${slots.length} device outputs',
-                  excludeSemantics: true,
-                  child: Text(
-                    '${slots.length}',
-                    style: KalinkaTextStyles.trayRowLabel,
-                  ),
-                ),
-                IconButton(
-                  tooltip: 'Add an output',
-                  icon: const Icon(Icons.add),
-                  onPressed: !editable || slots.length >= 8
-                      ? null
-                      : () => _stage([...slots, null]),
-                ),
-              ],
-            ),
-          ],
-        ),
-        const SizedBox(height: 8),
-        _TileLayout(
-          maxColumns: 4,
-          minimumWidth: 100,
-          children: [
-            for (final (i, assigned) in slots.indexed)
-              DragTarget<_Speaker>(
-                onWillAcceptWithDetails: (details) =>
-                    editable && details.data != assigned,
-                onAcceptWithDetails: (details) => _assign(details.data, i),
-                builder: (context, hovering, _) {
-                  final selected = editable && assigned == _selected;
-                  final name = assigned?.label ?? 'Unused';
-                  return _RoutingTile(
-                    label: 'Output ${i + 1}, $name',
-                    hint: editable && !selected
-                        ? 'Assign ${_selected.label}'
-                        : null,
-                    selected: selected,
-                    highlighted: hovering.isNotEmpty,
-                    onTap: editable ? () => _assign(_selected, i) : null,
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Icon(
-                              assigned == null
-                                  ? Icons.radio_button_unchecked
-                                  : Icons.adjust,
-                              size: 16,
-                              color: selected
-                                  ? KalinkaColors.accentTint
-                                  : KalinkaColors.textMuted,
-                            ),
-                            const SizedBox(width: 6),
-                            Flexible(
-                              child: Text(
-                                'Output ${i + 1}',
-                                textAlign: TextAlign.center,
-                                style: KalinkaTextStyles.trayRowSublabel,
-                              ),
-                            ),
-                          ],
-                        ),
-                        const SizedBox(height: 4),
-                        Text(
-                          name,
-                          textAlign: TextAlign.center,
-                          style: KalinkaTextStyles.trayRowLabel,
-                        ),
-                      ],
-                    ),
-                  );
-                },
-              ),
-          ],
-        ),
-        if (editable) ...[
-          const SizedBox(height: 14),
-          Text(
-            'Choosing an occupied output swaps the speakers. Unused outputs stay silent.',
-            style: KalinkaTextStyles.trayRowSublabel,
+        for (final speaker in _Speaker.values) ...[
+          if (speaker != _Speaker.left)
+            const Divider(height: 1, color: KalinkaColors.borderDefault),
+          _SpeakerRow(
+            speaker: speaker,
+            output: speaker == _Speaker.sub && !subwoofer
+                ? null
+                : slots.indexOf(speaker) + 1,
+            choose: onChanged == null || (speaker == _Speaker.sub && !subwoofer)
+                ? null
+                : () => _chooseOutput(context, slots, speaker),
+            swap: (other) => _assign(slots, other, slots.indexOf(speaker)),
           ),
         ],
+        const Divider(height: 1, color: KalinkaColors.borderSubtle),
+        Padding(
+          padding: const EdgeInsets.symmetric(vertical: 8),
+          child: Align(
+            alignment: Alignment.centerRight,
+            child: TextButton.icon(
+              onPressed: onChanged == null || widthChoices?.length == 1
+                  ? null
+                  : () => _chooseCount(context, slots),
+              style: TextButton.styleFrom(
+                foregroundColor: KalinkaColors.textSecondary,
+                minimumSize: const Size(48, 48),
+              ),
+              iconAlignment: IconAlignment.end,
+              icon: const Icon(Icons.expand_more, size: 16),
+              label: Text('Device outputs · ${slots.length}'),
+            ),
+          ),
+        ),
       ],
     );
   }
-
-  Widget _speakerTile(_Speaker speaker, int output) {
-    final selected = editable && speaker == _selected;
-    final tile = _RoutingTile(
-      label: '${speaker.label}, output $output',
-      hint: editable ? 'Select speaker' : null,
-      selected: selected,
-      onTap: editable ? () => setState(() => _selected = speaker) : null,
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Stack(
-            alignment: Alignment.center,
-            children: [
-              SizedBox(
-                width: double.infinity,
-                child: Icon(
-                  speaker.icon,
-                  size: 30,
-                  color: selected
-                      ? KalinkaColors.accentTint
-                      : KalinkaColors.textSecondary,
-                ),
-              ),
-              if (selected)
-                const PositionedDirectional(
-                  end: 0,
-                  top: 0,
-                  child: Icon(
-                    Icons.check_circle,
-                    size: 16,
-                    color: KalinkaColors.accentTint,
-                  ),
-                ),
-            ],
-          ),
-          const SizedBox(height: 6),
-          Text(
-            speaker.label,
-            textAlign: TextAlign.center,
-            style: KalinkaTextStyles.trayRowLabel,
-          ),
-          Text(
-            'Output $output',
-            textAlign: TextAlign.center,
-            style: KalinkaTextStyles.trayRowSublabel,
-          ),
-        ],
-      ),
-    );
-    if (!editable) return tile;
-    return LongPressDraggable<_Speaker>(
-      data: speaker,
-      onDragStarted: () => setState(() => _selected = speaker),
-      feedback: Material(
-        color: KalinkaColors.surfaceElevated,
-        borderRadius: BorderRadius.circular(12),
-        elevation: 6,
-        child: Padding(
-          padding: const EdgeInsets.all(12),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Icon(speaker.icon, color: KalinkaColors.accentTint),
-              const SizedBox(width: 8),
-              Text(speaker.label, style: KalinkaTextStyles.trayRowLabel),
-            ],
-          ),
-        ),
-      ),
-      child: tile,
-    );
-  }
 }
 
-class _RoutingTile extends StatelessWidget {
-  const _RoutingTile({
-    required this.label,
-    this.hint,
-    required this.selected,
-    this.highlighted = false,
-    required this.onTap,
-    required this.child,
+class _SpeakerRow extends StatelessWidget {
+  const _SpeakerRow({
+    required this.speaker,
+    required this.output,
+    required this.choose,
+    required this.swap,
   });
-  final String label;
-  final String? hint;
-  final bool selected, highlighted;
-  final VoidCallback? onTap;
-  final Widget child;
+  final _Speaker speaker;
+  final int? output;
+  final VoidCallback? choose;
+  final ValueChanged<_Speaker> swap;
 
   @override
   Widget build(BuildContext context) {
-    final shape = RoundedRectangleBorder(
-      borderRadius: BorderRadius.circular(12),
-      side: BorderSide(
-        color: highlighted
-            ? KalinkaColors.textPrimary
-            : selected
-            ? KalinkaColors.accentTint
-            : KalinkaColors.borderDefault,
-        width: selected || highlighted ? 2 : 1,
+    final artwork = Image.asset(
+      speaker == _Speaker.sub
+          ? 'assets/images/speaker_sub.png'
+          : 'assets/images/speaker_main.png',
+      height: 58,
+      width: 60,
+      fit: BoxFit.contain,
+      excludeFromSemantics: true,
+    );
+    final label = Text(
+      speaker.label,
+      style: output == null
+          ? KalinkaTextStyles.trayRowLabel.copyWith(
+              color: KalinkaColors.textMuted,
+            )
+          : KalinkaTextStyles.trayRowLabel,
+    );
+    final selector = Container(
+      constraints: const BoxConstraints(minHeight: 44),
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+      decoration: BoxDecoration(
+        color: KalinkaColors.surfaceInput,
+        borderRadius: BorderRadius.circular(8),
+        border: Border.all(color: KalinkaColors.borderDefault),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text(
+            output == null ? 'Disabled' : 'Output $output',
+            style: output == null
+                ? KalinkaTextStyles.textFieldInput.copyWith(
+                    color: KalinkaColors.textMuted,
+                  )
+                : KalinkaTextStyles.textFieldInput,
+          ),
+          if (choose != null)
+            const Padding(
+              padding: EdgeInsets.only(left: 6),
+              child: Icon(Icons.expand_more, size: 18),
+            ),
+        ],
       ),
     );
-    return Semantics(
-      label: label,
-      hint: hint,
-      selected: selected,
-      button: onTap != null,
-      child: Material(
-        color: KalinkaColors.surfaceElevated,
-        shape: shape,
-        clipBehavior: Clip.antiAlias,
-        child: InkWell(
-          onTap: onTap,
-          customBorder: shape,
-          overlayColor: kalinkaOverlay,
-          child: InkFocusOutline(
-            shape: shape,
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 12),
-              child: ExcludeSemantics(child: child),
+    final content = LayoutBuilder(
+      builder: (context, constraints) {
+        final inline =
+            constraints.maxWidth >= MediaQuery.textScalerOf(context).scale(272);
+        return Row(
+          children: [
+            output == null ? Opacity(opacity: .36, child: artwork) : artwork,
+            const SizedBox(width: 12),
+            Expanded(
+              child: inline
+                  ? Row(
+                      children: [
+                        Expanded(child: label),
+                        const SizedBox(width: 8),
+                        selector,
+                      ],
+                    )
+                  : Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [label, const SizedBox(height: 4), selector],
+                    ),
             ),
+          ],
+        );
+      },
+    );
+    Widget row(bool hovered) => Semantics(
+      label: output == null
+          ? '${speaker.label}, disabled'
+          : '${speaker.label}, output $output',
+      enabled: choose != null,
+      button: choose != null,
+      onTap: choose,
+      excludeSemantics: true,
+      child: Material(
+        color: hovered ? KalinkaColors.surfaceOverlay : Colors.transparent,
+        child: InkWell(
+          onTap: choose,
+          overlayColor: kalinkaOverlay,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(vertical: 11),
+            child: content,
           ),
         ),
+      ),
+    );
+    if (choose == null) return row(false);
+    return DragTarget<_Speaker>(
+      onWillAcceptWithDetails: (details) => details.data != speaker,
+      onAcceptWithDetails: (details) => swap(details.data),
+      builder: (_, candidates, _) => LongPressDraggable<_Speaker>(
+        data: speaker,
+        feedback: Material(
+          color: KalinkaColors.surfaceRaised,
+          borderRadius: BorderRadius.circular(8),
+          child: Padding(padding: const EdgeInsets.all(10), child: artwork),
+        ),
+        child: row(candidates.isNotEmpty),
       ),
     );
   }
 }
 
-/// Keep the speaker and output banks readable in a split pane or at large text sizes.
-class _TileLayout extends StatelessWidget {
-  const _TileLayout({
-    required this.maxColumns,
-    required this.minimumWidth,
-    required this.children,
+class _Crossover extends StatelessWidget {
+  const _Crossover({
+    required this.showDivider,
+    required this.value,
+    required this.min,
+    required this.max,
+    required this.step,
+    required this.onChanged,
   });
-  final int maxColumns;
-  final double minimumWidth;
-  final List<Widget> children;
+  final bool showDivider;
+  final int value, min, max, step;
+  final ValueChanged<int>? onChanged;
 
   @override
-  Widget build(BuildContext context) => LayoutBuilder(
-    builder: (context, constraints) {
-      const gap = 8.0;
-      final min =
-          minimumWidth * MediaQuery.textScalerOf(context).scale(16) / 16;
-      final columns = ((constraints.maxWidth + gap) / (min + gap))
-          .floor()
-          .clamp(1, math.min(maxColumns, children.length));
-      final width = (constraints.maxWidth - gap * (columns - 1)) / columns;
-      return Wrap(
-        spacing: gap,
-        runSpacing: gap,
+  Widget build(BuildContext context) {
+    final current = value.clamp(min, max);
+    final increment = step > 0 ? step : 1;
+    final divisions = ((max - min) / increment).ceil();
+    Widget adjust(bool up) => IconButton.filledTonal(
+      tooltip: up
+          ? 'Increase crossover frequency'
+          : 'Decrease crossover frequency',
+      style: IconButton.styleFrom(
+        backgroundColor: KalinkaColors.surfaceElevated,
+        foregroundColor: KalinkaColors.textPrimary,
+      ),
+      onPressed: onChanged == null || (up ? current >= max : current <= min)
+          ? null
+          : () => onChanged!(
+              (current + (up ? increment : -increment)).clamp(min, max),
+            ),
+      icon: Icon(up ? Icons.add : Icons.remove),
+    );
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 8),
+      child: Column(
+        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+        spacing: 8,
         children: [
-          for (final child in children) SizedBox(width: width, child: child),
+          Column(
+            children: [
+              if (showDivider)
+                const Divider(height: 1, color: KalinkaColors.borderDefault),
+              const _SpeakerHeading(
+                'Crossover frequency',
+                help: _crossoverHelp,
+              ),
+            ],
+          ),
+          Wrap(
+            spacing: 12,
+            alignment: WrapAlignment.center,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              adjust(false),
+              Text(
+                '$current Hz',
+                style: KalinkaTextStyles.cardTitle.copyWith(
+                  fontSize: 26,
+                  fontWeight: FontWeight.w600,
+                  color: onChanged == null
+                      ? KalinkaColors.textMuted
+                      : KalinkaColors.accentTint,
+                ),
+              ),
+              adjust(true),
+            ],
+          ),
+          Column(
+            children: [
+              Semantics(
+                label: 'Crossover frequency',
+                child: AppKeyboardSlider(
+                  child: Slider(
+                    value: current.toDouble(),
+                    min: min.toDouble(),
+                    max: max.toDouble(),
+                    divisions: divisions > 0 ? divisions : null,
+                    activeColor: KalinkaColors.accent,
+                    inactiveColor: KalinkaColors.borderDefault,
+                    thumbColor: onChanged == null
+                        ? null
+                        : KalinkaColors.textPrimary,
+                    semanticFormatterCallback: (hz) => '${hz.round()} Hz',
+                    onChanged: onChanged == null
+                        ? null
+                        : (v) => onChanged!(
+                            (min + ((v - min) / increment).round() * increment)
+                                .clamp(min, max),
+                          ),
+                  ),
+                ),
+              ),
+              Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  Text('$min Hz', style: KalinkaTextStyles.trayRowSublabel),
+                  Text('$max Hz', style: KalinkaTextStyles.trayRowSublabel),
+                ],
+              ),
+            ],
+          ),
+          Align(
+            alignment: Alignment.centerLeft,
+            child: Text(
+              'Bass below the crossover goes to the subwoofer.',
+              style: KalinkaTextStyles.trayRowSublabel,
+            ),
+          ),
         ],
-      );
-    },
-  );
+      ),
+    );
+  }
 }

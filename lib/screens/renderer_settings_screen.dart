@@ -30,6 +30,7 @@ import '../widgets/onboarding/soundcard_restart_overlay.dart';
 import '../widgets/onboarding/speaker_test_dialog.dart';
 import '../widgets/pending_changes.dart';
 import '../widgets/settings_controls/settings_binding.dart';
+import '../widgets/settings_controls/settings_jump_target.dart';
 import '../widgets/settings_renderer.dart';
 import '../widgets/slide_in_panel.dart';
 import '../widgets/soundcard_row.dart';
@@ -104,6 +105,8 @@ class RendererSettingsScreenState
   RoomEqSection? _roomEqSection;
   _RendererTool? _tool;
   bool _toolCovered = false;
+  bool _revealCrossover = false;
+  final _crossoverKey = GlobalKey<SettingsJumpTargetState>();
   final _eqKey = GlobalKey<RoomEqScreenState>();
   final _bodyKey = GlobalKey();
 
@@ -309,8 +312,13 @@ class RendererSettingsScreenState
               beforeClose: () async => tool == _RendererTool.roomEq
                   ? await _eqKey.currentState?.mayLeave() ?? false
                   : _mayClose(box) && !state.saving,
-              onCoverageChanged: (covered) =>
-                  setState(() => _toolCovered = covered),
+              onCoverageChanged: (covered) {
+                setState(() => _toolCovered = covered);
+                if (covered && _revealCrossover) {
+                  _revealCrossover = false;
+                  _crossoverKey.currentState?.reveal();
+                }
+              },
               onClose: () {
                 setState(() => _tool = null);
                 _focusBody();
@@ -348,7 +356,8 @@ class RendererSettingsScreenState
                   child: Actions(
                     actions: {
                       OpenSpeakerRouting: CallbackAction<OpenSpeakerRouting>(
-                        onInvoke: (_) {
+                        onInvoke: (intent) {
+                          _revealCrossover = intent.crossover;
                           setState(() => _tool = _RendererTool.speakerRouting);
                           return null;
                         },
@@ -366,9 +375,6 @@ class RendererSettingsScreenState
   }
 
   Widget _speakerRoutingPage(RendererSettingsState state) {
-    final field = state.expertFields
-        .where((f) => f.path == RendererConfigField.speakerMap)
-        .firstOrNull;
     return Material(
       color: KalinkaColors.background,
       child: SafeArea(
@@ -376,39 +382,32 @@ class RendererSettingsScreenState
         child: Column(
           children: [
             const SettingsTopBar(
-              title: SpeakerRoutingLink.title,
+              title: 'Speaker setup',
               entryFocus: KeyboardEntryFocus.scope,
             ),
             const ConnectionBanner(),
             if (state.saving) const LinearProgressIndicator(minHeight: 2),
             Expanded(
               child: ConfigurationAppearance(
-                child: Builder(
-                  builder: (context) => ListView(
-                    padding: EdgeInsets.symmetric(
-                      horizontal: ConfigurationAppearance.gutter(context),
-                      vertical: 20,
+                child: SingleChildScrollView(
+                  padding: const EdgeInsets.fromLTRB(12, 16, 12, 24),
+                  child: Center(
+                    child: ConstrainedBox(
+                      constraints: const BoxConstraints(maxWidth: 1000),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          if (state.error != null)
+                            _ErrorNote(message: state.error!),
+                          SpeakerSetup(
+                            fields: state.expertFields,
+                            binding: RendererSettingsBinding(state, _edit),
+                            saving: state.saving,
+                            crossoverKey: _crossoverKey,
+                          ),
+                        ],
+                      ),
                     ),
-                    children: [
-                      if (state.error != null)
-                        _ErrorNote(message: state.error!),
-                      if (field == null)
-                        const Text(
-                          'Speaker routing is unavailable on this output.',
-                        )
-                      else
-                        SpeakerRoutingEditor(
-                          value:
-                              (state.staged[field.path] ??
-                                      state.values[field.path] ??
-                                      field.defaultValue ??
-                                      '')
-                                  .toString(),
-                          onChanged: field.readonly || state.saving
-                              ? null
-                              : (value) => _edit(field.path, value),
-                        ),
-                    ],
                   ),
                 ),
               ),
@@ -441,10 +440,13 @@ class RendererSettingsScreenState
         children: [
           if (state.error != null) _ErrorNote(message: state.error!),
           Expanded(
-            child: ExpertFieldList(
-              initialQuery: _expertField ?? '',
-              fields: state.expertFields,
+            child: SettingsScope(
               binding: binding,
+              child: ExpertFieldList(
+                initialQuery: _expertField ?? '',
+                fields: state.expertFields,
+                binding: binding,
+              ),
             ),
           ),
         ],
