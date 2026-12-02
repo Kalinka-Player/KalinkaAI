@@ -16,7 +16,7 @@ import 'settings_controls/settings_card.dart';
 import 'settings_controls/settings_combo_input.dart';
 import 'settings_controls/settings_combo_list.dart';
 import 'settings_controls/settings_enum_dropdown.dart';
-import 'settings_controls/speaker_map_picker.dart';
+import 'speaker_routing.dart';
 import 'settings_controls/settings_enum_pills.dart';
 import 'settings_controls/settings_list_editor.dart';
 import 'settings_controls/settings_numeric_input.dart';
@@ -369,7 +369,7 @@ Widget buildFieldControl({
         dense: true,
       );
     case WidgetKind.speakerMap:
-      return SpeakerMapPicker(value: value.toString(), onChanged: onChanged);
+      return SpeakerRoutingLink(value: value.toString());
     case WidgetKind.enumDropdown:
       // Dropdown — used for enums whose options are long, numerous,
       // or resolved live (e.g. ALSA devices). Live options ship in

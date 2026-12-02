@@ -341,7 +341,7 @@ class _ExpertRow extends StatelessWidget {
     final isStaged = binding.isStaged(field.path);
     final isReadonly = field.readonly;
 
-    final control = isReadonly
+    final control = isReadonly && field.widget != WidgetKind.speakerMap
         ? _ReadOnlyValue(value: value)
         : buildFieldControl(
             field: field,
