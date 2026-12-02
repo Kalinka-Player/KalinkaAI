@@ -93,6 +93,8 @@ flutter:
   assets:
     - assets/images/kalinka_icon.svg
     - assets/images/kalinka_logo.svg
+    - assets/images/speaker_main.png
+    - assets/images/speaker_sub.png
     - assets/fonts/OFL-IBMPlex.txt
     - assets/fonts/OFL-PlayfairDisplay.txt
     - assets/fonts/LICENSE-KalinkaIcons.txt

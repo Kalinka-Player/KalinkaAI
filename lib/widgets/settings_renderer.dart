@@ -369,7 +369,7 @@ Widget buildFieldControl({
         dense: true,
       );
     case WidgetKind.speakerMap:
-      return SpeakerRoutingLink(value: value.toString());
+      return const SpeakerRoutingLink();
     case WidgetKind.enumDropdown:
       // Dropdown — used for enums whose options are long, numerous,
       // or resolved live (e.g. ALSA devices). Live options ship in
