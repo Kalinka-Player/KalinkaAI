@@ -2448,6 +2448,34 @@ void main() {
     expect(h.api.sent, isEmpty);
   });
 
+  testWidgets('holding the button that wakes the resting kiosk only wakes it', (
+    tester,
+  ) async {
+    await _pump(tester, _queue(PlayerStateType.playing), size: small);
+    final pill = find.byType(KioskOutputPill);
+    expect(await tabTo(tester, pill), isTrue);
+    await tester.pump(const Duration(seconds: 11));
+    await tester.pumpAndSettle();
+    expect(traversableFocusNodesIn(pill), isEmpty);
+
+    const down = LogicalKeyboardKey.arrowDown;
+    await tester.sendKeyDownEvent(down);
+    await tester.pumpAndSettle();
+    final woken = FocusManager.instance.primaryFocus;
+    for (var i = 0; i < 4; i++) {
+      await tester.sendKeyRepeatEvent(down);
+      await tester.pumpAndSettle();
+    }
+    expect(FocusManager.instance.primaryFocus, same(woken));
+    await tester.sendKeyUpEvent(down);
+
+    // The next press navigates as usual.
+    expect(await tabTo(tester, pill), isTrue);
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowLeft);
+    await tester.pumpAndSettle();
+    expect(focusIsOn(pill), isFalse);
+  });
+
   testWidgets('over a cover that fills a small screen, the controls rest '
       'while music plays; a touch only wakes them', (tester) async {
     final h = await _pump(tester, _queue(PlayerStateType.playing), size: small);

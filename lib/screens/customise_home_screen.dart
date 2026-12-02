@@ -18,6 +18,7 @@ import '../widgets/settings_top_bar.dart';
 import '../widgets/slide_in_panel.dart';
 import '../widgets/tap_highlight.dart';
 import '../widgets/keyboard/app_keyboard_navigation.dart';
+import '../widgets/keyboard/ink_focus_outline.dart';
 
 /// Names and controls only: the preview content stays on Home.
 class CustomiseHomeScreen extends ConsumerStatefulWidget {
@@ -194,27 +195,18 @@ class _CustomiseHomeScreenState extends ConsumerState<CustomiseHomeScreen> {
                                             ),
                                           ),
                                         ),
-                                        const SizedBox(width: 8),
                                         Expanded(
                                           child: Column(
                                             crossAxisAlignment:
                                                 CrossAxisAlignment.start,
                                             children: [
                                               TextButton(
-                                                style: TextButton.styleFrom(
-                                                  alignment:
-                                                      Alignment.centerLeft,
-                                                  padding: EdgeInsets.zero,
-                                                  foregroundColor:
-                                                      KalinkaColors.textPrimary,
-                                                  minimumSize: const Size(
-                                                    48,
-                                                    48,
-                                                  ),
-                                                ),
+                                                style: _nameButtonStyle,
                                                 onPressed: () =>
                                                     _rename(context, ref, pin),
                                                 child: Row(
+                                                  mainAxisSize:
+                                                      MainAxisSize.min,
                                                   children: [
                                                     Flexible(
                                                       child: Text(
@@ -232,16 +224,22 @@ class _CustomiseHomeScreenState extends ConsumerState<CustomiseHomeScreen> {
                                                 ),
                                               ),
                                               const SizedBox(height: 4),
-                                              Text(
-                                                [
-                                                  if (pin
-                                                      .description
-                                                      .isNotEmpty)
-                                                    pin.description,
-                                                  pin.preview.choice.label,
-                                                ].join(' · '),
-                                                style: KalinkaTextStyles
-                                                    .trayRowSublabel,
+                                              Padding(
+                                                padding:
+                                                    const EdgeInsetsDirectional.only(
+                                                      start: _nameInset,
+                                                    ),
+                                                child: Text(
+                                                  [
+                                                    if (pin
+                                                        .description
+                                                        .isNotEmpty)
+                                                      pin.description,
+                                                    pin.preview.choice.label,
+                                                  ].join(' · '),
+                                                  style: KalinkaTextStyles
+                                                      .trayRowSublabel,
+                                                ),
                                               ),
                                             ],
                                           ),
@@ -292,6 +290,29 @@ class _CustomiseHomeScreenState extends ConsumerState<CustomiseHomeScreen> {
     );
   }
 }
+
+/// The name's face reaches this far past it on each side: on the left into
+/// the gap after the drag handle, so the name still lines up with the line
+/// under it.
+const _nameInset = 8.0;
+const _nameShape = RoundedRectangleBorder(
+  borderRadius: BorderRadius.all(Radius.circular(8)),
+);
+final _nameButtonStyle =
+    TextButton.styleFrom(
+      alignment: AlignmentDirectional.centerStart,
+      padding: const EdgeInsets.symmetric(horizontal: _nameInset),
+      foregroundColor: KalinkaColors.textPrimary,
+      minimumSize: const Size(48, 48),
+      shape: _nameShape,
+    ).copyWith(
+      // Neutral hover and press; keyboard focus is the outline alone.
+      overlayColor: WidgetStateProperty.resolveWith(
+        (states) => kalinkaOverlay.resolve(states) ?? Colors.transparent,
+      ),
+      backgroundBuilder: (_, _, child) =>
+          InkFocusOutline(shape: _nameShape, child: child!),
+    );
 
 class _HomeLayoutIntro extends StatelessWidget {
   const _HomeLayoutIntro();

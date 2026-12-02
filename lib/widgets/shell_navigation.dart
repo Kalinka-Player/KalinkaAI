@@ -14,6 +14,7 @@ import '../providers/connection_state_provider.dart';
 import '../providers/receiver_provider.dart';
 import '../providers/search_session_provider.dart';
 import '../providers/shell_nav_provider.dart';
+import '../providers/settings_updates_provider.dart';
 import '../providers/source_modules_provider.dart' show colorForSourceName;
 import '../providers/supervisor_api.dart';
 import '../theme/app_theme.dart';
@@ -22,6 +23,7 @@ import 'measure_size.dart';
 import 'kalinka_popover.dart';
 import 'module_artwork.dart';
 import 'receiver_panel.dart';
+import 'settings_update_badge.dart';
 import 'keyboard/app_keyboard_navigation.dart';
 
 enum ShellDestination { home, results, source, collections, configuration }
@@ -151,6 +153,7 @@ class _ShellNavigationState extends ConsumerState<ShellNavigation> {
       ShellDestination destination, {
       bool selected = false,
       bool available = true,
+      bool updateBadge = false,
       String? compactLabel,
       String? tooltip,
       CatalogSource? source,
@@ -166,6 +169,7 @@ class _ShellNavigationState extends ConsumerState<ShellNavigation> {
         key: ValueKey('navigation-$id'),
         label: label,
         compactLabel: compactLabel,
+        updateBadge: updateBadge,
         tooltip: tooltip,
         icon: icon,
         // A source's icon in its own colour, as its badges are.
@@ -328,14 +332,18 @@ class _ShellNavigationState extends ConsumerState<ShellNavigation> {
         ),
     ];
     // At the rail's foot.
+    final configurable = ref.watch(configurationAvailableProvider);
+    final updates = ref.watch(settingsUpdateDescriptionProvider);
     final foot = <_Item>[
-      if (ref.watch(configurationAvailableProvider))
+      if (configurable)
         destination(
           'configuration',
           'Settings',
           Icons.settings_outlined,
           ShellDestination.configuration,
           selected: widget.configurationOpen && !widget.changeServerOpen,
+          updateBadge: updates != null,
+          tooltip: updates == null ? null : 'Settings, $updates',
           below: controls.isEmpty ? null : divider,
         ),
       for (final c in controls) control(c),
@@ -645,6 +653,7 @@ class _ShelfLayout extends SingleChildLayoutDelegate {
 class _NavigationButton extends StatelessWidget {
   final String label;
   final String? compactLabel;
+  final bool updateBadge;
   final String? tooltip;
   final IconData icon;
   final ModuleIcons? icons;
@@ -667,6 +676,7 @@ class _NavigationButton extends StatelessWidget {
     super.key,
     required this.label,
     this.compactLabel,
+    this.updateBadge = false,
     this.tooltip,
     required this.icon,
     this.icons,
@@ -740,7 +750,9 @@ class _NavigationButton extends StatelessWidget {
               ),
             )
           : count == null
-          ? artwork
+          ? (collapsed && updateBadge
+                ? SettingsUpdateBadge(child: artwork)
+                : artwork)
           // Neutral: a tally on chrome, not a choice (PALETTE.md).
           : Badge(
               key: const ValueKey('navigation-count'),
@@ -763,7 +775,7 @@ class _NavigationButton extends StatelessWidget {
           ? KalinkaColors.textMuted
           : KalinkaColors.textSecondary,
     );
-    final text = ExcludeSemantics(
+    final plainText = ExcludeSemantics(
       child: extended && minutes != null
           ? Text.rich(
               TextSpan(
@@ -787,6 +799,12 @@ class _NavigationButton extends StatelessWidget {
               style: labelStyle,
             ),
     );
+    final text = updateBadge && !collapsed
+        ? Align(
+            alignment: extended ? Alignment.centerLeft : Alignment.center,
+            child: SettingsUpdateBadge(child: plainText),
+          )
+        : plainText;
     // The full name is on show beside the icon, so only an addition to it
     // makes a tooltip.
     final message = extended && !collapsed ? tooltip : tooltip ?? label;
@@ -821,7 +839,7 @@ class _NavigationButton extends StatelessWidget {
           );
     final button = MergeSemantics(
       child: Semantics(
-        label: minutes != null
+        label: minutes != null || updateBadge
             ? tooltip
             : count == null
             ? label

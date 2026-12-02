@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -17,8 +18,10 @@ import 'package:kalinka/theme/app_theme.dart';
 import 'package:kalinka/widgets/browse_rows_shimmer.dart' show LoadingSpinner;
 import 'package:kalinka/widgets/home/catalog_pin_button.dart';
 import 'package:kalinka/widgets/home/home_preview_illustration.dart';
+import 'package:kalinka/widgets/keyboard/app_keyboard_navigation.dart';
 import 'package:kalinka/widgets/sheet_anchor.dart';
 
+import 'support/focus.dart';
 import 'support/home_shell.dart' show SettableConnection;
 import 'support/server_answer.dart';
 
@@ -157,6 +160,154 @@ void main() {
       'Recently added',
     );
     expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('the remote moves into the preview choices and back out', (
+    tester,
+  ) async {
+    final container = await _pump(tester, size: const Size(800, 600));
+    await tester.tap(find.byTooltip('Pin catalog to Home'));
+    await tester.pumpAndSettle();
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: container,
+        child: MaterialApp(
+          theme: AppTheme.dark(),
+          builder: (context, child) => MediaQuery(
+            data: MediaQuery.of(context).copyWith(disableAnimations: true),
+            child: child!,
+          ),
+          home: AppKeyboardNavigation(
+            controller: AppKeyboardNavigationController(localKiosk: true),
+            child: const CustomiseHomeScreen(),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    final trigger = find.byTooltip('Preview for Recently added');
+    Finder option(HomePreviewType type) =>
+        find.byKey(ValueKey('home-preview-option-${type.name}'));
+    Future<void> press(LogicalKeyboardKey key) async {
+      await tester.sendKeyEvent(key);
+      await tester.pump();
+      await tester.pump();
+    }
+
+    await press(LogicalKeyboardKey.tab);
+    for (var i = 0; i < 6 && !focusIsOn(trigger); i++) {
+      await press(
+        focusIsOn(find.widgetWithText(TextButton, 'Recently added'))
+            ? LogicalKeyboardKey.arrowRight
+            : LogicalKeyboardKey.arrowDown,
+      );
+    }
+    expect(focusIsOn(trigger), isTrue);
+
+    // Opening puts focus on the current choice, and arrows stay among them.
+    await press(LogicalKeyboardKey.enter);
+    expect(focusIsOn(option(HomePreviewType.automatic)), isTrue);
+    await press(LogicalKeyboardKey.arrowRight);
+    expect(focusIsOn(option(HomePreviewType.preview)), isTrue);
+    await press(LogicalKeyboardKey.enter);
+    expect(
+      container.read(pinnedCatalogsProvider)!.single.preview,
+      HomePreviewType.preview,
+    );
+    expect(focusIsOn(option(HomePreviewType.preview)), isTrue);
+    // The choices' edges keep focus in them, off the rows behind.
+    await press(LogicalKeyboardKey.arrowRight);
+    await press(LogicalKeyboardKey.arrowRight);
+    await press(LogicalKeyboardKey.arrowRight);
+    await press(LogicalKeyboardKey.arrowDown);
+    await press(LogicalKeyboardKey.arrowUp);
+    expect(focusIsOn(option(HomePreviewType.compact)), isTrue);
+
+    // Back closes the choices and returns to the button that opened them.
+    await press(LogicalKeyboardKey.escape);
+    await tester.pumpAndSettle();
+    expect(option(HomePreviewType.automatic), findsNothing);
+    expect(focusIsOn(trigger), isTrue);
+
+    // So does leaving them alone until they close.
+    await press(LogicalKeyboardKey.enter);
+    expect(focusIsOn(option(HomePreviewType.preview)), isTrue);
+    await tester.pump(const Duration(seconds: 3));
+    await tester.pumpAndSettle();
+    expect(option(HomePreviewType.automatic), findsNothing);
+    expect(focusIsOn(trigger), isTrue);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('the Home name sits inside its face, over the line under it', (
+    tester,
+  ) async {
+    final container = await _pump(tester);
+    await tester.tap(find.byTooltip('Pin catalog to Home'));
+    await tester.pumpAndSettle();
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: container,
+        child: MaterialApp(
+          theme: AppTheme.dark(),
+          home: const CustomiseHomeScreen(),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    final face = tester.getRect(
+      find.widgetWithText(TextButton, 'Recently added'),
+    );
+    final name = tester.getRect(find.text('Recently added'));
+    final pencil = tester.getRect(find.byIcon(Icons.edit_outlined));
+    expect(name.left - face.left, 8);
+    expect(face.right - pencil.right, 8);
+    expect(tester.getRect(find.textContaining('Automatic')).left, name.left);
+
+    // A keyboard or remote sees the face's own rounded outline.
+    final focus = Focus.of(tester.element(find.text('Recently added')));
+    focus.requestFocus();
+    await tester.sendKeyEvent(LogicalKeyboardKey.shift);
+    await tester.pump();
+    final outline = find.descendant(
+      of: find.widgetWithText(TextButton, 'Recently added'),
+      matching: find.byWidgetPredicate(
+        (widget) =>
+            widget is DecoratedBox &&
+            widget.decoration is ShapeDecoration &&
+            (widget.decoration as ShapeDecoration).shape
+                is RoundedRectangleBorder,
+      ),
+    );
+    expect(outline, findsOneWidget);
+    expect(tester.getRect(outline), face);
+  });
+
+  testWidgets('a tap opens the preview choices without focusing one', (
+    tester,
+  ) async {
+    final container = await _pump(tester);
+    await tester.tap(find.byTooltip('Pin catalog to Home'));
+    await tester.pumpAndSettle();
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: container,
+        child: MaterialApp(
+          theme: AppTheme.dark(),
+          home: const CustomiseHomeScreen(),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    // Shift held for a Shift-click is still a click.
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.shiftLeft);
+    await tester.tap(find.byTooltip('Preview for Recently added'));
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.shiftLeft);
+    await tester.pumpAndSettle();
+    expect(
+      focusIsOn(find.byKey(const ValueKey('home-preview-switch-menu'))),
+      isFalse,
+    );
   });
 
   for (final (size, scale) in [

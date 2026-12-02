@@ -28,6 +28,8 @@ Search takes descriptions as well as names. Ask for *"something melancholic for 
 
 ## Install
 
+On Android, Linux desktop, Windows and macOS, Home shows a dismissible notice when a newer Kalinka app is available. You can also find the update beside the installed app version in the server menu. The web UI and the flutter-pi display show only streamer and plugin updates. When one is available, select the crimson update icon beside the connection indicator to open **Settings**. A crimson dot also appears above **Settings** on Home, in the navigation rail and in the server menu.
+
 ### Android
 
 Install Kalinka from [Google Play](https://play.google.com/store/apps/details?id=org.kalinka.kalinka), which keeps it up to date.
@@ -48,7 +50,7 @@ The APKs on GitHub Releases are signed with the Kalinka release key. Its certifi
 
 ### Windows
 
-Download and run [`kalinka-windows-x64-setup.exe`](https://github.com/Kalinka-Player/KalinkaAI/releases/latest/download/kalinka-windows-x64-setup.exe). The installer is not code-signed, so Windows may warn about it: choose **More info → Run anyway**.
+Download and run [`kalinka-windows-x64-setup.exe`](https://github.com/Kalinka-Player/KalinkaAI/releases/latest/download/kalinka-windows-x64-setup.exe). Run the installer again to upgrade. It shows the target version and reuses the existing installation folder and user scope. The installer is not code-signed, so Windows may warn about it: choose **More info → Run anyway**.
 
 ### Linux
 

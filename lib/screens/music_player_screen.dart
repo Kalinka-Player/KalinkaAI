@@ -29,12 +29,14 @@ import '../providers/storage_volumes_provider.dart';
 import '../providers/server_address.dart';
 import '../providers/server_connect.dart';
 import '../providers/settings_provider.dart';
+import '../providers/server_update_provider.dart';
 import '../providers/shell_nav_provider.dart';
 import '../providers/supervisor_api.dart';
 import '../providers/toast_provider.dart';
 import '../providers/upgrade_provider.dart';
 import '../theme/app_theme.dart';
 import '../utils/renderer_fault_text.dart';
+import '../widgets/app_update_notice.dart';
 import '../widgets/box_actions.dart';
 import '../widgets/coach_marks_overlay.dart';
 import '../widgets/discovery_screen.dart';
@@ -222,6 +224,7 @@ class _MusicPlayerScreenState extends ConsumerState<MusicPlayerScreen>
     ref.listenManual(connectionStateProvider, (_, next) {
       _setupGeneration++;
       if (next == ConnectionStatus.connected) {
+        ref.invalidate(serverUpdateProvider);
         _checkServerNeedsSetup();
       }
       // Without a server the player has no track to show.
@@ -1467,7 +1470,22 @@ class _MusicPlayerScreenState extends ConsumerState<MusicPlayerScreen>
                         onServerChipTap: onServerTap,
                         connectionKey: _connectionDotKey,
                       ),
-                      Expanded(child: _buildDisconnectedState()),
+                      Expanded(
+                        child: CustomScrollView(
+                          slivers: [
+                            const SliverToBoxAdapter(
+                              child: Padding(
+                                padding: EdgeInsets.symmetric(horizontal: 16),
+                                child: AppUpdateNotice(),
+                              ),
+                            ),
+                            SliverFillRemaining(
+                              hasScrollBody: false,
+                              child: _buildDisconnectedState(),
+                            ),
+                          ],
+                        ),
+                      ),
                     ],
                   ),
                 )

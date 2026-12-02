@@ -7,6 +7,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../data_model/data_model.dart';
 import '../../providers/search_session_provider.dart';
+import '../../providers/settings_updates_provider.dart';
 import '../../providers/url_resolver.dart';
 import '../../theme/app_theme.dart';
 import '../../utils/browse_links.dart';
@@ -17,6 +18,7 @@ import '../fitted_title.dart';
 import '../measure_size.dart';
 import '../kalinka_back_button.dart';
 import '../server_chip.dart';
+import '../settings_updates_button.dart';
 import '../procedural_album_art.dart';
 import '../search_cards/action_pill_button.dart';
 import '../search_cards/track_row_support.dart';
@@ -227,6 +229,10 @@ class WideAlbumHeader extends ConsumerWidget {
         child: LayoutBuilder(
           builder: (context, space) {
             final favorable = watchCanFavorite(ref, page.id!);
+            final updates = ref.watch(settingsUpdateDescriptionProvider);
+            final updateWidth = updates == null
+                ? 0.0
+                : SettingsUpdatesButton.size;
             final scale = MediaQuery.textScalerOf(context).scale(16) / 16;
             final controlsHeight =
                 browseToolbarHeight(context, compactTitle: compactToolbar) -
@@ -254,7 +260,8 @@ class WideAlbumHeader extends ConsumerWidget {
                 16 +
                 8 +
                 (favorable ? PageFavoriteButton.size : 0) +
-                browseToolbarStatusWidth;
+                browseToolbarStatusWidth +
+                updateWidth;
             final labelledActions =
                 ActionPillButton.widthOf(context, 'Play all') +
                 ActionPillButton.widthOf(context, 'Enqueue');
@@ -337,6 +344,8 @@ class WideAlbumHeader extends ConsumerWidget {
                       ),
                     ),
                     if (favorable) control(PageFavoriteButton(id: page.id!)),
+                    if (updates != null)
+                      control(SettingsUpdatesButton(description: updates)),
                     control(
                       SizedBox(
                         width: browseToolbarStatusWidth,

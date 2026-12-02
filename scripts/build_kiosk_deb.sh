@@ -30,6 +30,7 @@ if [ "${1:-}" != "--no-build" ]; then
   [ -n "${GITHUB_TOKEN:-}" ] && GH_ARGS=(--github-artifacts-repo=ardera/flutter-ci)
   # Generic arm64 engine: one package for the Pi 3, 4 and 5.
   "$FLUTTERPI_TOOL" "${GH_ARGS[@]}" build --arch=arm64 --release \
+    --dart-define=KALINKA_FLUTTER_PI=true \
     --dart-define=GIT_DESCRIBE="$GIT_DESCRIBE"
 fi
 [ -x "$BUNDLE/flutter-pi" ] || { echo "$BUNDLE missing — run without --no-build first" >&2; exit 1; }

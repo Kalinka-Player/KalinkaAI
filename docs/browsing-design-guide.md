@@ -132,12 +132,30 @@ If another application already uses the adapter’s logical address, the kiosk
 leaves it in place. To switch from that application, stop it and restart
 `kalinka-kiosk-cec.service` while the kiosk is running.
 
+Linux reports only the press and release of a remote or keyboard button on the
+Pi display, so the display repeats a held arrow itself wherever arrows act:
+browsing, menus, the on-screen keyboard and an adjusting slider. After 400 ms
+it steps every 200 ms for four steps, then each step comes a fifth sooner, up
+to twenty a second. Releasing the button stops it at once, and pressing another
+button ends it. Holding the button that wakes the display only wakes it.
+
 Choose Home on the now-playing display to browse with the same arrows.
 Back in the main pane follows browsing history one level at a time. At the
 root of Home, a rail source, Results or Settings opened from the rail, Back
 focuses the rail and leaves the destination open. Editors and dialogs handle Back
 first. Home restores the last available browsing control. In the
 server menu, arrows move between actions and Back returns to the server button.
+
+On the Pi display, holding a remote's OK does what a long press does on touch:
+on a result row, card or collection it selects, whichever of its controls has
+focus, and on a search suggestion it puts the text in the field to edit. A
+row's ring fills, or a card takes its pressed tint, while OK is held, and the
+long press comes at 450 ms. TVs usually send a held OK as a single press
+without repeating it, and the kernel then ends it at 550 ms, so the hold must
+count before that; a quick tap takes 75–300 ms. On these controls a shorter
+press acts on release, on the control it went down on, and moving focus
+mid-hold abandons it. On every other control OK still acts as soon as it is
+pressed, and away from the Pi display OK always acts on press.
 
 Opening a rail destination, activating the browsing toolbar's Back button, or
 choosing Show results in a filter returns focus to main content. Cancel returns
@@ -272,7 +290,7 @@ Catalog category cards are 3:1 cards with the catalog's name on the art, as Home
 
 ## Home
 
-Keep the sequence Search → Music sources → Your collections → Pinned catalogs. Where the left rail shows, Home drops the line of sources (gear included) and Your collections: the rail lists the sources, Collections and Settings instead. An empty Home (no pins and no collections, a collections list still loading counting as none) shows no banner. The question, the search entry, its suggestions when there are any and the line of sources (shown then even where the left rail shows) sit centred in the pane, a soft crimson background bloom behind the search entry, followed by a pin glyph, **Pin any catalogue or saved search to see it here.** in `textSecondary`, and a neutral **Customise Home** text button with the tune icon. Once the first pin or collection arrives, the hint goes and the whole block, bloom included, glides to the top (450ms, ease in-out; at once under reduced motion) to make room for the sections. Centring leaves out the mini-player's slot while it slides away under the search, so its coming back moves nothing. Home doesn't promote collections for now: Your collections shows only once there is at least one (nothing while the list loads), with no invitation to make the first. Future contextual suggestions are outside the reorderable pin list and are not introduced by this redesign.
+Keep the sequence Search → Music sources → Your collections → Pinned catalogs. Where the left rail shows, Home drops the line of sources (gear included) and Your collections: the rail lists the sources, Collections and Settings instead. An empty Home (no pins and no collections, a collections list still loading counting as none) shows no banner. The question, the search entry, its suggestions when there are any and the line of sources (shown then even where the left rail shows) sit centred in the pane, a soft crimson background bloom behind the search entry, followed by a pin glyph, **Pin any catalog or saved search to see it here.** in `textSecondary`, and a neutral **Customise Home** text button with the tune icon. Once the first pin or collection arrives, the hint goes and the whole block, bloom included, glides to the top (450ms, ease in-out; at once under reduced motion) to make room for the sections. Centring leaves out the mini-player's slot while it slides away under the search, so its coming back moves nothing. Home doesn't promote collections for now: Your collections shows only once there is at least one (nothing while the list loads), with no invitation to make the first. Future contextual suggestions are outside the reorderable pin list and are not introduced by this redesign.
 
 - Search retains **What shall we play?**, the entry field and the applicable source-support note. Keep no introductory paragraph. Centre the heading, field, note and prompts, bound the search field to a readable width on a wide pane, and keep the Home-only crimson artwork balanced around a quiet centre for search.
 - Collections use compact items with actions beside their content. Multiple collections may fill several columns; one collection stays compact. Show **View All** only when the total exceeds the displayed items.
