@@ -95,30 +95,41 @@ Future<ServerAddress?> findServerElsewhere(
     }
   }
 
-  for (final endpoint
-      in ref.read(serverEndpointStoreProvider).endpointsOf(serverId)) {
-    unawaited(ask(endpoint.host, endpoint.port));
-  }
-  final browse = ref.listen<DiscoveryState>(discoveryProvider, (_, next) {
-    for (final server in next.servers) {
+  void askFound(DiscoveryState state) {
+    for (final server in state.servers) {
       if (server.serverId != serverId) continue;
       unawaited(ask(server.host, server.port));
       for (final endpoint in server.endpoints) {
         unawaited(ask(endpoint.host, endpoint.port));
       }
     }
+  }
+
+  for (final endpoint
+      in ref.read(serverEndpointStoreProvider).endpointsOf(serverId)) {
+    unawaited(ask(endpoint.host, endpoint.port));
+  }
+  final browse = ref.listen<DiscoveryState>(discoveryProvider, (_, next) {
+    askFound(next);
     if (!next.isScanning) {
       browsing = false;
       endIfNothingLeft();
     }
   });
-  unawaited(
-    ref.read(discoveryProvider.notifier).startScan().catchError((Object _) {
-      // The saved addresses are still asked.
-      browsing = false;
-      endIfNothingLeft();
-    }),
-  );
+  // A browse another screen started is joined: restarting it would empty
+  // that screen's list.
+  final running = ref.read(discoveryProvider);
+  if (running.isScanning) {
+    askFound(running);
+  } else {
+    unawaited(
+      ref.read(discoveryProvider.notifier).startScan().catchError((Object _) {
+        // The saved addresses are still asked.
+        browsing = false;
+        endIfNothingLeft();
+      }),
+    );
+  }
   return found.future
       .timeout(_searchTimeout, onTimeout: () => null)
       .whenComplete(browse.close);

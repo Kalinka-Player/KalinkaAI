@@ -1169,6 +1169,35 @@ void main() {
       });
     });
 
+    test('joins a browse already running rather than restarting it', () async {
+      final prefs = await connectedAt(cable);
+      browse = _Browse([
+        const DiscoveredServer(
+          name: 'Living room',
+          host: lease,
+          port: 8000,
+          serverId: 'core-1',
+        ),
+      ]);
+      ids = {lease: 'core-1'};
+      fakeAsync((async) {
+        final container = following(async, prefs);
+        container.read(connectionStateProvider.notifier).startReconnecting();
+
+        // Another screen browses a second before the third failed probe.
+        async.elapse(const Duration(seconds: 14));
+        container.read(discoveryProvider.notifier).startScan();
+        async.elapse(const Duration(seconds: 1));
+        expect(browse.scans, 1);
+        expect(container.read(discoveryProvider).isScanning, isTrue);
+
+        async.elapse(const Duration(seconds: 1));
+        expect(browse.scans, 1);
+        expect(asked, [lease]);
+        expect(container.read(connectionSettingsProvider).host, lease);
+      });
+    });
+
     test('a server without an id reconnects as it always has', () async {
       final prefs = await connectedAt(cable, id: null);
       ids = {wifi: 'core-1'};
