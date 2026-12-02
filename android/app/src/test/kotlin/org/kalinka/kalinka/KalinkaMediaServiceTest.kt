@@ -250,6 +250,50 @@ class KalinkaMediaServiceTest {
         assertShownAgain()
     }
 
+    private fun stopCasting() {
+        router.unselect(MediaRouter.UNSELECT_REASON_STOPPED)
+        await { notifications.isEmpty() }
+        assertNull(router.mediaSessionToken)
+    }
+
+    @Test fun afterStopCastingStartingPlaybackShowsTheNotificationAgain() {
+        stopCasting()
+        // Playback carrying on, through a buffering track change or a partial
+        // state, holds it.
+        queueSocket!!.send(PLAYING_TRACK.replace("PLAYING", "BUFFERING"))
+        queueSocket!!.send("""{"event_type":"state_changed","state":{"position":1000}}""")
+        queueSocket!!.send(PLAYING_TRACK)
+        pass(Duration.ofSeconds(5))
+        assertTrue(notifications.isEmpty())
+        queueSocket!!.send(PLAYING_TRACK.replace("PLAYING", "PAUSED"))
+        queueSocket!!.send(PLAYING_TRACK)
+        assertShownAgain()
+    }
+
+    @Test fun aTrackPlayingAfterNoneWasIsAStart() {
+        stopCasting()
+        queueSocket!!.send("""{"event_type":"state_changed","state":{"state":"PLAYING","current_track":null}}""")
+        queueSocket!!.send(PLAYING_TRACK)
+        assertShownAgain()
+    }
+
+    @Test fun theQueuePlayingAgainAfterDirectPlaybackIsAStart() {
+        stopCasting()
+        queueSocket!!.send("""{"event_type":"playback_control_changed","control":{"mode":"exclusive"}}""")
+        queueSocket!!.send("""{"event_type":"playback_control_changed","control":{"mode":"queue"}}""")
+        queueSocket!!.send(PLAYING_TRACK)
+        assertShownAgain()
+    }
+
+    @Test fun theAppComingBackShowsTheNotificationAgainButReconnectingDoesNot() {
+        stopCasting()
+        service.enable(ServerAddress("http", server.hostName, server.port))
+        pass(Duration.ofSeconds(5))
+        assertTrue(notifications.isEmpty())
+        service.enable(ServerAddress("http", server.hostName, server.port), reattach = true)
+        assertShownAgain()
+    }
+
     @Test fun oldEngineDetachingCannotDisableTheNewEnginesNotification() {
         val oldOwner = Any()
         val newOwner = Any()
