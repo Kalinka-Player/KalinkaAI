@@ -8,11 +8,19 @@ enum RoomEqSection { bands, preamp, fir }
 
 /// Align card headings with the centre of a 48dp switch or icon target.
 class EqCard extends StatelessWidget {
-  const EqCard({super.key, this.action, this.child, this.spacing = 8})
-    : assert(action != null || child != null);
+  const EqCard({
+    super.key,
+    this.action,
+    this.child,
+    this.spacing = 8,
+    this.fillBody = false,
+  }) : assert(action != null || child != null);
 
   final Widget? action, child;
   final double spacing;
+
+  /// Give the body the space below the heading in equal-height card rows.
+  final bool fillBody;
   static const double _contentInset = 16;
   static const double _actionInset = 4;
 
@@ -29,29 +37,33 @@ class EqCard extends StatelessWidget {
   );
 
   @override
-  Widget build(BuildContext context) => Material(
-    color: KalinkaColors.surfaceRaised,
-    shape: RoundedRectangleBorder(
-      side: const BorderSide(color: KalinkaColors.borderSubtle),
-      borderRadius: BorderRadius.circular(14),
-    ),
-    child: Padding(
-      padding: const EdgeInsets.only(bottom: 12),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        spacing: spacing,
-        children: [
-          ?action,
-          if (child != null)
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: _contentInset),
-              child: child!,
-            ),
-        ],
+  Widget build(BuildContext context) {
+    final body = child == null
+        ? null
+        : Padding(
+            padding: const EdgeInsets.symmetric(horizontal: _contentInset),
+            child: child!,
+          );
+    return Material(
+      color: KalinkaColors.surfaceRaised,
+      shape: RoundedRectangleBorder(
+        side: const BorderSide(color: KalinkaColors.borderSubtle),
+        borderRadius: BorderRadius.circular(14),
       ),
-    ),
-  );
+      child: Padding(
+        padding: const EdgeInsets.only(bottom: 12),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          spacing: spacing,
+          children: [
+            ?action,
+            if (body != null) fillBody ? Flexible(child: body) : body,
+          ],
+        ),
+      ),
+    );
+  }
 }
 
 /// A clickable card heading with room around both the ink and its contents.

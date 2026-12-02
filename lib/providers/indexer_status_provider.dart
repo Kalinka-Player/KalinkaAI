@@ -9,10 +9,13 @@ import 'connection_settings_provider.dart';
 import 'kalinka_player_api_provider.dart';
 
 /// Library-pipeline stages surfaced to the user, in pipeline order. The
-/// server's `indexing` is [findingMusic]; `clap_audio`, `clap_text` and any
-/// later embedding stage fold into [smartSearch], which is all they feed.
+/// server's `indexing` is [findingMusic] and its `organizing`, which fills in
+/// what file names say, groups tracks into albums and gives them their
+/// covers, is [organizing]; `clap_audio`, `clap_text` and any later embedding
+/// stage fold into [smartSearch], which is all they feed.
 enum IndexerDisplayStage {
   findingMusic('Finding music'),
+  organizing('Organizing albums & covers'),
   enrichment('Adding artwork & details'),
   smartSearch('Preparing smart search');
 
@@ -283,6 +286,8 @@ class IndexerStatusNotifier extends Notifier<IndexerStatusState> {
     switch (serverStage) {
       case 'indexing':
         return IndexerDisplayStage.findingMusic;
+      case 'organizing':
+        return IndexerDisplayStage.organizing;
       case 'enrichment':
         return IndexerDisplayStage.enrichment;
       default: // clap_audio, clap_text and any future embedding stage

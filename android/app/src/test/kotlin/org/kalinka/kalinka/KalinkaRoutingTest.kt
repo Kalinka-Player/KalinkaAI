@@ -5,6 +5,7 @@ import android.content.ContextWrapper
 import android.content.IntentFilter
 import android.os.Bundle
 import android.os.Looper
+import android.os.SystemClock
 import android.support.v4.media.session.MediaSessionCompat
 import android.view.KeyEvent
 import androidx.media.VolumeProviderCompat
@@ -262,6 +263,21 @@ class KalinkaRoutingTest {
         routing.deviceVolume(JSONObject("""{"current_volume":12,"max_volume":70,"supported":true}"""))
         shadowOf(Looper.getMainLooper()).idle()
         assertFalse(ready)
+        assertTrue(writes.isEmpty())
+    }
+
+    @Test fun reattachingSelectsTheOutputAgainAndRetriesASelectionThatNeverAnswered() {
+        router.unselect(MediaRouter.UNSELECT_REASON_STOPPED)
+        await { !ready }
+        // A transfer AndroidX only logged as failed: no callback ever follows.
+        ReflectionHelpers.setField(routing, "selectingId", "kitchen")
+        ReflectionHelpers.setField(routing, "selectingSinceMs", SystemClock.elapsedRealtime())
+        routing.reattach()
+        shadowOf(Looper.getMainLooper()).idle()
+        assertFalse("A selection still in flight is not repeated", ready)
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(10))
+        routing.reattach()
+        await { ready && router.selectedRoute.name == "Kitchen" }
         assertTrue(writes.isEmpty())
     }
 

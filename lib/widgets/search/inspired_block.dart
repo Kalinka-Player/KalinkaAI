@@ -103,7 +103,7 @@ class InspiredHeading extends StatelessWidget {
         ),
       ),
       Padding(
-        padding: const EdgeInsets.only(top: 14, bottom: 16),
+        padding: const EdgeInsets.only(top: 16, bottom: 16),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
@@ -119,7 +119,7 @@ class InspiredHeading extends StatelessWidget {
                         child: Icon(
                           Icons.auto_awesome,
                           size: 18,
-                          color: KalinkaColors.accentTint,
+                          color: KalinkaColors.gold,
                         ),
                       ),
                     ),
@@ -130,8 +130,8 @@ class InspiredHeading extends StatelessWidget {
               ),
             ),
             if (caption) ...[
-              const SizedBox(height: 6),
-              Text('AI search', style: KalinkaTextStyles.trackRowSubtitle),
+              const SizedBox(height: 4),
+              Text('Smart search', style: KalinkaTextStyles.trackRowSubtitle),
             ],
           ],
         ),

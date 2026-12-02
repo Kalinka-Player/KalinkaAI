@@ -12,3 +12,5 @@ String? localHostname() => impl.localHostname();
 /// at the port. The browser hides why a connection failed, so there every
 /// failure counts as a refusal.
 bool connectionRefused(Object? error) => impl.connectionRefused(error);
+
+bool get isLinuxX64 => impl.isLinuxX64;

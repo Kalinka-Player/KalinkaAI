@@ -15,6 +15,7 @@ import '../../providers/box_control_provider.dart';
 import '../../providers/collection_edit_provider.dart';
 import '../../providers/collections_provider.dart';
 import '../../providers/connection_settings_provider.dart';
+import '../../providers/favorites_provider.dart';
 import '../../providers/indexer_status_provider.dart';
 import '../../providers/kalinka_player_api_provider.dart';
 import '../../providers/listing_presentation_provider.dart';
@@ -93,6 +94,9 @@ class CatalogPageView extends ConsumerStatefulWidget {
   final ValueChanged<AlbumHeaderInsets>? onAlbumInsets;
 
   final ValueChanged<bool>? onHeaderCollapsed;
+
+  /// An artist's Grid/List has scrolled under the bar, or come back out.
+  final ValueChanged<bool>? onPresentationCollapsed;
   final ValueChanged<FolderActionsPlace>? onFolderActionsPlace;
   final ValueChanged<String?>? onCatalogSummary;
 
@@ -132,6 +136,7 @@ class CatalogPageView extends ConsumerStatefulWidget {
     this.onAlbumHeaderHeight,
     this.onAlbumInsets,
     this.onHeaderCollapsed,
+    this.onPresentationCollapsed,
     this.onFolderActionsPlace,
     this.onCatalogSummary,
     this.topBarInset = 0,
@@ -144,6 +149,23 @@ class CatalogPageView extends ConsumerStatefulWidget {
     this.titleInBar = false,
     this.searchInBar,
   });
+
+  /// The Grid/List choice an artist's page offers, once it is known to list
+  /// the artist's releases; null while it lists tracks or nothing yet.
+  static ListingLayout? artistPresentationOf(
+    WidgetRef ref,
+    SearchSessionState visit,
+  ) {
+    final page = visit.catalogPage;
+    if (!page.isArtist || page.id == null) return null;
+    final relations = ref.watch(artistRelationsProvider(page.id!)).value;
+    if (relations == null ||
+        _CatalogPageViewState._shownRelation(relations, visit) !=
+            ArtistRelation.albums) {
+      return null;
+    }
+    return _CatalogPageViewState._artistLayout(page.id!);
+  }
 
   /// The Grid/List choice a visit's listing offers, if any. Folders, albums
   /// and playlists list tracks, and a catalog of shelves lays them out
@@ -380,7 +402,7 @@ class _CatalogPageViewState extends ConsumerState<CatalogPageView> {
         : 0;
     ref.listen(collectionsRevisionProvider, (_, _) => _artPolls = 0);
     // Recomputed per chunk, not per row (O(n²) otherwise).
-    final trackIdsMemo = _TrackIdsMemo();
+    final trackIdsMemo = _TrackIdsMemo(ref.watch(favoriteSourcesProvider));
 
     final notifier = ref.read(searchSessionProvider.notifier);
     void setQuery(BrowseFilterQuery next) {
@@ -656,6 +678,7 @@ class _CatalogPageViewState extends ConsumerState<CatalogPageView> {
               trackIdsMemo.details(loaded),
               trackIdsMemo.artists(loaded),
               trackIdsMemo.tracksOnly(loaded),
+              trackIdsMemo.favorites(loaded),
             ),
       // No horizontal list padding — the banner bleeds edge to edge; rows and
       // separators carry their own 16px inset instead.
@@ -750,6 +773,7 @@ class _CatalogPageViewState extends ConsumerState<CatalogPageView> {
             _GridTrack(
               item: item,
               queueContextIds: trackIds.isEmpty ? null : trackIds,
+              favorites: trackIdsMemo.favorites(loaded),
             ),
           );
         }
@@ -819,6 +843,7 @@ class _CatalogPageViewState extends ConsumerState<CatalogPageView> {
             artists: trackIdsMemo.artists(loaded),
             tracks: trackIdsMemo.tracksOnly(loaded),
             hideTrackType: trackIdsMemo.tracksOnly(loaded),
+            favorites: trackIdsMemo.favorites(loaded),
             child: Padding(
               padding: const EdgeInsets.symmetric(horizontal: 16),
               child: heading == null && titles == null
@@ -1089,14 +1114,10 @@ class _CatalogPageViewState extends ConsumerState<CatalogPageView> {
     };
   }
 
-  /// The artist header's Pin, which the bar takes over once it has
-  /// scrolled under it.
-  final _artistPin = GlobalKey();
-
-  /// How far down the artist's list the Pin's icon ends, kept for once the
-  /// header has scrolled far enough to be dropped.
-  double? _artistPinEnd;
-  bool? _artistPinGone;
+  /// The artist header's Pin and heart, and its Grid/List, which the bar
+  /// takes over each once it has scrolled under it.
+  final _artistActions = _UnderBar(CatalogPinButton.iconSize);
+  final _artistPresentation = _UnderBar(kKalinkaPillHeight);
 
   bool _onArtistScroll(Notification notification) {
     final (depth, metrics) = switch (notification) {
@@ -1107,31 +1128,30 @@ class _CatalogPageViewState extends ConsumerState<CatalogPageView> {
     if (depth != 0 || metrics == null || metrics.axis != Axis.vertical) {
       return false;
     }
-    // Where it sits in the list, not on screen: a scroll is told before
-    // the list is laid out again.
-    final pin = _artistPin.currentContext?.findRenderObject();
-    if (pin is RenderBox && pin.hasSize) {
-      if (RenderAbstractViewport.maybeOf(pin) case final viewport?) {
-        _artistPinEnd =
-            viewport.getOffsetToReveal(pin, 0).offset +
-            (pin.size.height + CatalogPinButton.iconSize) / 2;
-      }
-    }
-    final end = _artistPinEnd;
-    final gone = end != null && metrics.pixels >= end;
-    if (gone != _artistPinGone) {
-      _artistPinGone = gone;
+    final building =
+        SchedulerBinding.instance.schedulerPhase ==
+        SchedulerPhase.persistentCallbacks;
+    void tell(bool? gone, ValueChanged<bool>? to) {
+      if (gone == null || to == null) return;
       // The bar takes it in the frame the page lets it go, unless that frame
       // is being built.
-      if (SchedulerBinding.instance.schedulerPhase ==
-          SchedulerPhase.persistentCallbacks) {
+      if (building) {
         WidgetsBinding.instance.addPostFrameCallback((_) {
-          if (mounted) widget.onHeaderCollapsed?.call(gone);
+          if (mounted) to(gone);
         });
       } else {
-        widget.onHeaderCollapsed?.call(gone);
+        to(gone);
       }
     }
+
+    tell(
+      _artistActions.passed(metrics.pixels, measure: !building),
+      widget.onHeaderCollapsed,
+    );
+    tell(
+      _artistPresentation.passed(metrics.pixels, measure: !building),
+      widget.onPresentationCollapsed,
+    );
     return false;
   }
 
@@ -1150,17 +1170,9 @@ class _CatalogPageViewState extends ConsumerState<CatalogPageView> {
     final available =
         relations.value ??
         (relations.hasError ? ArtistRelation.values : const <ArtistRelation>[]);
-    final shown = available.contains(visit.artistTab)
-        ? visit.artistTab
-        : (available.firstOrNull ?? ArtistRelation.albums);
+    final shown = _shownRelation(available, visit);
     final releases = shown == ArtistRelation.albums;
-    // Kept under the artist: one artist's releases may read best as covers,
-    // another's as rows.
-    final layout = ListingLayout(
-      page.id!,
-      contentType: PreviewContentType.album,
-      byDefault: ListingPresentation.grid,
-    );
+    final layout = _artistLayout(page.id!);
     final grid =
         releases && watchPresentation(ref, layout) == ListingPresentation.grid;
     final header = AppKeyboardRegion(
@@ -1172,7 +1184,8 @@ class _CatalogPageViewState extends ConsumerState<CatalogPageView> {
           ArtistPageHeader(
             page: page,
             presentation: releases && relations.hasValue ? layout : null,
-            pinKey: _artistPin,
+            actionsKey: _artistActions.key,
+            presentationKey: _artistPresentation.key,
           ),
           if (available.length > 1)
             ArtistRelationTabs(
@@ -1194,7 +1207,7 @@ class _CatalogPageViewState extends ConsumerState<CatalogPageView> {
       );
     }
     final scale = MediaQuery.textScalerOf(context).scale(16) / 16;
-    final trackIdsMemo = _TrackIdsMemo();
+    final trackIdsMemo = _TrackIdsMemo(ref.watch(favoriteSourcesProvider));
     return LayoutBuilder(
       builder: (context, constraints) {
         final width = constraints.maxWidth;
@@ -1235,6 +1248,7 @@ class _CatalogPageViewState extends ConsumerState<CatalogPageView> {
             trackIdsMemo.details(loaded),
             trackIdsMemo.artists(loaded),
             trackIdsMemo.tracksOnly(loaded),
+            trackIdsMemo.favorites(loaded),
           ),
           separatorBuilder: (context, _, above) => Padding(
             padding: EdgeInsets.only(
@@ -1254,6 +1268,7 @@ class _CatalogPageViewState extends ConsumerState<CatalogPageView> {
               return _GridTrack(
                 item: item,
                 queueContextIds: trackIds.isEmpty ? null : trackIds,
+                favorites: trackIdsMemo.favorites(loaded),
               );
             }
             final row = BrowseItemRows.buildRow(
@@ -1263,6 +1278,7 @@ class _CatalogPageViewState extends ConsumerState<CatalogPageView> {
             return RowColumnsListing(
               details: trackIdsMemo.details(loaded),
               artists: trackIdsMemo.artists(loaded),
+              favorites: trackIdsMemo.favorites(loaded),
               child: Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 16),
                 child: index == 0
@@ -1314,6 +1330,23 @@ class _CatalogPageViewState extends ConsumerState<CatalogPageView> {
 
   /// How [page] lays out, or the shelf it was narrowed to: that shelf's own
   /// listing, under its own id and as its own preview says.
+  /// Kept under the artist: one artist's releases may read best as covers,
+  /// another's as rows.
+  static ListingLayout _artistLayout(String artistId) => ListingLayout(
+    artistId,
+    contentType: PreviewContentType.album,
+    byDefault: ListingPresentation.grid,
+  );
+
+  /// What an artist's page shows of [available]: the visit's tab where it
+  /// has one, else the first.
+  static ArtistRelation _shownRelation(
+    List<ArtistRelation> available,
+    SearchSessionState visit,
+  ) => available.contains(visit.artistTab)
+      ? visit.artistTab
+      : (available.firstOrNull ?? ArtistRelation.albums);
+
   static ListingLayout? _layoutOf(CatalogPage page, SearchType? shelf) {
     final id = page.id;
     if (id == null) return null;
@@ -1563,7 +1596,14 @@ class _GridTrack extends StatelessWidget {
   final BrowseItem item;
   final List<String>? queueContextIds;
 
-  const _GridTrack({required this.item, this.queueContextIds});
+  /// Whether any track of the listing can be marked a favourite.
+  final bool favorites;
+
+  const _GridTrack({
+    required this.item,
+    this.queueContextIds,
+    required this.favorites,
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -1576,7 +1616,11 @@ class _GridTrack extends StatelessWidget {
         ArtworkGridCard.inset - 8,
         ArtworkGridCard.inset,
       ),
-      child: SearchTrackRow(item: item, queueContextIds: queueContextIds),
+      child: RowColumnsListing(
+        details: true,
+        favorites: favorites,
+        child: SearchTrackRow(item: item, queueContextIds: queueContextIds),
+      ),
     );
   }
 }
@@ -1663,9 +1707,50 @@ class _FolderHeader extends StatelessWidget {
   }
 }
 
+/// One of the artist header's controls, by where it ends down the list: past
+/// that, the list has scrolled it under the bar.
+class _UnderBar {
+  _UnderBar(this.glyph);
+
+  /// How tall the control's visible face is, centred in its box.
+  final double glyph;
+
+  final key = GlobalKey();
+
+  /// Where it ends, kept for once the header has scrolled far enough to be
+  /// dropped.
+  double? _end;
+  bool? _gone;
+
+  /// Whether the list at [pixels] has passed it, where that has changed;
+  /// null otherwise. Where it sits in the list, not on screen: a scroll is
+  /// told before the list is laid out again. Without [measure], while a
+  /// frame is built, it goes by where it last was: the header may be on its
+  /// way out of the tree.
+  bool? passed(double pixels, {required bool measure}) {
+    final box = measure ? key.currentContext?.findRenderObject() : null;
+    if (box is RenderBox && box.hasSize) {
+      if (RenderAbstractViewport.maybeOf(box) case final viewport?) {
+        _end =
+            viewport.getOffsetToReveal(box, 0).offset +
+            (box.size.height + glyph) / 2;
+      }
+    }
+    final end = _end;
+    final gone = end != null && pixels >= end;
+    if (gone == _gone) return null;
+    return _gone = gone;
+  }
+}
+
 /// Caches the queue-context track ids per loaded-chunk count, so row builds
 /// share one list instead of rescanning all loaded items each time.
 class _TrackIdsMemo {
+  _TrackIdsMemo(this.keepingFavorites);
+
+  /// The sources that keep favourites.
+  final Set<String> keepingFavorites;
+
   bool _tracksOnly = false;
   int _tracksForLength = -1;
 
@@ -1718,6 +1803,18 @@ class _TrackIdsMemo {
       _artists = RowColumnsListing.anyArtists(loaded);
     }
     return _artists;
+  }
+
+  bool _favorites = false;
+  int _favoritesForLength = -1;
+
+  /// Whether any loaded track can be marked a favourite.
+  bool favorites(List<BrowseItem> loaded) {
+    if (loaded.length != _favoritesForLength) {
+      _favoritesForLength = loaded.length;
+      _favorites = RowColumnsListing.anyFavorites(loaded, keepingFavorites);
+    }
+    return _favorites;
   }
 
   List<int> _albumNumbers = const [];

@@ -140,6 +140,9 @@ class _KioskScreenState extends ConsumerState<KioskScreen> {
   /// The controls are out of sight — only where they lie over the cover.
   bool _resting = false;
 
+  /// Keys whose press brought the display back, until they are released.
+  final _wakeKeys = <PhysicalKeyboardKey>{};
+
   /// How tall the track and its controls stand over a cover that fills the
   /// screen, for the shade to start where they do.
   final _infoHeight = ValueNotifier<double?>(null);
@@ -313,8 +316,20 @@ class _KioskScreenState extends ConsumerState<KioskScreen> {
     required bool canExit,
   }) {
     if (event.synthesized) return KeyEventResult.ignored;
+    final key = event.physicalKey;
     if (_dimmed || !controlsUp) {
-      if (event is KeyDownEvent) _wake();
+      if (event is KeyDownEvent) {
+        _wakeKeys.add(key);
+        _wake();
+      }
+      return KeyEventResult.handled;
+    }
+    // Holding the button that woke the display only woke it: its repeats
+    // must not then move focus away from the restored controls.
+    if (event is KeyDownEvent) {
+      _wakeKeys.remove(key);
+    } else if (_wakeKeys.contains(key)) {
+      if (event is KeyUpEvent) _wakeKeys.remove(key);
       return KeyEventResult.handled;
     }
     _recordActivity();

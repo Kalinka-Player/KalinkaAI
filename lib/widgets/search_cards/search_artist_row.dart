@@ -144,8 +144,7 @@ class _SearchArtistRowState extends ConsumerState<SearchArtistRow> {
                               Flexible(
                                 child: Text(
                                   name,
-                                  style: KalinkaTextStyles.trackRowTitle
-                                      .copyWith(fontWeight: FontWeight.w600),
+                                  style: KalinkaTextStyles.trackRowTitle,
                                   maxLines: 1,
                                   overflow: TextOverflow.ellipsis,
                                 ),

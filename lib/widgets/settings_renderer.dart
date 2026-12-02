@@ -16,6 +16,7 @@ import 'settings_controls/settings_card.dart';
 import 'settings_controls/settings_combo_input.dart';
 import 'settings_controls/settings_combo_list.dart';
 import 'settings_controls/settings_enum_dropdown.dart';
+import 'speaker_routing.dart';
 import 'settings_controls/settings_enum_pills.dart';
 import 'settings_controls/settings_list_editor.dart';
 import 'settings_controls/settings_numeric_input.dart';
@@ -224,6 +225,7 @@ class SchemaFieldRenderer extends StatelessWidget {
         field.widget == WidgetKind.folderList ||
         field.widget == WidgetKind.enumPills ||
         field.widget == WidgetKind.enumDropdown ||
+        field.widget == WidgetKind.speakerMap ||
         field.widget == WidgetKind.text ||
         field.widget == WidgetKind.password ||
         field.widget == WidgetKind.path ||
@@ -366,6 +368,8 @@ Widget buildFieldControl({
         onChanged: onChanged,
         dense: true,
       );
+    case WidgetKind.speakerMap:
+      return const SpeakerRoutingLink();
     case WidgetKind.enumDropdown:
       // Dropdown — used for enums whose options are long, numerous,
       // or resolved live (e.g. ALSA devices). Live options ship in

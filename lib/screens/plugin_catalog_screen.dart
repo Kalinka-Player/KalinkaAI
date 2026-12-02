@@ -14,6 +14,7 @@ import '../providers/settings_provider.dart';
 import '../providers/supervisor_api.dart' show supervisorPort;
 import '../providers/shell_nav_provider.dart';
 import '../providers/server_update_provider.dart';
+import '../providers/settings_updates_provider.dart';
 import '../providers/upgrade_provider.dart';
 import '../providers/toast_provider.dart';
 import '../theme/app_theme.dart';
@@ -93,6 +94,7 @@ class PluginCatalogScreenState extends ConsumerState<PluginCatalogScreen> {
       if (!mounted) return;
       ref.invalidate(modulesStateProvider);
       ref.invalidate(serverUpdateProvider);
+      ref.invalidate(pluginUpdatesProvider);
       // What went wrong on an earlier visit is old news; what is still
       // under way on the server is followed again from where it has got.
       ref.read(pluginFailuresProvider.notifier).clear();
@@ -331,7 +333,12 @@ class PluginCatalogScreenState extends ConsumerState<PluginCatalogScreen> {
     final available = ref.watch(pluginCatalogAvailableProvider);
     final info = ref.watch(serverInfoProvider);
     final catalog = available ? ref.watch(pluginCatalogProvider) : null;
-    final updateCounts = _updateCounts(catalog?.value);
+    final updates = ref.watch(settingsUpdatesProvider);
+    final updateCounts = {
+      PluginTab.sources: updates.sources,
+      PluginTab.devices: updates.devices,
+      PluginTab.server: updates.system ? 1 : 0,
+    };
     final settings = ref.watch(settingsProvider);
     final upgrading = ref.watch(upgradeProvider).isUpgrading;
     final expert = ref.watch(expertModeProvider);
@@ -764,31 +771,6 @@ class PluginCatalogScreenState extends ConsumerState<PluginCatalogScreen> {
       ],
       const SliverToBoxAdapter(child: SizedBox(height: 32)),
     ];
-  }
-
-  Map<PluginTab, int> _updateCounts(PluginCatalog? catalog) {
-    final counts = {for (final tab in PluginTab.values) tab: 0};
-    // Only whether to badge, so a recheck with the same answer rebuilds
-    // nothing.
-    final systemUpdate = ref.watch(
-      serverUpdateProvider.select((update) {
-        final info = update.value;
-        return info != null && info.updateAvailable && info.upgradeSupported;
-      }),
-    );
-    if (systemUpdate) counts[PluginTab.server] = 1;
-    if (!ref.watch(pluginUpdateChecksProvider)) return counts;
-    // Use the same installed-plugin state as the update sections, including
-    // while Streamer is open and neither plugin list is being built.
-    for (final plugin in catalog?.plugins ?? const <CatalogPlugin>[]) {
-      final outdated = ref.watch(
-        pluginStateProvider(plugin).select((state) => state.update != null),
-      );
-      if (!outdated) continue;
-      final tab = plugin.isDevice ? PluginTab.devices : PluginTab.sources;
-      counts[tab] = counts[tab]! + 1;
-    }
-    return counts;
   }
 
   static const _tabLabels = [

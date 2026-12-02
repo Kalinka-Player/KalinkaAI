@@ -38,41 +38,58 @@ class _Connected extends ConnectionStateNotifier {
   ConnectionStatus build() => ConnectionStatus.connected;
 }
 
+/// The status the provider makes of what one server reports for localfiles.
+Future<IndexerStatusState> _statusFrom(Map<String, dynamic> localfiles) async {
+  SharedPreferences.setMockInitialValues({
+    'Kalinka.host': 'server.test',
+    'Kalinka.port': 8000,
+  });
+  final prefs = await SharedPreferences.getInstance();
+  final container = ProviderContainer(
+    overrides: [
+      sharedPrefsProvider.overrideWithValue(prefs),
+      kalinkaProxyProvider.overrideWithValue(
+        _Api(IndexerStatus.fromJson({'localfiles': localfiles})),
+      ),
+    ],
+  );
+  addTearDown(container.dispose);
+  await container.read(indexerStatusProvider.notifier).refresh();
+  return container.read(indexerStatusProvider);
+}
+
 void main() {
   test('stages group as the listener reads them', () async {
-    SharedPreferences.setMockInitialValues({
-      'Kalinka.host': 'server.test',
-      'Kalinka.port': 8000,
+    final status = await _statusFrom({
+      'indexing': {'total': 0, 'scanning': true, 'available': true},
+      'organizing': {'total': 0},
+      'enrichment': {'total': 100, 'done': 100},
+      'clap_audio': {'total': 50, 'done': 10, 'pending': 40},
+      'clap_text': {'total': 50, 'done': 50},
     });
-    final prefs = await SharedPreferences.getInstance();
-    final container = ProviderContainer(
-      overrides: [
-        sharedPrefsProvider.overrideWithValue(prefs),
-        kalinkaProxyProvider.overrideWithValue(
-          _Api(
-            IndexerStatus.fromJson({
-              'localfiles': {
-                'indexing': {'total': 0, 'scanning': true, 'available': true},
-                'enrichment': {'total': 100, 'done': 100},
-                'clap_audio': {'total': 50, 'done': 10, 'pending': 40},
-                'clap_text': {'total': 50, 'done': 50},
-              },
-            }),
-          ),
-        ),
-      ],
-    );
-    addTearDown(container.dispose);
-    await container.read(indexerStatusProvider.notifier).refresh();
-    final stages = container.read(indexerStatusProvider).stages;
+    final stages = status.stages;
     expect([for (final s in stages) s.stage], IndexerDisplayStage.values);
     // The folder check found nothing new, so only smart search is at work.
-    expect([for (final s in stages) s.active], [false, false, true]);
-    expect([for (final s in stages) s.progressPct], [null, null, 60]);
-    expect(
-      container.read(indexerStatusProvider).caption,
-      'Preparing smart search · 60%',
-    );
+    expect([for (final s in stages) s.active], [false, false, false, true]);
+    expect([for (final s in stages) s.progressPct], [null, null, null, 60]);
+    expect(status.caption, 'Preparing smart search · 60%');
+  });
+
+  test('organizing follows finding music under its own name', () async {
+    final status = await _statusFrom({
+      'indexing': {'total': 10, 'done': 10, 'scanning': true, 'available': true},
+      'organizing': {'total': 5, 'done': 2, 'pending': 3},
+    });
+    expect(status.caption, 'Organizing albums & covers · 40%');
+  });
+
+  test('a server that reports no organizing shows none', () async {
+    final status = await _statusFrom({
+      'indexing': {'total': 10, 'done': 4, 'pending': 6, 'scanning': true},
+    });
+    expect([for (final s in status.stages) s.stage], [
+      IndexerDisplayStage.findingMusic,
+    ]);
   });
 
   Future<void> pump(WidgetTester tester, IndexerStatusState state) async {

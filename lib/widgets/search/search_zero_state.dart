@@ -14,9 +14,11 @@ import '../../providers/search_session_provider.dart';
 import '../../providers/shell_nav_provider.dart';
 import '../../providers/source_modules_provider.dart';
 import '../../theme/app_theme.dart';
+import '../app_update_notice.dart';
 import '../home/home_layout.dart';
 import '../home/home_pins_shimmer.dart';
 import '../home/pinned_catalogs_section.dart';
+import '../keyboard/remote_long_press.dart';
 import '../measure_size.dart';
 import '../modifier_click.dart';
 import '../pull_to_refresh.dart';
@@ -130,6 +132,7 @@ class SearchZeroState extends ConsumerWidget {
               ),
               sliver: SliverList.list(
                 children: [
+                  const AppUpdateNotice(),
                   if (pins != null)
                     ValueListenableBuilder<double>(
                       valueListenable:
@@ -352,11 +355,12 @@ class _CustomiseLine extends StatelessWidget {
             onPressed: onCustomise,
             style: TextButton.styleFrom(
               foregroundColor: KalinkaColors.textPrimary,
+              iconColor: KalinkaColors.textSecondary,
               minimumSize: const Size(48, 48),
               padding: const EdgeInsets.symmetric(horizontal: 8),
               textStyle: KalinkaFonts.sans(
                 fontSize: KalinkaTypography.baseSize + 1,
-                fontWeight: FontWeight.w600,
+                fontWeight: FontWeight.w500,
               ),
             ),
             icon: const Icon(Icons.tune, size: 18),
@@ -393,7 +397,7 @@ class _PinHint extends StatelessWidget {
               const SizedBox(width: 10),
               Flexible(
                 child: Text(
-                  'Pin any catalogue or saved search to see it here.',
+                  'Pin any catalog or saved search to see it here.',
                   style: KalinkaTextStyles.trackRowSubtitle.copyWith(
                     fontSize: KalinkaTypography.baseSize + 3,
                     color: KalinkaColors.textSecondary,
@@ -412,6 +416,7 @@ class _PinHint extends StatelessWidget {
             minimumSize: const Size(48, 48),
             padding: const EdgeInsets.symmetric(horizontal: 16),
             foregroundColor: KalinkaColors.textPrimary,
+            iconColor: KalinkaColors.textSecondary,
             textStyle: KalinkaFonts.sans(
               fontSize: KalinkaTypography.baseSize + 3,
               fontWeight: FontWeight.w500,
@@ -763,21 +768,24 @@ class _HoverRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return ModifierClick(
-      onModifiedClick: onLongPress,
-      child: Material(
-        type: MaterialType.transparency,
-        child: InkWell(
-          mouseCursor: WidgetStateMouseCursor.clickable,
-          onTap: onTap,
-          onLongPress: onLongPress,
-          borderRadius: BorderRadius.circular(14),
-          hoverColor: KalinkaColors.surfaceElevated,
-          highlightColor: KalinkaColors.surfaceOverlay,
-          splashColor: KalinkaColors.surfaceOverlay,
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(10, 11, 10, 11),
-            child: child,
+    return RemoteLongPress(
+      onLongPress: onLongPress,
+      child: ModifierClick(
+        onModifiedClick: onLongPress,
+        child: Material(
+          type: MaterialType.transparency,
+          child: InkWell(
+            mouseCursor: WidgetStateMouseCursor.clickable,
+            onTap: onTap,
+            onLongPress: onLongPress,
+            borderRadius: BorderRadius.circular(14),
+            hoverColor: KalinkaColors.surfaceElevated,
+            highlightColor: KalinkaColors.surfaceOverlay,
+            splashColor: KalinkaColors.surfaceOverlay,
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(10, 11, 10, 11),
+              child: child,
+            ),
           ),
         ),
       ),

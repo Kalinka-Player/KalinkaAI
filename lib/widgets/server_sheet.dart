@@ -9,9 +9,11 @@ import '../providers/connection_state_provider.dart';
 import '../providers/demo_mode.dart';
 import '../providers/pinned_server.dart';
 import '../providers/server_info_provider.dart';
+import '../providers/settings_updates_provider.dart';
 import '../providers/shell_nav_provider.dart';
 import '../providers/supervisor_api.dart';
 import '../theme/app_theme.dart';
+import 'app_update_notice.dart';
 import 'kalinka_bottom_sheet.dart';
 import 'kalinka_popover.dart';
 import 'keyboard/app_keyboard_navigation.dart';
@@ -58,6 +60,7 @@ class ServerSheetContent extends ConsumerWidget {
               iconBackground: KalinkaColors.surfaceOverlay,
               iconColor: KalinkaColors.textSecondary,
               label: 'Settings',
+              badgeDescription: ref.watch(settingsUpdateDescriptionProvider),
               focusable: true,
               autofocus: autofocus,
               sublabel: 'Music sources, your player and hi-fi controls',
@@ -102,6 +105,10 @@ class ServerSheetContent extends ConsumerWidget {
             autofocus: autofocus && !hasSettings && !canSelectServer,
             onTap: () => Navigator.pop(context, ServerSheetAction.powerOff),
           ),
+          const Padding(
+            padding: EdgeInsets.symmetric(horizontal: 16),
+            child: AppUpdateNotice(inMenu: true),
+          ),
           const _AppVersionFooter(),
         ],
       ),
@@ -121,7 +128,9 @@ class _AppVersionFooter extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final info = ref.watch(appVersionProvider).value;
-    if (info == null) return const SizedBox.shrink();
+    if (info == null || (gitDescribe.isEmpty && info.version.isEmpty)) {
+      return const SizedBox.shrink();
+    }
 
     // Prefer the git-derived version when the build embedded one (release
     // script); it carries commits-since-tag + hash for untagged builds.

@@ -73,6 +73,7 @@ enum WidgetKind {
   numberSlider,
   enumPills,
   enumDropdown,
+  speakerMap,
   listEditor,
   folderList;
 

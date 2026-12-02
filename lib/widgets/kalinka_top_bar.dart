@@ -1,10 +1,13 @@
 import 'package:flutter/foundation.dart' show kReleaseMode;
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 
 import '../theme/app_theme.dart';
+import '../providers/settings_updates_provider.dart';
 import 'home/home_layout.dart';
 import 'server_chip.dart';
+import 'settings_updates_button.dart';
 import 'tap_highlight.dart';
 import 'keyboard/app_keyboard_navigation.dart';
 
@@ -12,7 +15,7 @@ import 'keyboard/app_keyboard_navigation.dart';
 /// connection chip (via [ServerChip], which carries the green status dot) on
 /// the right. Home's pages below its top level swap it for a back arrow and
 /// breadcrumb (see SearchSessionView).
-class KalinkaTopBar extends StatelessWidget {
+class KalinkaTopBar extends ConsumerWidget {
   final VoidCallback? onServerChipTap;
   final VoidCallback? onResultsTap;
 
@@ -42,12 +45,12 @@ class KalinkaTopBar extends StatelessWidget {
   });
 
   @override
-  Widget build(BuildContext context) => AppKeyboardRegion(
+  Widget build(BuildContext context, WidgetRef ref) => AppKeyboardRegion(
     area: AppKeyboardArea.toolbar,
-    child: _buildContent(context),
+    child: _buildContent(context, ref.watch(settingsUpdateDescriptionProvider)),
   );
 
-  Widget _buildContent(BuildContext context) {
+  Widget _buildContent(BuildContext context, String? updates) {
     return Container(
       decoration: transparent ? null : kKalinkaTopBarDecoration,
       child: SafeArea(
@@ -58,8 +61,15 @@ class KalinkaTopBar extends StatelessWidget {
             padding: const EdgeInsets.symmetric(horizontal: 20),
             child: LayoutBuilder(
               builder: (context, constraints) {
+                final updateWidth = updates == null
+                    ? 0.0
+                    : SettingsUpdatesButton.size;
                 final compact =
                     constraints.maxWidth < 300 ||
+                    constraints.maxWidth -
+                            updateWidth -
+                            (onResultsTap == null ? 0 : 48) <
+                        244 ||
                     MediaQuery.textScalerOf(context).scale(12) > 18;
                 return Row(
                   children: [
@@ -71,6 +81,8 @@ class KalinkaTopBar extends StatelessWidget {
                         onPressed: onResultsTap,
                         icon: const Icon(Icons.manage_search, size: 24),
                       ),
+                    if (updates != null)
+                      SettingsUpdatesButton(description: updates),
                     KeyedSubtree(
                       key: connectionKey,
                       child: SizedBox(

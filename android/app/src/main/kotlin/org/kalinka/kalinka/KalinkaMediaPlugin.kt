@@ -40,8 +40,9 @@ class KalinkaMediaPlugin : FlutterPlugin, MethodChannel.MethodCallHandler, Activ
     private var serviceBound = false
     private var bindingRegistered = false
 
-    // Pending enable call that arrived before the service finished binding.
-    private var pendingEnable: ServerAddress? = null
+    // Pending enable call that arrived before the service finished binding,
+    // and whether it asked to reattach the output.
+    private var pendingEnable: Pair<ServerAddress, Boolean>? = null
 
     private val serviceConnection = object : ServiceConnection {
         override fun onServiceConnected(name: ComponentName?, binder: IBinder?) {
@@ -53,10 +54,10 @@ class KalinkaMediaPlugin : FlutterPlugin, MethodChannel.MethodCallHandler, Activ
             }
             mediaService = localBinder.getService()
             serviceBound = true
-            pendingEnable?.let { address ->
+            pendingEnable?.let { (address, reattach) ->
                 Log.d(TAG, "onServiceConnected: flushing pendingEnable $address")
                 pendingEnable = null
-                mediaService?.enable(address, this@KalinkaMediaPlugin)
+                mediaService?.enable(address, this@KalinkaMediaPlugin, reattach)
             }
         }
 
@@ -92,6 +93,7 @@ class KalinkaMediaPlugin : FlutterPlugin, MethodChannel.MethodCallHandler, Activ
                 Log.d(TAG, "enableNotification: rawPort=$rawPort (${rawPort?.javaClass?.simpleName})")
                 val host = args?.get("host") as? String ?: ""
                 val scheme = args?.get("scheme") as? String ?: "http"
+                val reattach = args?.get("reattach") == true
                 val port = when (rawPort) {
                     is Int -> rawPort
                     is Long -> rawPort.toInt()
@@ -101,10 +103,10 @@ class KalinkaMediaPlugin : FlutterPlugin, MethodChannel.MethodCallHandler, Activ
                 if (host.isNotEmpty() && port > 0) {
                     val address = ServerAddress(scheme, host, port)
                     if (!serviceBound) {
-                        pendingEnable = address
+                        pendingEnable = address to reattach
                         startAndBindService()
                     } else {
-                        mediaService?.enable(address, this)
+                        mediaService?.enable(address, this, reattach)
                     }
                 } else {
                     Log.w(TAG, "enableNotification: skipped (host='$host' port=$port)")

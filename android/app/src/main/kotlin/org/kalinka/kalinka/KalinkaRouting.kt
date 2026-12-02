@@ -2,6 +2,7 @@ package org.kalinka.kalinka
 
 import android.content.Context
 import android.os.Build
+import android.os.SystemClock
 import android.support.v4.media.session.MediaSessionCompat
 import android.util.Log
 import androidx.mediarouter.media.MediaRouteSelector
@@ -56,6 +57,7 @@ internal class KalinkaRouting(
     private var session: MediaSessionCompat? = null
     private var sessionRouteId: String? = null
     private var selectingId: String? = null
+    private var selectingSinceMs = 0L
     private var detached = false
     private var hadRemoteRoute = false
     private var lostOutput = false
@@ -166,6 +168,19 @@ internal class KalinkaRouting(
         reconcile()
     }
 
+    /** Asks for the output again after a detach, which Android also causes on
+     * its own, e.g. by releasing the session of an app in the background. Only
+     * the user's cue (playback starting, the app coming back) calls it, so a
+     * transfer that keeps failing is not retried in a loop. */
+    fun reattach() {
+        if (scope == null) return
+        detached = false
+        // AndroidX only logs a failed transfer, so an attempt that never
+        // answered would block every later one.
+        if (SystemClock.elapsedRealtime() - selectingSinceMs >= SELECTION_TIMEOUT_MS) selectingId = null
+        reconcile()
+    }
+
     fun dump(writer: PrintWriter) {
         writer.println("routing: running=${scope != null} ready=$ready detached=$detached hadRemote=$hadRemoteRoute lostOutput=$lostOutput")
         writer.println("routing: current=${state.current?.id} pending=${state.pendingId} selecting=$selectingId")
@@ -210,6 +225,7 @@ internal class KalinkaRouting(
             }
             if (target != null) {
                 selectingId = current.id
+                selectingSinceMs = SystemClock.elapsedRealtime()
                 router.selectRoute(target)
             }
         }
@@ -417,6 +433,8 @@ internal class KalinkaRouting(
     }
 
     companion object {
+        private const val SELECTION_TIMEOUT_MS = 10_000L
+
         internal fun parseRenderers(rows: JSONArray?): List<KalinkaRenderer> =
             (0 until (rows?.length() ?: 0)).map { index ->
                 val row = rows!!.getJSONObject(index)

@@ -13,6 +13,7 @@ import '../../theme/kalinka_icons.dart';
 import '../../utils/haptics.dart';
 import '../../utils/play_next.dart';
 import '../../utils/web_build_target.dart';
+import '../keyboard/remote_long_press.dart';
 import '../now_playing_bars.dart';
 import '../procedural_album_art.dart';
 
@@ -129,14 +130,16 @@ class MatchBadge extends StatelessWidget {
       padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
       decoration: BoxDecoration(
         color: KalinkaColors.accentSubtle,
-        borderRadius: BorderRadius.circular(5),
+        borderRadius: BorderRadius.circular(4),
         border: Border.all(color: KalinkaColors.accentBorder),
       ),
       child: Text(
         'EXACT NAME',
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
         style: KalinkaFonts.mono(
-          fontSize: KalinkaTypography.baseSize - 3,
-          fontWeight: FontWeight.w700,
+          fontSize: KalinkaTypography.baseSize - 1,
+          fontWeight: FontWeight.w600,
           letterSpacing: 1.2,
           color: KalinkaColors.accentTint,
         ),
@@ -176,7 +179,7 @@ class TrackRowTrailing extends StatelessWidget {
 List<Widget> matchBadge(BrowseItem item) => item.match?.tier == MatchTier.exact
     ? const [
         Align(alignment: Alignment.centerLeft, child: MatchBadge()),
-        SizedBox(height: 3),
+        SizedBox(height: 4),
       ]
     : const [];
 
@@ -189,7 +192,7 @@ TextSpan entityTypeSubtitle(String type, String rest) {
     children: [
       TextSpan(
         text: type,
-        style: const TextStyle(fontWeight: FontWeight.w700),
+        style: const TextStyle(fontWeight: FontWeight.w600),
       ),
       if (rest.isNotEmpty) TextSpan(text: ' · $rest'),
     ],
@@ -260,9 +263,13 @@ mixin LongPressRingMixin<T extends StatefulWidget> on State<T> {
   double longPressProgress = 0.0;
   Timer? _longPressTimer;
 
-  void startLongPressRing(VoidCallback onComplete) {
+  void startLongPressRing(
+    VoidCallback onComplete, {
+    Duration over = const Duration(milliseconds: 500),
+  }) {
     longPressing = true;
     longPressProgress = 0.0;
+    _longPressTimer?.cancel();
     _longPressTimer = Timer.periodic(const Duration(milliseconds: 16), (timer) {
       if (!mounted || !longPressing) {
         timer.cancel();
@@ -270,7 +277,10 @@ mixin LongPressRingMixin<T extends StatefulWidget> on State<T> {
         return;
       }
       setState(() {
-        longPressProgress = min(1.0, longPressProgress + 16 / 500);
+        longPressProgress = min(
+          1.0,
+          longPressProgress + 16 / over.inMilliseconds,
+        );
       });
       if (longPressProgress >= 1.0) {
         timer.cancel();
@@ -291,6 +301,12 @@ mixin LongPressRingMixin<T extends StatefulWidget> on State<T> {
     _longPressTimer?.cancel();
     if (mounted) setState(() => longPressProgress = 0.0);
   }
+
+  /// The ring for a held remote OK. [RemoteLongPress] times the hold and
+  /// does the long press itself; the ring only shows it filling.
+  void remoteHoldRing(bool holding) => holding
+      ? startLongPressRing(() {}, over: RemoteLongPress.hold)
+      : cancelLongPressRing();
 
   @override
   void dispose() {

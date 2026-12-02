@@ -7,20 +7,24 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../data_model/data_model.dart';
 import '../../providers/search_session_provider.dart';
+import '../../providers/settings_updates_provider.dart';
 import '../../providers/url_resolver.dart';
 import '../../theme/app_theme.dart';
 import '../../utils/browse_links.dart';
 import '../../utils/web_build_target.dart';
 import '../browse_metadata_link.dart';
+import '../favorite_toggle.dart';
 import '../fitted_title.dart';
 import '../measure_size.dart';
 import '../kalinka_back_button.dart';
 import '../server_chip.dart';
+import '../settings_updates_button.dart';
 import '../procedural_album_art.dart';
 import '../search_cards/action_pill_button.dart';
 import '../search_cards/track_row_support.dart';
 import '../source_badge.dart';
 import 'browse_toolbar_metrics.dart';
+import 'page_favorite_button.dart';
 import 'track_group_actions.dart';
 
 /// A pane narrower than this stacks an album's cover over its tracks; from
@@ -184,6 +188,7 @@ double _albumTextWidth(BuildContext context, String text, TextStyle style) {
 
 /// A transparent, fixed header. Both playback actions show labels when they
 /// fit alongside a readable title, and both use accessible icons otherwise.
+/// The album's heart follows them where its source keeps favourites.
 class WideAlbumHeader extends ConsumerWidget {
   final CatalogPage page;
   final WideAlbumMetadata metadata;
@@ -223,6 +228,11 @@ class WideAlbumHeader extends ConsumerWidget {
         padding: browseToolbarPadding,
         child: LayoutBuilder(
           builder: (context, space) {
+            final favorable = watchCanFavorite(ref, page.id!);
+            final updates = ref.watch(settingsUpdateDescriptionProvider);
+            final updateWidth = updates == null
+                ? 0.0
+                : SettingsUpdatesButton.size;
             final scale = MediaQuery.textScalerOf(context).scale(16) / 16;
             final controlsHeight =
                 browseToolbarHeight(context, compactTitle: compactToolbar) -
@@ -242,13 +252,16 @@ class WideAlbumHeader extends ConsumerWidget {
               fontWeight: FontWeight.w500,
               color: KalinkaColors.frost,
             );
-            // Back, gaps, and connection status keep their normal targets.
-            const fixedWidth =
+            // Back, gaps, the heart and connection status keep their normal
+            // targets.
+            final fixedWidth =
                 kKalinkaPillTarget +
                 browseToolbarTitleGap +
                 16 +
                 8 +
-                browseToolbarStatusWidth;
+                (favorable ? PageFavoriteButton.size : 0) +
+                browseToolbarStatusWidth +
+                updateWidth;
             final labelledActions =
                 ActionPillButton.widthOf(context, 'Play all') +
                 ActionPillButton.widthOf(context, 'Enqueue');
@@ -330,6 +343,9 @@ class WideAlbumHeader extends ConsumerWidget {
                         iconOnly: iconActions,
                       ),
                     ),
+                    if (favorable) control(PageFavoriteButton(id: page.id!)),
+                    if (updates != null)
+                      control(SettingsUpdatesButton(description: updates)),
                     control(
                       SizedBox(
                         width: browseToolbarStatusWidth,
@@ -543,21 +559,34 @@ class _AlbumPageHeaderState extends State<AlbumPageHeader> {
                             ),
                           ),
                           const SizedBox(height: 8),
-                          Semantics(
-                            header: true,
-                            child: FittedTitle(
-                              title,
-                              // Keep long names within two display lines' height,
-                              // leaving the cover visible above the metadata.
-                              minFontSize: 20,
-                              lines: 2,
-                              style: KalinkaFonts.display(
-                                fontSize: titleSize,
-                                height: 1.12,
-                                letterSpacing: -0.7,
-                                fontWeight: FontWeight.w500,
-                                color: KalinkaColors.frost,
-                              ),
+                          Consumer(
+                            builder: (context, ref, _) => Row(
+                              children: [
+                                Expanded(
+                                  child: Semantics(
+                                    header: true,
+                                    child: FittedTitle(
+                                      title,
+                                      // Keep long names within two display
+                                      // lines' height, leaving the cover
+                                      // visible above the metadata.
+                                      minFontSize: 20,
+                                      lines: 2,
+                                      style: KalinkaFonts.display(
+                                        fontSize: titleSize,
+                                        height: 1.12,
+                                        letterSpacing: -0.7,
+                                        fontWeight: FontWeight.w500,
+                                        color: KalinkaColors.frost,
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                                if (watchCanFavorite(ref, page.id!)) ...[
+                                  const SizedBox(width: 8),
+                                  PageFavoriteButton(id: page.id!),
+                                ],
+                              ],
                             ),
                           ),
                           _measure(

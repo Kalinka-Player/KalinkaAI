@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../../theme/app_theme.dart';
 import '../keyboard/app_keyboard_navigation.dart';
+import '../keyboard/keyboard_presentation_scope.dart';
 
 /// Text input field for settings.
 ///
@@ -57,7 +58,7 @@ class _SettingsTextInputState extends State<SettingsTextInput> {
   void initState() {
     super.initState();
     _controller = TextEditingController(text: widget.value);
-    _focusNode = FocusNode();
+    _focusNode = SettingsEditingFocusNode();
   }
 
   @override

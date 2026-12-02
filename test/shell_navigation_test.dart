@@ -1,18 +1,25 @@
 import 'dart:io';
 import 'dart:ui' as ui;
 
-import 'package:flutter/foundation.dart' show kIsWeb;
+import 'package:flutter/foundation.dart' show defaultTargetPlatform, kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
+import 'package:package_info_plus/package_info_plus.dart';
 import 'package:kalinka/data_model/data_model.dart';
 import 'package:kalinka/data_model/browse_filters.dart';
 import 'package:kalinka/data_model/plugin_catalog.dart';
 import 'package:kalinka/data_model/log_export.dart';
 import 'package:kalinka/providers/log_export_provider.dart';
+import 'package:kalinka/providers/app_update_provider.dart';
+import 'package:kalinka/providers/app_version_provider.dart';
+import 'package:kalinka/providers/settings_updates_provider.dart';
+import 'package:kalinka/providers/update_preview.dart';
+import 'package:kalinka/widgets/settings_update_badge.dart';
+import 'package:kalinka/widgets/settings_updates_button.dart';
 import 'package:kalinka/providers/box_control_provider.dart';
 import 'package:kalinka/providers/power_off_status_provider.dart';
 import 'package:kalinka/providers/supervisor_api.dart';
@@ -41,9 +48,11 @@ import 'package:kalinka/screens/log_export_screen.dart';
 import 'package:kalinka/widgets/settings_controls/settings_action_row.dart';
 import 'package:kalinka/screens/renderer_settings_screen.dart';
 import 'package:kalinka/theme/app_theme.dart';
+import 'package:kalinka/utils/local_platform.dart';
 import 'package:kalinka/theme/kalinka_icons.dart';
 import 'package:kalinka/widgets/home/home_source_list.dart';
 import 'package:kalinka/widgets/mini_player.dart';
+import 'package:kalinka/widgets/keyboard/on_screen_keyboard_host.dart';
 import 'package:kalinka/widgets/now_playing_content.dart';
 import 'package:kalinka/widgets/renderer_switcher.dart';
 import 'package:kalinka/widgets/search/search_composer.dart';
@@ -243,6 +252,15 @@ Future<ProviderContainer> _pump(
     total: 0,
   ),
   overrides: [
+    // This shell has no installed package or public release feed.
+    appVersionProvider.overrideWith(
+      (_) async => PackageInfo(
+        appName: 'Kalinka',
+        packageName: 'test',
+        version: '',
+        buildNumber: '',
+      ),
+    ),
     settingsProvider.overrideWith(_Settings.new),
     restartProvider.overrideWith(_Restart.new),
     serverInfoProvider.overrideWith(
@@ -289,6 +307,246 @@ void main() {
           .load();
     }
   });
+
+  Future<void> capture(
+    WidgetTester tester,
+    GlobalKey captureKey,
+    String filename,
+  ) async {
+    if (captures == null) return;
+    await tester.runAsync(() async {
+      final boundary =
+          captureKey.currentContext!.findRenderObject()
+              as RenderRepaintBoundary;
+      final image = await boundary.toImage();
+      final bytes = await image.toByteData(format: ui.ImageByteFormat.png);
+      final file = File('$captures/$filename.png');
+      await file.parent.create(recursive: true);
+      await file.writeAsBytes(bytes!.buffer.asUint8List());
+      image.dispose();
+    });
+  }
+
+  testWidgets(
+    'the update preview shows separate server menu and Settings actions',
+    (tester) async {
+      final key = GlobalKey();
+      final phone = defaultTargetPlatform == TargetPlatform.android;
+      await _pump(
+        tester,
+        size: phone ? const Size(375, 812) : const Size(1440, 900),
+        captureKey: key,
+        extra: updatePreviewOverrides(enabled: true),
+      );
+      expect(
+        find.text(phone ? 'Open Google Play' : 'Download update').hitTestable(),
+        findsOneWidget,
+      );
+      final settings = phone
+          ? find.byKey(const ValueKey('music-sources-settings-button'))
+          : _nav('configuration');
+      expect(
+        find.descendant(
+          of: settings,
+          matching: find.byType(SettingsUpdateBadge),
+        ),
+        findsOneWidget,
+      );
+      await capture(tester, key, phone ? 'preview-android' : 'preview-home');
+      final alert = find.byType(SettingsUpdatesButton).hitTestable();
+      expect(alert, findsOneWidget);
+      expect(find.text('Updates available'), findsNothing);
+      final icon = tester.widget<Icon>(
+        find.descendant(
+          of: alert,
+          matching: find.byIcon(Icons.system_update_alt),
+        ),
+      );
+      expect(icon.color, KalinkaColors.accent);
+      expect(tester.getSize(alert), const Size.square(48));
+      expect(
+        tester.getRect(alert).right,
+        lessThanOrEqualTo(tester.getRect(find.byType(ServerChip)).left),
+      );
+      expect(
+        find.bySemanticsLabel(
+          'Streamer and plugin updates available. Open Settings',
+        ),
+        findsOneWidget,
+      );
+      await tester.tap(find.byType(ServerChip));
+      await tester.pumpAndSettle();
+      final menu = find.byType(ServerSheetContent);
+      final menuBadge = find.descendant(
+        of: menu,
+        matching: find.byType(SettingsUpdateBadge),
+      );
+      expect(
+        find.descendant(of: menuBadge, matching: find.text('Settings')),
+        findsOneWidget,
+      );
+      await capture(
+        tester,
+        key,
+        phone ? 'preview-android-menu' : 'preview-menu',
+      );
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      await tester.tap(find.byTooltip('Dismiss this update notice'));
+      await tester.pumpAndSettle();
+      if (phone) {
+        await tester.tap(alert);
+      } else {
+        expect(await tabTo(tester, alert), isTrue);
+        await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      }
+      await tester.pumpAndSettle();
+      expect(menu, findsNothing);
+      for (final label in [
+        'Music sources, 1 update available',
+        'HiFi control, 1 update available',
+        'Streamer, system update available',
+      ]) {
+        expect(find.byTooltip(label), findsOneWidget);
+      }
+      await capture(
+        tester,
+        key,
+        phone ? 'preview-android-settings' : 'preview-settings',
+      );
+    },
+    skip: kIsWeb,
+    variant: TargetPlatformVariant({
+      if (isLinuxX64) TargetPlatform.linux else TargetPlatform.windows,
+      TargetPlatform.android,
+    }),
+  );
+
+  for (final preview in [false, true]) {
+    testWidgets(
+      'server-managed clients show only streamer updates on Home and in the menu (preview: $preview)',
+      (tester) async {
+        final key = GlobalKey();
+        final container = await _pump(
+          tester,
+          captureKey: key,
+          extra: [
+            // On the VM exercise flutter-pi browsing Home, with kiosk mode off.
+            // In the browser exercise its actual platform, including mobile web.
+            if (!kIsWeb && !const bool.fromEnvironment('KALINKA_FLUTTER_PI'))
+              flutterPiProvider.overrideWithValue(true),
+            kioskLaunchProvider.overrideWithValue(false),
+            supervisorApiProvider.overrideWithValue(null),
+            if (preview)
+              ...updatePreviewOverrides(enabled: true)
+            else
+              settingsUpdatesProvider.overrideWithValue((
+                sources: 0,
+                devices: 0,
+                system: true,
+              )),
+          ],
+        );
+        expect(await container.read(appUpdateProvider.future), isNull);
+        expect(container.read(appVersionProvider.exists), isFalse);
+        expect(
+          find.byType(SettingsUpdatesButton).hitTestable(),
+          findsOneWidget,
+        );
+        void expectNoControllerOffer() {
+          expect(find.byTooltip('Dismiss this update notice'), findsNothing);
+          expect(find.text('Download update'), findsNothing);
+          expect(find.text('Open Google Play'), findsNothing);
+        }
+
+        expectNoControllerOffer();
+        if (preview) await capture(tester, key, 'preview-server-managed');
+        await tester.tap(find.byType(ServerChip));
+        await tester.pumpAndSettle();
+        final menu = find.byType(ServerSheetContent);
+        expect(
+          find.descendant(of: menu, matching: find.byType(SettingsUpdateBadge)),
+          findsOneWidget,
+        );
+        expectNoControllerOffer();
+      },
+      variant: TargetPlatformVariant({
+        TargetPlatform.linux,
+        if (kIsWeb) TargetPlatform.android,
+      }),
+    );
+  }
+
+  for (final (name, size, scale, settingsKey) in [
+    ('phone', const Size(375, 812), 1.0, 'music-sources-settings-button'),
+    ('large-type', const Size(320, 640), 2.0, 'music-sources-settings-button'),
+    ('desktop', const Size(1440, 900), 1.0, 'navigation-configuration'),
+    ('landscape', const Size(812, 375), 1.0, 'music-sources-settings-button'),
+    ('tablet', const Size(900, 900), 1.0, 'navigation-configuration'),
+  ]) {
+    testWidgets('$name distinguishes controller and Settings updates', (
+      tester,
+    ) async {
+      final key = GlobalKey();
+      var updates = (sources: 1, devices: 1, system: true);
+      final offer = AppUpdate(
+        'v1',
+        'Kalinka app 1.0.0 is available',
+        'Download update',
+        Uri.https('example.org', '/1'),
+      );
+      final container = await _pump(
+        tester,
+        size: size,
+        textScaler: TextScaler.linear(scale),
+        reducedMotion: true,
+        captureKey: key,
+        extra: [
+          appUpdateProvider.overrideWithBuild((ref, _) async => offer),
+          settingsUpdatesProvider.overrideWith((ref) => updates),
+        ],
+      );
+      expect(find.text(offer.title).hitTestable(), findsOneWidget);
+      final settings = find.byKey(ValueKey(settingsKey));
+
+      final badge = find.descendant(
+        of: settings,
+        matching: find.byType(SettingsUpdateBadge),
+      );
+      expect(badge, findsOneWidget);
+      expect(
+        find.byTooltip('Settings, Streamer and plugin updates available'),
+        findsWidgets,
+      );
+      await capture(tester, key, 'updates-$name');
+      await tester.tap(find.byTooltip('Dismiss this update notice'));
+      await tester.pumpAndSettle();
+      expect(find.text(offer.title), findsNothing);
+
+      expect(badge, findsOneWidget);
+      updates = (sources: 0, devices: 1, system: false);
+      container.invalidate(settingsUpdatesProvider);
+      await tester.pumpAndSettle();
+      expect(find.byTooltip('Settings, Plugin update available'), findsWidgets);
+      expect(
+        find.byTooltip('Plugin update available. Open Settings'),
+        findsOneWidget,
+      );
+      updates = (sources: 0, devices: 0, system: true);
+      container.invalidate(settingsUpdatesProvider);
+      await tester.pumpAndSettle();
+      expect(
+        find.byTooltip('Streamer update available. Open Settings'),
+        findsOneWidget,
+      );
+      updates = (sources: 0, devices: 0, system: false);
+      container.invalidate(settingsUpdatesProvider);
+      await tester.pumpAndSettle();
+      expect(badge, findsNothing);
+      expect(find.byType(SettingsUpdatesButton), findsNothing);
+      expect(tester.takeException(), isNull);
+    });
+  }
 
   testWidgets('each source keeps its own history and never changes playback', (
     tester,
@@ -848,6 +1106,64 @@ void main() {
       },
     );
   }
+
+  testWidgets(
+    'settings clear playback before the platform IME and return after dismissal',
+    (tester) async {
+      final container = await pumpHomeShell(
+        tester,
+        queue: SettableQueue(queueOf(3)),
+        size: const Size(390, 844),
+        api: _RendererApi(),
+        themed: true,
+        wrapNavigator: (child) => OnScreenKeyboardHost(child: child),
+      );
+      container
+          .read(rendererSettingsRouteProvider.notifier)
+          .open('living', 'Living Room');
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Output'));
+      await tester.pumpAndSettle();
+      final settings = find.byType(RendererSettingsScreen);
+      final field = find.descendant(
+        of: settings,
+        matching: find.byType(TextField),
+      );
+      final mini = find.byType(MiniPlayer);
+      await tester.ensureVisible(field);
+      await tester.pumpAndSettle();
+      final top = tester.getTopLeft(settings);
+      expect(mini.hitTestable(), findsOneWidget);
+      await tester.tap(field);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 70));
+      expect(tester.testTextInput.isVisible, isFalse);
+      await tester.pump(kMiniPlayerHideDuration);
+      await tester.pump();
+      expect(mini.hitTestable(), findsNothing);
+      expect(tester.testTextInput.isVisible, isTrue);
+      tester.view.viewInsets = const FakeViewPadding(bottom: 320);
+      await tester.pumpAndSettle();
+      expect(tester.getTopLeft(settings), top);
+      expect(tester.getRect(field).bottom, lessThanOrEqualTo(844 - 320));
+      tester.view.viewInsets = const FakeViewPadding(bottom: 120);
+      await tester.pump();
+      expect(mini.hitTestable(), findsNothing);
+      tester.view.resetViewInsets();
+      await tester.pumpAndSettle();
+      expect(mini.hitTestable(), findsOneWidget);
+      expect(tester.getTopLeft(settings), top);
+      await tester.tap(field);
+      await tester.pump();
+      expect(tester.testTextInput.isVisible, isFalse);
+      await tester.pumpAndSettle();
+      expect(tester.testTextInput.isVisible, isTrue);
+    },
+    variant: const TargetPlatformVariant({
+      TargetPlatform.android,
+      TargetPlatform.iOS,
+    }),
+  );
 
   testWidgets('the keyboard keeps the active renderer field above its keys', (
     tester,
@@ -1429,22 +1745,7 @@ void main() {
         reducedMotion: true,
         captureKey: captureKey,
       );
-      Future<void> capture(String filename) async {
-        if (captures == null) return;
-        await tester.runAsync(() async {
-          final boundary =
-              captureKey.currentContext!.findRenderObject()
-                  as RenderRepaintBoundary;
-          final image = await boundary.toImage();
-          final bytes = await image.toByteData(format: ui.ImageByteFormat.png);
-          final file = File('$captures/$filename.png');
-          await file.parent.create(recursive: true);
-          await file.writeAsBytes(bytes!.buffer.asUint8List());
-          image.dispose();
-        });
-      }
-
-      await capture('$name-home');
+      await capture(tester, captureKey, '$name-home');
       final rail = find.byKey(const ValueKey('navigation-rail'));
       if (size.width < 720 || scale > 1.5) {
         expect(rail, findsNothing);
@@ -1468,7 +1769,7 @@ void main() {
         expect(resultsShortcut.hitTestable(), findsOneWidget);
         expect(tester.getSize(resultsShortcut), const Size(48, 48));
       }
-      await capture('$name-results');
+      await capture(tester, captureKey, '$name-results');
       final invitation = find.byKey(const ValueKey('home-pin-hint-customise'));
       await tester.scrollUntilVisible(
         invitation,
@@ -1483,7 +1784,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(invitation.hitTestable(), findsOneWidget);
       expect(tester.takeException(), isNull);
-      await capture('$name-customise-banner');
+      await capture(tester, captureKey, '$name-customise-banner');
       final source = hasRail
           ? _nav('source-tidal')
           : find.byKey(const ValueKey('home-source-tidal'));
@@ -1507,7 +1808,7 @@ void main() {
         expect(find.byType(NowPlayingContent), findsNothing);
         expect(find.byType(MiniPlayer), findsOneWidget);
       }
-      await capture(name);
+      await capture(tester, captureKey, name);
       await tester.tap(source);
       await tester.pumpAndSettle();
       expect(find.byTooltip('Back').hitTestable(), findsOneWidget);
@@ -1606,6 +1907,16 @@ void main() {
   ) async {
     final container = await _pump(tester, size: const Size(1024, 637));
     await tester.pumpAndSettle();
+    // Bundled and test fonts fit different numbers of rows at the same
+    // height. Exercise the point where Collections first moves behind More.
+    for (
+      var height = 629.0;
+      _nav('collections').evaluate().isNotEmpty && height >= 400;
+      height -= 8
+    ) {
+      tester.view.physicalSize = Size(1024, height);
+      await tester.pumpAndSettle();
+    }
     final rail = find
         .descendant(
           of: find.byType(ShellNavigation),

@@ -8,11 +8,13 @@ import '../../providers/search_session_provider.dart';
 import '../../providers/source_modules_provider.dart';
 import '../../theme/app_theme.dart';
 import '../browse_filters/browse_filter_form.dart';
+import '../favorite_toggle.dart';
 import '../home/catalog_pin_button.dart';
 import '../keyboard/app_keyboard_navigation.dart';
 import '../source_badge.dart';
 import '../search_cards/action_pill_button.dart';
 import '../tap_highlight.dart';
+import 'page_favorite_button.dart';
 
 /// Where the bar's host draws a folder's actions as its header collapses.
 enum FolderActionsPlace {
@@ -29,8 +31,9 @@ enum FolderActionsPlace {
 }
 
 /// A catalog's identity, which scrolls away with the page and slides under
-/// the bar, handing over to it with Pin once out of sight; a folder's own
-/// actions with it. Search, Filters and Grid/List are the bar's own.
+/// the bar, handing over to it with Pin, or a playlist's heart, once out of
+/// sight; a folder's own actions with it. Search, Filters and Grid/List are
+/// the bar's own.
 class CatalogSliverHeader extends ConsumerStatefulWidget {
   final CatalogPage page;
   final BrowseFilterQuery query;
@@ -159,6 +162,7 @@ class _CatalogSliverHeaderState extends ConsumerState<CatalogSliverHeader> {
     final pin =
         page.isCatalog &&
         !ref.watch(builtinSourcesProvider).contains(sourceOfId(page.id!));
+    final favorable = watchCanFavorite(ref, page.id!);
     final scaler = MediaQuery.textScalerOf(context);
     final scale = scaler.scale(16) / 16;
     final rowHeight = widget.barTakesActions
@@ -273,7 +277,10 @@ class _CatalogSliverHeaderState extends ConsumerState<CatalogSliverHeader> {
             _naturalTitleWidth = lineWidth(page.title ?? '', titleStyle);
           }
           final available = width - 32;
-          final pinWidth = pin ? 56.0 : 0.0;
+          // Pin after the title and the heart at the row's end, each a 48dp
+          // target 8dp from what it follows.
+          final marks = (pin ? 1 : 0) + (favorable ? 1 : 0);
+          final marksWidth = 56.0 * marks;
           // Play all, Enqueue and Up one folder, and on storage the library
           // and eject pills.
           final folderActions = widget.actions == null
@@ -286,7 +293,7 @@ class _CatalogSliverHeaderState extends ConsumerState<CatalogSliverHeader> {
               widget.actions != null &&
               available >=
                   math.min(_naturalTitleWidth, 320 * scale) +
-                      pinWidth +
+                      marksWidth +
                       identityGap +
                       folderActions;
           final controlsWidth = wide ? folderActions : available;
@@ -324,7 +331,7 @@ class _CatalogSliverHeaderState extends ConsumerState<CatalogSliverHeader> {
           final measurement = (
             title: page.title ?? '',
             subtitle: subtitle,
-            width: headingWidth - pinWidth,
+            width: headingWidth - marksWidth,
             fontSize: titleStyle.fontSize!,
             scaler: scaler,
             direction: Directionality.of(context),
@@ -334,11 +341,11 @@ class _CatalogSliverHeaderState extends ConsumerState<CatalogSliverHeader> {
           if (_measurement != measurement) {
             _measurement = measurement;
             _titleHeight = math.max(
-              pin ? 48 : 0,
+              marks == 0 ? 0 : 48,
               textHeight(
                 page.title ?? '',
                 titleStyle,
-                math.max(1, headingWidth - pinWidth),
+                math.max(1, headingWidth - marksWidth),
               ),
             );
             _headingHeight =
@@ -463,34 +470,45 @@ class _CatalogSliverHeaderState extends ConsumerState<CatalogSliverHeader> {
                               child: Row(
                                 key: const ValueKey('catalog-identity'),
                                 children: [
-                                  Flexible(
-                                    child: Semantics(
-                                      header: true,
-                                      child: Text(
-                                        page.title ?? '',
-                                        key: const ValueKey(
-                                          'catalog-expanded-title',
+                                  Expanded(
+                                    child: Row(
+                                      children: [
+                                        Flexible(
+                                          child: Semantics(
+                                            header: true,
+                                            child: Text(
+                                              page.title ?? '',
+                                              key: const ValueKey(
+                                                'catalog-expanded-title',
+                                              ),
+                                              style: titleStyle,
+                                              maxLines: 2,
+                                              overflow: TextOverflow.ellipsis,
+                                              // Pin follows the longest
+                                              // line, not the room the title
+                                              // was offered.
+                                              textWidthBasis:
+                                                  TextWidthBasis.longestLine,
+                                            ),
+                                          ),
                                         ),
-                                        style: titleStyle,
-                                        maxLines: 2,
-                                        overflow: TextOverflow.ellipsis,
-                                        // Pin follows the longest line, not
-                                        // the room the title was offered.
-                                        textWidthBasis:
-                                            TextWidthBasis.longestLine,
-                                      ),
+                                        if (pin) ...[
+                                          const SizedBox(width: 8),
+                                          SizedBox(
+                                            width: 48,
+                                            height: 48,
+                                            child: CatalogPinButton(
+                                              page: page,
+                                              filter: widget.query,
+                                            ),
+                                          ),
+                                        ],
+                                      ],
                                     ),
                                   ),
-                                  if (pin) ...[
+                                  if (favorable) ...[
                                     const SizedBox(width: 8),
-                                    SizedBox(
-                                      width: 48,
-                                      height: 48,
-                                      child: CatalogPinButton(
-                                        page: page,
-                                        filter: widget.query,
-                                      ),
-                                    ),
+                                    PageFavoriteButton(id: page.id!),
                                   ],
                                 ],
                               ),

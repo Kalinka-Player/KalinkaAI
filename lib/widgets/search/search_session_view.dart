@@ -17,10 +17,12 @@ import '../../providers/catalog_sources_provider.dart';
 import '../../providers/collection_edit_provider.dart';
 import '../../providers/connection_state_provider.dart';
 import '../../providers/indexer_status_provider.dart';
+import '../../providers/listing_presentation_provider.dart' show ListingLayout;
 import '../../providers/pinned_catalogs_provider.dart';
 import '../../providers/search_session_provider.dart';
 import '../../providers/source_modules_provider.dart';
 import '../../providers/selection_state_provider.dart';
+import '../../providers/settings_updates_provider.dart';
 import '../../providers/shell_nav_provider.dart';
 import '../../theme/app_theme.dart';
 import '../connection_banner.dart';
@@ -36,6 +38,7 @@ import '../kalinka_centered_surface.dart';
 import '../kalinka_back_button.dart';
 import '../selection_overlay.dart';
 import '../server_chip.dart';
+import '../settings_updates_button.dart';
 import '../source_badge.dart';
 import '../tap_highlight.dart'
     show TapHighlight, kalinkaIconButtonStyle, kalinkaOverlay;
@@ -49,6 +52,7 @@ import 'folder_trail.dart';
 import 'folder_page_actions.dart';
 import '../search_cards/action_pill_button.dart';
 import 'library_activity.dart';
+import 'page_favorite_button.dart';
 import 'collections_edit_bar.dart' show leaveCollectionEditing;
 import '../home/home_layout.dart';
 import '../home/catalog_pin_button.dart';
@@ -237,6 +241,9 @@ class SearchSessionViewState extends ConsumerState<SearchSessionView>
   // Each with the layout it was built for, as a record of what it depends on.
   final _visitPages = <int, (SearchSessionState, Record, Widget)>{};
   final _catalogHeadersCollapsed = <int, bool>{};
+
+  /// Visits whose artist's Grid/List has scrolled under the bar.
+  final _artistPresentationsCollapsed = <int, bool>{};
   // Kept with the folder it was reported for: one shown in its place in the
   // same visit starts with its actions in its header.
   final _folderActionsPlaces =
@@ -248,6 +255,10 @@ class SearchSessionViewState extends ConsumerState<SearchSessionView>
   bool _catalogSearchInBar = false;
   bool _compactPane = false;
   double _paneWidth = 0;
+  String? _updates;
+  double get _statusControlsWidth =>
+      browseToolbarStatusWidth +
+      (_updates == null ? 0 : SettingsUpdatesButton.size);
   final _folderActionKeys = <int, GlobalKey>{};
 
   bool _compactCatalogHeader(SearchSessionState visit) {
@@ -308,7 +319,7 @@ class SearchSessionViewState extends ConsumerState<SearchSessionView>
     final presentation = CatalogPageView.presentationLayoutOf(visit) != null;
     return searchWidth +
         (filters ? 48 : 0) +
-        browseToolbarStatusWidth +
+        _statusControlsWidth +
         (presentation
             ? (_paneWidth < 600 * scale ? 48 : PresentationToggle.width) +
                   (searchWidth > 0 || filters ? 12 : 0)
@@ -824,6 +835,7 @@ class SearchSessionViewState extends ConsumerState<SearchSessionView>
   @override
   Widget build(BuildContext context) {
     final session = ref.watch(searchSessionProvider);
+    _updates = ref.watch(settingsUpdateDescriptionProvider);
     final albumPage =
         session.activeView == FindMusicView.catalogs &&
         session.catalogPage.isAlbum;
@@ -1158,6 +1170,7 @@ class SearchSessionViewState extends ConsumerState<SearchSessionView>
     _visitPages.removeWhere((id, _) => !kept.contains(id));
     _folderActionKeys.removeWhere((id, _) => !kept.contains(id));
     _catalogHeadersCollapsed.removeWhere((id, _) => !kept.contains(id));
+    _artistPresentationsCollapsed.removeWhere((id, _) => !kept.contains(id));
     _folderActionsPlaces.removeWhere((id, _) => !kept.contains(id));
     _catalogSummaries.removeWhere((id, _) => !kept.contains(id));
     return Stack(
@@ -1203,6 +1216,7 @@ class SearchSessionViewState extends ConsumerState<SearchSessionView>
         visit,
         _paneWidth - MediaQuery.paddingOf(context).horizontal,
       ),
+      toolsBelow: _toolsBelow(context, visit),
       folderInline: _folderActionsInline(context, visit),
       folderFitsBar: migrating && _folderActionsFitBar(context, visit),
       folderPlace: migrating ? _folderActionsPlace(visit) : null,
@@ -1384,6 +1398,11 @@ class SearchSessionViewState extends ConsumerState<SearchSessionView>
             _catalogHeadersCollapsed[id] = collapsed;
             if (mounted && _isShown(id)) setState(() {});
           },
+          onPresentationCollapsed: (collapsed) {
+            if (_artistPresentationsCollapsed[id] == collapsed) return;
+            _artistPresentationsCollapsed[id] = collapsed;
+            if (mounted && _isShown(id)) setState(() {});
+          },
           onFolderActionsPlace: (place) {
             if (_folderActionsPlace(visit) == place) return;
             _folderActionsPlaces[id] = (
@@ -1412,8 +1431,9 @@ class SearchSessionViewState extends ConsumerState<SearchSessionView>
   }
 
   /// The top level's bar is the app's own: wordmark and connection chip.
-  /// Catalog Search, Filters and Grid/List stay in the bar; title and Pin
-  /// join Back on collapse. Results retain their search-and-filters control.
+  /// Catalog Search, Filters and Grid/List stay in the bar; title, Pin and
+  /// the page's heart join Back on collapse. Results retain their
+  /// search-and-filters control.
   double _barRowHeight(BuildContext context, SearchSessionState session) =>
       session.activeView == FindMusicView.catalogs &&
           _compactCatalogHeader(session)
@@ -1508,7 +1528,7 @@ class SearchSessionViewState extends ConsumerState<SearchSessionView>
         browseToolbarTitleGap +
         browseFolderTrailMinWidth * scale +
         48 +
-        browseToolbarStatusWidth +
+        _statusControlsWidth +
         12 +
         _catalogBarSearchWidth(context, session, width) +
         (CatalogSliverHeader.filters(session.catalogPage.filterCapabilities)
@@ -1551,7 +1571,7 @@ class SearchSessionViewState extends ConsumerState<SearchSessionView>
         browseFolderTrailMinWidth * scale -
         48 -
         8 -
-        browseToolbarStatusWidth -
+        _statusControlsWidth -
         search -
         (CatalogSliverHeader.filters(caps) ? kKalinkaPillTarget : 0);
   }
@@ -1604,24 +1624,73 @@ class SearchSessionViewState extends ConsumerState<SearchSessionView>
         160 * scale +
         48 +
         8 +
-        browseToolbarStatusWidth;
+        _statusControlsWidth;
     return _paneWidth - MediaQuery.paddingOf(context).horizontal >=
         chrome +
             FolderPageActions.widthFor(context, page, session.shownListing);
   }
 
-  double _barHeight(BuildContext context, SearchSessionState session) {
-    final row = _barRowHeight(context, session);
-    if (_compactCatalogHeader(session)) {
-      return row + _catalogSubtitleHeight(context);
+  /// Keep the title, Pin and heart reachable when the update shortcut joins
+  /// a narrow toolbar. Catalog tools keep the same row as the title scrolls.
+  bool _toolsBelow(BuildContext context, SearchSessionState visit) {
+    if (_updates == null || visit.activeView != FindMusicView.catalogs) {
+      return false;
     }
-    if (!_folderActionsInToolbar(session)) return row;
-    return _folderActionsInline(context, session)
+    final page = visit.catalogPage;
+    final double tools;
+    if (CatalogSliverHeader.appliesTo(page)) {
+      tools =
+          _catalogTrailingWidth(
+            context,
+            visit,
+            searchWidth: CatalogSliverHeader.searches(page.filterCapabilities)
+                ? 48
+                : 0,
+          ) -
+          _statusControlsWidth;
+    } else if (page.isArtist &&
+        _artistPresentationsCollapsed[visit.visitId] == true) {
+      tools = 48 + (_filterCapabilities(visit).isEmpty ? 0 : 48);
+    } else {
+      return false;
+    }
+    final title = MediaQuery.textScalerOf(context).scale(64);
+    final available =
+        _paneWidth -
+        MediaQuery.paddingOf(context).horizontal -
+        browseToolbarPadding.horizontal;
+    // Back, Pin and the optional heart each keep their full target.
+    return tools > 0 &&
+        available <
+            3 * 48 +
+                browseToolbarTitleGap +
+                title +
+                tools +
+                _statusControlsWidth;
+  }
+
+  double _firstBarRowHeight(BuildContext context, SearchSessionState visit) {
+    final row = _barRowHeight(context, visit);
+    return _folderActionsInline(context, visit)
         ? math.max(
             row,
             ActionPillButton.heightOf(context) + browseToolbarPadding.vertical,
           )
-        : row + ActionPillButton.heightOf(context) + 16;
+        : row;
+  }
+
+  double _barHeight(BuildContext context, SearchSessionState session) {
+    final row =
+        _firstBarRowHeight(context, session) +
+        (_toolsBelow(context, session) ? _kBarMinHeight : 0);
+    if (_compactCatalogHeader(session)) {
+      return row + _catalogSubtitleHeight(context);
+    }
+    if (_folderActionsInToolbar(session) &&
+        !_folderActionsInline(context, session)) {
+      return row + ActionPillButton.heightOf(context) + 16;
+    }
+    return row;
   }
 
   double _catalogSubtitleHeight(BuildContext context) =>
@@ -1826,6 +1895,32 @@ class SearchSessionViewState extends ConsumerState<SearchSessionView>
     // No opaque fill and no bottom rule — the bar and the content below it
     // read as one surface. Catalog content fades underneath while its art
     // and these controls retain their own colours.
+    final width = _paneWidth - MediaQuery.paddingOf(context).horizontal;
+    final toolsBelow = _toolsBelow(context, session);
+    final artistPresentation = _barArtistPresentation(session, width: width);
+    final tools = <Widget>[
+      ?_barSearch(session, width: width),
+      ?_barFilters(session),
+      if (catalogChrome)
+        if (_barPresentation(session, width: width)
+            case final presentation?) ...[
+          // Set apart from what narrows the listing: it only
+          // changes how it is shown.
+          if (_barSearchOf(session) != null || _barFilters(session) != null)
+            const SizedBox(width: 12),
+          presentation,
+        ],
+      // Only where there is something to narrow: the Catalogs root
+      // has no listing of its own.
+      if (!catalogChrome && !onResults && !_filterCapabilities(session).isEmpty)
+        Builder(
+          builder: (buttonContext) => SearchFilterButton(
+            activeCount: _appliedFilter(session).activeCount,
+            open: _filtersOpen,
+            onTap: () => _openFilters(from: buttonContext),
+          ),
+        ),
+    ];
     final folderActions = _folderActionsInToolbar(session);
     final inline = _folderActionsInline(context, session);
     // A row held under the bar keeps the gutters it had in the page's
@@ -1842,109 +1937,96 @@ class SearchSessionViewState extends ConsumerState<SearchSessionView>
             mainAxisSize: MainAxisSize.min,
             children: [
               SizedBox(
-                height: inline
-                    ? _barHeight(context, session)
-                    : _barRowHeight(context, session),
+                height: _firstBarRowHeight(context, session),
                 child: Padding(
                   padding: browseToolbarPadding,
-                  child: LayoutBuilder(
-                    builder: (context, constraints) => Row(
-                      children: [
-                        _onDisc(
-                          overAlbum,
-                          IconButton(
-                            tooltip: 'Back',
-                            constraints: const BoxConstraints(
-                              minWidth: 48,
-                              minHeight: 48,
-                            ),
-                            onPressed: _handleBack,
-                            icon: const Icon(
-                              Icons.arrow_back,
-                              size: 22,
-                              color: KalinkaColors.textPrimary,
-                            ),
+                  child: Row(
+                    children: [
+                      _onDisc(
+                        overAlbum,
+                        IconButton(
+                          tooltip: 'Back',
+                          constraints: const BoxConstraints(
+                            minWidth: 48,
+                            minHeight: 48,
+                          ),
+                          onPressed: _handleBack,
+                          icon: const Icon(
+                            Icons.arrow_back,
+                            size: 22,
+                            color: KalinkaColors.textPrimary,
                           ),
                         ),
-                        const SizedBox(width: browseToolbarTitleGap),
-                        Expanded(
-                          child: _buildTitle(session, overAlbum: overAlbum),
+                      ),
+                      const SizedBox(width: browseToolbarTitleGap),
+                      Expanded(
+                        child: _buildTitle(session, overAlbum: overAlbum),
+                      ),
+                      // An artist's Grid/List comes in left of Pin and the
+                      // heart, so neither moves when it does.
+                      if (!toolsBelow && artistPresentation != null) ...[
+                        artistPresentation,
+                        const SizedBox(width: 12),
+                      ],
+                      // What joins the bar on scroll comes in before what is always
+                      // there, so Search and Grid/List never move under a finger.
+                      if ((catalogChrome ||
+                              (!onResults && session.catalogPage.isArtist)) &&
+                          _catalogHeadersCollapsed[session.visitId] == true &&
+                          !_compactCatalogHeader(session)) ...[
+                        CatalogPinButton(
+                          page: session.shownListing,
+                          // As the artist header's Pin saves it.
+                          filter: session.catalogPage.isArtist
+                              ? const BrowseFilterQuery()
+                              : session.catalogFilter.copyWith(
+                                  type: session.expandedShelf,
+                                ),
                         ),
-                        // What joins the bar on scroll comes in before what is always
-                        // there, so Search and Grid/List never move under a finger.
-                        if ((catalogChrome ||
-                                (!onResults && session.catalogPage.isArtist)) &&
-                            _catalogHeadersCollapsed[session.visitId] == true &&
-                            !_compactCatalogHeader(session))
-                          CatalogPinButton(
-                            page: session.shownListing,
-                            // As the artist header's Pin saves it.
-                            filter: session.catalogPage.isArtist
-                                ? const BrowseFilterQuery()
-                                : session.catalogFilter.copyWith(
-                                    type: session.expandedShelf,
-                                  ),
-                          ),
-                        if (inline) ...[
-                          const SizedBox(width: 8),
-                          SizedBox(
-                            width: FolderPageActions.widthFor(
-                              context,
-                              session.catalogPage,
-                              session.shownListing,
-                            ),
-                            child: _folderActions(session, toolbar: true),
-                          ),
-                        ],
-                        ?_barSearch(
-                          session,
-                          width:
-                              constraints.maxWidth +
-                              browseToolbarPadding.horizontal,
-                        ),
-                        ?_barFilters(session),
-                        if (catalogChrome)
-                          if (_barPresentation(
-                                session,
-                                width:
-                                    constraints.maxWidth +
-                                    browseToolbarPadding.horizontal,
-                              )
-                              case final presentation?) ...[
-                            // Set apart from what narrows the listing: it only
-                            // changes how it is shown.
-                            if (_barSearchOf(session) != null ||
-                                _barFilters(session) != null)
-                              const SizedBox(width: 12),
-                            presentation,
-                          ],
-                        // Only where there is something to narrow: the Catalogs root
-                        // has no listing of its own.
-                        if (!catalogChrome &&
-                            !onResults &&
-                            !_filterCapabilities(session).isEmpty)
-                          Builder(
-                            builder: (buttonContext) => SearchFilterButton(
-                              activeCount: _appliedFilter(session).activeCount,
-                              open: _filtersOpen,
-                              onTap: () => _openFilters(from: buttonContext),
-                            ),
-                          ),
+                        if (session.shownListing.id case final id?)
+                          PageFavoriteButton(id: id),
+                      ],
+                      if (inline) ...[
+                        const SizedBox(width: 8),
                         SizedBox(
-                          height: _kBarMinHeight,
-                          width: browseToolbarStatusWidth,
-                          child: Center(
-                            child: ServerChip(
-                              compact: true,
-                              onTap: widget.onServerTap,
-                            ),
+                          width: FolderPageActions.widthFor(
+                            context,
+                            session.catalogPage,
+                            session.shownListing,
                           ),
+                          child: _folderActions(session, toolbar: true),
                         ),
                       ],
-                    ),
+                      if (!toolsBelow) ...tools,
+                      if (_updates case final updates?)
+                        SettingsUpdatesButton(description: updates),
+                      SizedBox(
+                        height: _kBarMinHeight,
+                        width: browseToolbarStatusWidth,
+                        child: Center(
+                          child: ServerChip(
+                            compact: true,
+                            onTap: widget.onServerTap,
+                          ),
+                        ),
+                      ),
+                    ],
                   ),
                 ),
               ),
+              if (toolsBelow)
+                Padding(
+                  padding: EdgeInsets.symmetric(
+                    horizontal: browseToolbarPadding.left,
+                  ),
+                  child: SizedBox(
+                    height: _kBarMinHeight,
+                    child: Row(
+                      mainAxisAlignment: MainAxisAlignment.end,
+                      children: [?artistPresentation, ...tools],
+                    ),
+                  ),
+                ),
               if (catalogChrome && _compactCatalogHeader(session))
                 _catalogSubtitle(session),
             ],
@@ -2078,16 +2160,43 @@ class SearchSessionViewState extends ConsumerState<SearchSessionView>
   Widget? _barPresentation(
     SearchSessionState session, {
     required double width,
-  }) {
-    final layout = CatalogPageView.presentationLayoutOf(session);
-    if (layout == null) return null;
-    final scale = MediaQuery.textScalerOf(context).scale(16) / 16;
-    return PresentationToggle(
+  }) => switch (CatalogPageView.presentationLayoutOf(session)) {
+    final layout? => _presentationToggle(
+      layout,
+      width: width,
       key: const ValueKey('catalog-bar-presentation'),
-      layout: layout,
-      compact: width < 600 * scale,
-    );
+    ),
+    null => null,
+  };
+
+  /// An artist's Grid/List, once it has scrolled under the bar.
+  Widget? _barArtistPresentation(
+    SearchSessionState session, {
+    required double width,
+  }) {
+    if (session.activeView == FindMusicView.results ||
+        _artistPresentationsCollapsed[session.visitId] != true) {
+      return null;
+    }
+    return switch (CatalogPageView.artistPresentationOf(ref, session)) {
+      final layout? => _presentationToggle(
+        layout,
+        width: width,
+        key: const ValueKey('artist-bar-presentation'),
+      ),
+      null => null,
+    };
   }
+
+  Widget _presentationToggle(
+    ListingLayout layout, {
+    required double width,
+    required Key key,
+  }) => PresentationToggle(
+    key: key,
+    layout: layout,
+    compact: width < 600 * MediaQuery.textScalerOf(context).scale(16) / 16,
+  );
 
   /// The bar's search opens below it, bounded to the inline field's maximum
   /// width. The same field and focus survive moves between the two positions.
@@ -2745,7 +2854,7 @@ class _DiscoverHero extends StatelessWidget {
                 color: KalinkaColors.textPrimary,
               ),
             ),
-            const SizedBox(height: 18),
+            const SizedBox(height: 16),
           ],
           // The overlay it lifts into keeps its width.
           ConstrainedBox(
@@ -2775,7 +2884,7 @@ class _DiscoverHero extends StatelessWidget {
             ),
           ],
           if (suggestions.isNotEmpty) ...[
-            const SizedBox(height: 14),
+            const SizedBox(height: 16),
             // One line across the pane, scrolled and faded at its edges.
             EdgeFadingRail(
               storageId: 'discover-suggestions',

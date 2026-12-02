@@ -7,6 +7,7 @@ import 'kalinka_centered_surface.dart';
 import 'kalinka_popover.dart';
 import 'overlay_card.dart';
 import 'sheet_anchor.dart';
+import 'settings_update_badge.dart';
 import 'tap_highlight.dart';
 
 /// The width cap shared by sheets and their desktop dialogs.
@@ -349,6 +350,9 @@ class SheetRow extends StatelessWidget {
   final Color? iconColor;
   final String label;
 
+  /// A dot above the label, with its meaning in the row's accessible name.
+  final String? badgeDescription;
+
   /// A second line under the label. Empty leaves the row a single line.
   final String sublabel;
 
@@ -372,6 +376,7 @@ class SheetRow extends StatelessWidget {
     this.iconBackground,
     this.iconColor,
     required this.label,
+    this.badgeDescription,
     this.sublabel = '',
     this.labelColor,
     this.trailing,
@@ -385,6 +390,13 @@ class SheetRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final title = Text(
+      label,
+      semanticsLabel: badgeDescription == null
+          ? null
+          : '$label, $badgeDescription',
+      style: KalinkaTextStyles.trayRowLabel.copyWith(color: labelColor),
+    );
     return TapHighlight(
       onTap: onTap,
       focusable: focusable && onTap != null,
@@ -416,12 +428,10 @@ class SheetRow extends StatelessWidget {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(
-                    label,
-                    style: KalinkaTextStyles.trayRowLabel.copyWith(
-                      color: labelColor,
-                    ),
-                  ),
+                  if (badgeDescription == null)
+                    title
+                  else
+                    SettingsUpdateBadge(child: title),
                   if (sublabel.isNotEmpty) ...[
                     const SizedBox(height: 2),
                     Text(sublabel, style: KalinkaTextStyles.trayRowSublabel),

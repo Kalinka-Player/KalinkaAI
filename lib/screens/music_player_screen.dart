@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -26,12 +28,14 @@ import '../data_model/storage.dart';
 import '../providers/storage_volumes_provider.dart';
 import '../providers/server_connect.dart';
 import '../providers/settings_provider.dart';
+import '../providers/server_update_provider.dart';
 import '../providers/shell_nav_provider.dart';
 import '../providers/supervisor_api.dart';
 import '../providers/toast_provider.dart';
 import '../providers/upgrade_provider.dart';
 import '../theme/app_theme.dart';
 import '../utils/renderer_fault_text.dart';
+import '../widgets/app_update_notice.dart';
 import '../widgets/box_actions.dart';
 import '../widgets/coach_marks_overlay.dart';
 import '../widgets/discovery_screen.dart';
@@ -219,6 +223,7 @@ class _MusicPlayerScreenState extends ConsumerState<MusicPlayerScreen>
     ref.listenManual(connectionStateProvider, (_, next) {
       _setupGeneration++;
       if (next == ConnectionStatus.connected) {
+        ref.invalidate(serverUpdateProvider);
         _checkServerNeedsSetup();
       }
       // Without a server the player has no track to show.
@@ -281,13 +286,17 @@ class _MusicPlayerScreenState extends ConsumerState<MusicPlayerScreen>
                       !_miniPlayerHide.isCompleted));
     setState(() => _keyboardActive = visible);
     if (media.disableAnimations ||
+        (visible && _keyboardPresentation?.requiresImmediateInput == true) ||
         !TickerMode.valuesOf(context).enabled ||
         (visible && !barShowing)) {
       _keyboardHide.value = visible ? 1 : 0;
-    } else if (visible) {
-      await _keyboardHide.forward().orCancel;
     } else {
-      await _keyboardHide.reverse().orCancel;
+      try {
+        await (visible ? _keyboardHide.forward() : _keyboardHide.reverse())
+            .orCancel;
+      } on TickerCanceled {
+        // A different field or keyboard dismissal superseded this transition.
+      }
     }
   }
 
@@ -1464,7 +1473,22 @@ class _MusicPlayerScreenState extends ConsumerState<MusicPlayerScreen>
                         onServerChipTap: onServerTap,
                         connectionKey: _connectionDotKey,
                       ),
-                      Expanded(child: _buildDisconnectedState()),
+                      Expanded(
+                        child: CustomScrollView(
+                          slivers: [
+                            const SliverToBoxAdapter(
+                              child: Padding(
+                                padding: EdgeInsets.symmetric(horizontal: 16),
+                                child: AppUpdateNotice(),
+                              ),
+                            ),
+                            SliverFillRemaining(
+                              hasScrollBody: false,
+                              child: _buildDisconnectedState(),
+                            ),
+                          ],
+                        ),
+                      ),
                     ],
                   ),
                 )
@@ -1559,26 +1583,32 @@ class _MusicPlayerScreenState extends ConsumerState<MusicPlayerScreen>
     final rendererSettings = ref.watch(rendererSettingsRouteProvider);
     final disconnected =
         ref.watch(connectionStateProvider) == ConnectionStatus.none;
-    _publishToastInset(24 + _escalationHeight);
+    // The queue's mini-player spans the window, so browsing, and both panes'
+    // toasts, end above it while it shows.
+    final barShowing =
+        !disconnected &&
+        !_keyboardActive &&
+        ref.watch(playerViewProvider) == PlayerView.queue;
+    final safeBottom = MediaQuery.paddingOf(context).bottom;
+    final barInset = barShowing
+        ? kalinkaMiniPlayerHeight(context) + safeBottom
+        : 0.0;
+    // Toasts stand on the bar, else on the safe inset. The escalation card
+    // sits on the bar, or keeps clear of that inset itself.
+    final toastFooting = (barShowing ? barInset : safeBottom) + 24;
+    _publishToastInset(
+      math.max(toastFooting, barInset + _escalationHeight + 24),
+    );
     return PopScope(
       canPop: !_pluginsOpen && rendererSettings == null,
       child: LayoutBuilder(
         builder: (context, constraints) {
           final width = constraints.maxWidth;
           final playerWidth = kalinkaPlayerPaneWidth(windowWidth);
-          // The queue's mini-player spans the window, so browsing ends above
-          // it while it shows.
-          final barShowing =
-              !disconnected &&
-              !_keyboardActive &&
-              ref.watch(playerViewProvider) == PlayerView.queue;
-          final barHeight =
-              kalinkaMiniPlayerHeight(context) +
-              MediaQuery.paddingOf(context).bottom;
           // Only the foot animates: the sides follow the window at once, so
           // sheets anchored here track a resize.
           final browsing = TweenAnimationBuilder<double>(
-            tween: Tween(end: barShowing ? barHeight : 0),
+            tween: Tween(end: barInset),
             duration: MediaQuery.disableAnimationsOf(context)
                 ? Duration.zero
                 : kMiniPlayerHideDuration,
@@ -1723,14 +1753,22 @@ class _MusicPlayerScreenState extends ConsumerState<MusicPlayerScreen>
                           ),
                           // Sheets opened here are anchored to this panel,
                           // so their answers belong over it too.
-                          Positioned(
-                            left: kToastTabletGutter,
-                            right: kToastTabletGutter,
-                            top: MediaQuery.paddingOf(context).top + 8,
-                            bottom: 24,
-                            child: const KalinkaToastOverlay(
-                              isTablet: true,
-                              scope: ToastScope.panel,
+                          ToastClearance(
+                            inset: toastFooting,
+                            builder: (context, footing) => Positioned(
+                              left: kToastTabletGutter,
+                              right: kToastTabletGutter,
+                              top: MediaQuery.paddingOf(context).top + 8,
+                              // Above the floating keyboard too, as the
+                              // window's toasts are.
+                              bottom: math.max(
+                                footing,
+                                MediaQuery.viewInsetsOf(context).bottom,
+                              ),
+                              child: const KalinkaToastOverlay(
+                                isTablet: true,
+                                scope: ToastScope.panel,
+                              ),
                             ),
                           ),
                         ],
