@@ -172,9 +172,10 @@ class KalinkaMediaService : Service() {
     /**
      * Follow [address]: stay connected to it, reconnecting after a loss for up
      * to [RETRY_WINDOW_MS], then give up until enabled again. The app enables
-     * it each time it reaches the server, which also cuts a backoff short.
+     * it each time it reaches the server, which also cuts a backoff short,
+     * and asks to [reattach] the output when the user comes back to it.
      */
-    internal fun enable(address: ServerAddress, owner: Any? = null) {
+    internal fun enable(address: ServerAddress, owner: Any? = null, reattach: Boolean = false) {
         Log.d(TAG, "enable: $address")
         if (isEnabled && address == server) {
             enableOwner = owner
@@ -185,6 +186,8 @@ class KalinkaMediaService : Service() {
             if (queueWs == null) {
                 mainHandler.removeCallbacks(reconnect)
                 connect()
+            } else if (reattach) {
+                routing.reattach()
             }
             return
         }
@@ -388,8 +391,8 @@ class KalinkaMediaService : Service() {
                     exclusivePlayback = isExclusive(json.optJSONObject("control"))
                     Log.d(TAG, "playback_control_changed: exclusive=$exclusivePlayback")
                     // Stepping back in waits for the queue's own state, which
-                    // the server sends right after.
-                    if (exclusivePlayback) hasCurrentTrack = false
+                    // the server sends right after; playing, it is a start.
+                    if (exclusivePlayback) stepAside()
                     syncNotification()
                 }
                 "state_changed" -> {
@@ -411,7 +414,7 @@ class KalinkaMediaService : Service() {
                         exclusivePlayback =
                             isExclusive(outerState.optJSONObject("playback_control"))
                         if (exclusivePlayback) {
-                            hasCurrentTrack = false
+                            stepAside()
                             syncNotification()
                             return
                         }
@@ -430,15 +433,27 @@ class KalinkaMediaService : Service() {
         }
     }
 
+    private fun stepAside() {
+        hasCurrentTrack = false
+        currentIsPlaying = false
+    }
+
     // Only a mode this service knows takes Kalinka's queue out of play.
     private fun isExclusive(control: JSONObject?): Boolean =
         control?.optString("mode") == "exclusive"
 
     private fun updateFromPlaybackState(stateJson: JSONObject, serverTimeNs: Long?) {
-        val stateStr = stateJson.optString("state", "")
+        // A partial state leaves the player's state out: it has not changed.
+        val partial = stateJson.isNull("state")
+        val stateStr = if (partial) currentPlayerState else stateJson.optString("state")
         val newIsPlaying = stateStr == "PLAYING" || stateStr == "BUFFERING"
-        currentPlayerState = stateStr
         val trackJson = stateJson.optJSONObject("current_track")
+        // Starting playback brings the controls back, whatever dropped them.
+        // Nothing plays without a track.
+        val playing = if (partial) currentIsPlaying else newIsPlaying && trackJson != null
+        val started = playing && !currentIsPlaying
+        currentIsPlaying = playing
+        currentPlayerState = stateStr
         Log.d(TAG, "updateFromPlaybackState: state=$stateStr isPlaying=$newIsPlaying hasTrack=${trackJson != null} title=${trackJson?.optString("title")}")
 
         // No current track: the queue was cleared or never played.
@@ -457,7 +472,6 @@ class KalinkaMediaService : Service() {
             reportedPositionMs
         }
 
-        currentIsPlaying = newIsPlaying
         currentPositionMs = adjustedPositionMs
 
         currentTitle = trackJson.optString("title", "")
@@ -494,6 +508,7 @@ class KalinkaMediaService : Service() {
             }
         }
 
+        if (started) routing.reattach()
         syncNotification()
     }
 

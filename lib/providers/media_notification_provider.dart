@@ -34,20 +34,30 @@ class MediaNotificationNotifier extends Notifier<void> {
     ref.listen(connectionStateProvider, (_, status) {
       if (status == ConnectionStatus.connected) _follow();
     });
-    // A resume that finds the app still connected (its stale sockets rebuilt
+    // A return that finds the app still connected (its stale sockets rebuilt
     // in place) never passes through another status, but the notification
-    // may have given up meanwhile.
+    // may have given up, or Android dropped its output, meanwhile. A glance
+    // at the shade is no return: Stop casting there must hold.
+    var away = false;
     ref.listen(appLifecycleProvider, (_, state) {
-      if (state == AppLifecycleState.resumed &&
-          ref.read(connectionStateProvider) == ConnectionStatus.connected) {
-        _follow();
+      switch (state) {
+        case AppLifecycleState.hidden || AppLifecycleState.paused:
+          away = true;
+        case AppLifecycleState.resumed when away:
+          away = false;
+          if (ref.read(connectionStateProvider) == ConnectionStatus.connected) {
+            _follow(returned: true);
+          }
+        default:
       }
     });
     ref.onDispose(_disable);
     _follow();
   }
 
-  void _follow() {
+  /// [returned]: the user came back to the app, so the notification asks
+  /// Android for its output again, even after Stop casting.
+  void _follow({bool returned = false}) {
     final settings = ref.read(connectionSettingsProvider);
     final ServerAddress? address = settings.isSet ? settings.address : null;
     if (address == null ||
@@ -59,6 +69,7 @@ class MediaNotificationNotifier extends Notifier<void> {
       'host': address.host,
       'port': address.port,
       'scheme': address.scheme,
+      if (returned) 'reattach': true,
     });
   }
 
