@@ -181,6 +181,12 @@ class FirResponseCurve {
 
 class RendererConfigField {
   static const namePath = 'renderer.name';
+  static const speakerMap = 'output.channel_map';
+  static const subwooferFields = {
+    'output.subwoofer',
+    'output.crossover_hz',
+    speakerMap,
+  };
   static const rewFirProfile = 'output.rew_fir_profile';
 
   /// Dotted and renderer-local, e.g. `output.alsa.device`.

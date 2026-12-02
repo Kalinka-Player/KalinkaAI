@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../../theme/app_theme.dart';
 import '../keyboard/app_keyboard_navigation.dart';
+import '../keyboard/keyboard_presentation_scope.dart';
 
 /// Password/masked input with eye toggle button.
 ///
@@ -46,7 +47,7 @@ class _SettingsPasswordInputState extends State<SettingsPasswordInput> {
     super.initState();
     _masked = widget.hidden;
     _controller = TextEditingController(text: _masked ? _mask : widget.value);
-    _focusNode = FocusNode();
+    _focusNode = SettingsEditingFocusNode();
     _focusNode.addListener(_onFocusChange);
   }
 

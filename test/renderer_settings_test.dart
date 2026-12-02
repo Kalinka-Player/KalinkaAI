@@ -43,6 +43,7 @@ import 'package:kalinka/screens/renderer_settings_screen.dart';
 import 'package:kalinka/theme/app_theme.dart';
 import 'package:kalinka/widgets/expert_field_list.dart';
 import 'package:kalinka/widgets/settings_controls/settings_enum_dropdown.dart';
+import 'package:kalinka/widgets/settings_controls/option_picker.dart';
 import 'package:kalinka/widgets/settings_top_bar.dart';
 import 'package:kalinka/widgets/demo_read_only_dialog.dart';
 import 'package:kalinka/widgets/kalinka_button.dart';
@@ -674,6 +675,89 @@ void main() {
       expect(find.text('Reset'), findsNothing);
       expect(find.text('Speaker test'), findsOneWidget);
       expect(find.text('Test'), findsOneWidget);
+    });
+
+    testWidgets('Sound processing stages speaker assignments from selectors', (
+      tester,
+    ) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(375, 812);
+      addTearDown(tester.view.reset);
+      final config = jsonDecode(_configPayload);
+      final fields = config['sections'].first['fields'] as List;
+      fields.addAll([
+        {
+          'path': 'output.subwoofer',
+          'title': '2.1 speaker output',
+          'type': 'bool',
+          'value': 'false',
+        },
+        {
+          'path': 'output.crossover_hz',
+          'title': 'Subwoofer crossover',
+          'type': 'int',
+          'value': '80',
+        },
+        {
+          'path': 'output.channel_map',
+          'title': '2.1 channel map',
+          'type': 'string',
+          'value': '- R L - SUB -',
+        },
+      ]);
+      final api = _FakeApi(payload: jsonEncode(config));
+      await tester.pumpWidget(wrap(api));
+      await tester.pumpAndSettle();
+      final map = find.byKey(const ValueKey('output.channel_map'));
+      final group = find.ancestor(of: map, matching: find.byType(SettingsCard));
+      expect(
+        find.descendant(of: group, matching: find.text('Subwoofer crossover')),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(of: group, matching: find.text('2.1 speaker output')),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(of: group, matching: find.text('Device')),
+        findsNothing,
+      );
+      expect(find.text('SOUND PROCESSING'), findsOneWidget);
+      expect(
+        find.descendant(of: map, matching: find.byType(TextField)),
+        findsNothing,
+      );
+      Future<void> pick(String current, String choice) async {
+        final trigger = find.descendant(of: map, matching: find.text(current));
+        await Scrollable.ensureVisible(tester.element(trigger), alignment: 0.5);
+        await tester.pumpAndSettle();
+        await tester.tap(trigger.hitTestable());
+        await tester.pumpAndSettle();
+        final option = find.descendant(
+          of: find.byType(OptionPicker),
+          matching: find.text(choice),
+        );
+        await tester.ensureVisible(option);
+        await tester.pumpAndSettle();
+        await tester.tap(option.hitTestable());
+        await tester.pumpAndSettle();
+      }
+
+      await pick('Output 5', 'Output 3');
+      expect(
+        find.descendant(of: map, matching: find.text('Output 5')),
+        findsOneWidget,
+      );
+      await pick('6 outputs', '8 outputs');
+      await pick('Output 3', 'Output 8');
+      await tester.tap(_apply);
+      await tester.pumpAndSettle();
+      expect(api.writes.single, {'output.channel_map': '- R - - L - - SUB'});
+      // Reducing the count relocates only speakers whose outputs disappeared.
+      await pick('6 outputs', '3 outputs');
+      await tester.tap(_apply);
+      await tester.pumpAndSettle();
+      expect(api.writes.last, {'output.channel_map': 'SUB R L'});
     });
 
     testWidgets('editable rows divide the content evenly and stack on phones', (
