@@ -23,6 +23,7 @@ import 'settings_controls/settings_action_row.dart';
 import 'settings_controls/settings_card.dart';
 import 'settings_controls/settings_row.dart';
 import 'settings_renderer.dart';
+import 'speaker_routing.dart';
 
 /// Groups fields from the selected renderer. A renderer with a different
 /// schema can still expose its own sections through the full section editor.
@@ -270,7 +271,8 @@ class _RendererSettingsDashboardState
                   title: 'Sound processing',
                   icon: Icons.graphic_eq_rounded,
                   rows: [
-                    ...subwoofer.map(field),
+                    for (final f in subwoofer)
+                      if (f.widget != WidgetKind.speakerMap) field(f),
                     if (roomEqFields.isNotEmpty)
                       SettingsActionRow(
                         label: 'Room EQ',
@@ -299,6 +301,16 @@ class _RendererSettingsDashboardState
                         ].join('  ·  '),
                         onTap: direct ? null : () => widget.onRoomEq(null),
                       ),
+                    for (final f in subwoofer)
+                      if (f.widget == WidgetKind.speakerMap)
+                        SpeakerRoutingLink(
+                          key: ValueKey(f.path),
+                          value:
+                              (state.staged[f.path] ??
+                                      state.values[f.path] ??
+                                      '')
+                                  .toString(),
+                        ),
                   ],
                 ),
               if (available['dsd'] case final dsd? when dsd.isNotEmpty)

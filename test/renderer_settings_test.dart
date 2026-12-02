@@ -43,7 +43,7 @@ import 'package:kalinka/screens/renderer_settings_screen.dart';
 import 'package:kalinka/theme/app_theme.dart';
 import 'package:kalinka/widgets/expert_field_list.dart';
 import 'package:kalinka/widgets/settings_controls/settings_enum_dropdown.dart';
-import 'package:kalinka/widgets/settings_controls/option_picker.dart';
+import 'package:kalinka/widgets/speaker_routing.dart';
 import 'package:kalinka/widgets/settings_top_bar.dart';
 import 'package:kalinka/widgets/demo_read_only_dialog.dart';
 import 'package:kalinka/widgets/kalinka_button.dart';
@@ -677,7 +677,7 @@ void main() {
       expect(find.text('Test'), findsOneWidget);
     });
 
-    testWidgets('Sound processing stages speaker assignments from selectors', (
+    testWidgets('Speaker routing stages taps and drag swaps on its own page', (
       tester,
     ) async {
       tester.view.devicePixelRatio = 1;
@@ -705,6 +705,12 @@ void main() {
           'value': '- R L - SUB -',
         },
       ]);
+      fields.add({
+        'path': 'dsp.profile',
+        'title': 'PEQ',
+        'type': 'enum',
+        'value': 'off',
+      });
       final api = _FakeApi(payload: jsonEncode(config));
       await tester.pumpWidget(wrap(api));
       await tester.pumpAndSettle();
@@ -727,38 +733,109 @@ void main() {
         find.descendant(of: map, matching: find.byType(TextField)),
         findsNothing,
       );
-      Future<void> pick(String current, String choice) async {
-        final trigger = find.descendant(of: map, matching: find.text(current));
-        await Scrollable.ensureVisible(tester.element(trigger), alignment: 0.5);
+      expect(
+        tester.getTopLeft(find.text('Speaker routing')).dy,
+        greaterThan(tester.getTopLeft(find.text('Room EQ')).dy),
+      );
+      expect(find.byType(SpeakerRoutingEditor), findsNothing);
+      Future<void> tap(Finder target) async {
+        await Scrollable.ensureVisible(tester.element(target), alignment: .5);
         await tester.pumpAndSettle();
-        await tester.tap(trigger.hitTestable());
-        await tester.pumpAndSettle();
-        final option = find.descendant(
-          of: find.byType(OptionPicker),
-          matching: find.text(choice),
-        );
-        await tester.ensureVisible(option);
-        await tester.pumpAndSettle();
-        await tester.tap(option.hitTestable());
+        await tester.tap(target.hitTestable());
         await tester.pumpAndSettle();
       }
 
-      await pick('Output 5', 'Output 3');
+      await tap(find.text('Speaker routing'));
+      expect(find.byType(SpeakerRoutingEditor), findsOneWidget);
+      expect(find.byType(SettingsEnumDropdown), findsNothing);
+      expect(find.text('Subwoofer crossover'), findsNothing);
+      Finder source(String label) => find.bySemanticsLabel(label);
+      await tap(source('Subwoofer, output 5'));
+      await tap(source('Output 3, Left'));
+      expect(source('Output 5, Left'), findsOneWidget);
+      await tap(find.byTooltip('Add an output'));
+      await tap(find.byTooltip('Add an output'));
       expect(
-        find.descendant(of: map, matching: find.text('Output 5')),
-        findsOneWidget,
+        tester
+            .widget<IconButton>(find.widgetWithIcon(IconButton, Icons.add))
+            .onPressed,
+        isNull,
       );
-      await pick('6 outputs', '8 outputs');
-      await pick('Output 3', 'Output 8');
+      // Drag a different speaker directly onto a free physical output.
+      final from = source('Right, output 2');
+      final to = source('Output 8, Unused');
+      await tester.ensureVisible(to);
+      await tester.pumpAndSettle();
+      final gesture = await tester.startGesture(tester.getCenter(from));
+      await tester.pump(const Duration(milliseconds: 650));
+      await gesture.moveTo(tester.getCenter(to));
+      await tester.pump();
+      await gesture.up();
+      await tester.pumpAndSettle();
+      expect(source('Output 8, Right'), findsOneWidget);
+      expect(api.writes, isEmpty);
+      await tester.tap(find.byType(KalinkaBackButton));
+      await tester.pumpAndSettle();
+      expect(find.byType(SpeakerRoutingEditor), findsNothing);
+      expect(find.textContaining('Right → 8'), findsOneWidget);
+      await tap(find.text('Speaker routing'));
       await tester.tap(_apply);
       await tester.pumpAndSettle();
-      expect(api.writes.single, {'output.channel_map': '- R - - L - - SUB'});
-      // Reducing the count relocates only speakers whose outputs disappeared.
-      await pick('6 outputs', '3 outputs');
-      await tester.tap(_apply);
+      expect(api.writes.single, {'output.channel_map': '- - SUB - L - - R'});
+      // The fake returns the original renderer snapshot after Apply.
+      for (var i = 0; i < 3; i++) {
+        await tap(find.byTooltip('Remove an output'));
+      }
+      expect(
+        tester
+            .widget<IconButton>(find.widgetWithIcon(IconButton, Icons.remove))
+            .onPressed,
+        isNull,
+      );
+      expect(source('Output 1, Subwoofer'), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('pending-changes-revert')));
       await tester.pumpAndSettle();
-      expect(api.writes.last, {'output.channel_map': 'SUB R L'});
+      expect(source('Output 5, Subwoofer'), findsOneWidget);
+      expect(api.writes, hasLength(1));
     });
+
+    testWidgets(
+      'routing by keyboard works at large text sizes in a short viewport',
+      (tester) async {
+        tester.view.devicePixelRatio = 1;
+        tester.view.physicalSize = const Size(740, 360);
+        addTearDown(tester.view.reset);
+        var value = 'L R SUB -';
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Scaffold(
+              body: MediaQuery(
+                data: const MediaQueryData(textScaler: TextScaler.linear(2)),
+                child: SingleChildScrollView(
+                  child: StatefulBuilder(
+                    builder: (_, update) => SpeakerRoutingEditor(
+                      value: value,
+                      onChanged: (next) => update(() => value = next),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+        Future<void> activate(String label) async {
+          final target = find.bySemanticsLabel(label);
+          expect(await tabTo(tester, target), isTrue);
+          await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+          await tester.pumpAndSettle();
+        }
+
+        await activate('Left, output 1');
+        await activate('Output 4, Unused');
+        expect(value, '- R SUB L');
+        expect(tester.takeException(), isNull);
+      },
+    );
 
     testWidgets('editable rows divide the content evenly and stack on phones', (
       tester,
