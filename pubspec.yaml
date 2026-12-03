@@ -19,7 +19,7 @@ publish_to: "none" # Remove this line if you wish to publish to pub.dev
 version: 0.30.0+45
 environment:
   sdk: ^3.13.0
-  flutter: ">=3.47.6"
+  flutter: ">=3.47.9"
 
 # Dependencies specify other packages that your package needs in order to work.
 # To automatically upgrade your package dependencies to the latest versions
@@ -46,7 +46,7 @@ dependencies:
   multicast_dns: ^0.3.3+1
   web_socket_channel: ^3.0.3
   web: ^1.1.2
-  flutter_svg: ^2.3.2
+  flutter_svg: ^2.5.1
   http: ^1.6.0
   package_info_plus: ^10.2.2
   url_launcher: ^6.3.3
@@ -55,7 +55,7 @@ dependencies:
   fixnum: ^1.1.1
   file_selector: ^1.1.0
   share_plus: ^13.3.1
-  universal_ble: ^3.2.0
+  universal_ble: ^3.4.2
   nsd: ^5.0.1
   crypto: ^3.0.8
   # Keep normalization on Unicode 16, matching the backend's Python tables.

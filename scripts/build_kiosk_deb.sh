@@ -24,7 +24,7 @@ BUNDLE=build/flutter-pi/aarch64-generic
 if [ "${1:-}" != "--no-build" ]; then
   echo "Building flutter-pi bundle, version: $GIT_DESCRIBE"
   FLUTTERPI_TOOL=$(command -v flutterpi_tool || echo "$HOME/.pub-cache/bin/flutterpi_tool")
-  # flutterpi_tool 0.12 reads GITHUB_TOKEN only on its --github-artifacts-*
+  # flutterpi_tool 0.13 reads GITHUB_TOKEN only on its --github-artifacts-*
   # path; naming the default repo puts its API calls on the token.
   GH_ARGS=()
   [ -n "${GITHUB_TOKEN:-}" ] && GH_ARGS=(--github-artifacts-repo=ardera/flutter-ci)
