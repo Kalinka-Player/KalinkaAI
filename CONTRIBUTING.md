@@ -20,7 +20,7 @@ The description must show the change was tested on the device the issue is about
 
 ## Sending a change
 
-Use Flutter **3.47.6** (Dart **3.13**) to match CI, and the checked-in Gradle wrapper for Android builds.
+Use Flutter **3.47.9** (Dart **3.13**) to match CI, and the checked-in Gradle wrapper for Android builds.
 
 Fork the repository, create a feature branch, and open a pull request describing what changed and why. Run `flutter analyze` and `flutter test` for the area you touched; note that the repository is not `dart format` clean as a whole, so format only the code you actually changed rather than reformatting whole files.
 
