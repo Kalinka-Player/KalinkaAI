@@ -1,0 +1,6 @@
+- Speaker setup with an optional subwoofer and crossover (renderer 0.19.0)
+- Update notices for the app, your streamer and plugins
+- Finds your streamer again after it changes address
+- Back on Home keeps the app and its media controls running
+- The media notification comes back after Android drops it
+- Larger toasts, and tidier search results and Home

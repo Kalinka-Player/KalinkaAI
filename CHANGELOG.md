@@ -8,6 +8,25 @@ Do not hard-wrap the notes: GitHub renders a newline inside a release body as
 a line break, so a wrapped sentence arrives broken. One line per bullet or
 paragraph, however long; blank lines separate paragraphs.
 
+## 0.31.0
+
+Renderer settings gain a speaker setup with an optional subwoofer, and the app says when it, the streamer or a plugin has an update. Works with server 5.19.0 or later. The speaker setup needs renderer 0.19.0, which reports the device's outputs; the library's organizing stage shows with server 5.23.0.
+
+### Added
+- Renderer settings have a Speaker setup: match each speaker to a numbered output of the audio device, and on a device with three or more outputs add a subwoofer, which takes the bass below its crossover frequency (renderer 0.19.0).
+- The app says when an update is ready: a crimson icon beside the connection indicator, opening Settings, when the streamer or a plugin has one, and on Android and desktop a notice when the app itself has one, which stays offered in the server menu once dismissed.
+- The app finds the streamer again after it moves to another address, such as from cable to Wi-Fi or to a new address from the router, without Change server.
+
+### Changed
+- A library scan's organizing, which fills in what file names say and groups tracks into albums with covers, shows as Organizing albums & covers instead of as preparing smart search (server 5.23.0).
+- Toasts are larger, appear at once, and sit above the queue's bar.
+- On the Pi display, a held remote arrow repeats, faster the longer it is held, a held OK long-presses, and the remote reaches Customise Home's preview picker.
+- Search results keep NAME MATCHES at one height on every tab, with the Grid/List toggle centred, and stay still when Playlists switches between grid and list; Home and Customise Home have tidier spacing.
+
+### Fixed
+- Back on Home no longer closes the app, and with it the media notification, while music plays: the app goes to the background, on Android 16 and later too.
+- A media notification that vanished in the background comes back when playback starts or you return to the app.
+
 ## 0.30.0
 
 Each step of the signal path says whether it keeps every bit, and the bit-perfect badge stays on a track that is only zero-padded or passed exactly through room correction's float stage. Works with server 5.19.0 or later. The marks need server 5.22.0 and renderer 0.18.0; with an older server or renderer every step reads Altered, and the badge behaves as before. Upgrade to this release with renderer 0.18.0: that renderer describes a path for every track, and 0.29.0 hides the badge whenever there is one.
