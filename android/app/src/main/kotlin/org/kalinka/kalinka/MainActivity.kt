@@ -1,5 +1,7 @@
 package org.kalinka.kalinka
 
+import android.os.Build
+import android.os.Bundle
 import android.view.KeyEvent
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
@@ -7,6 +9,17 @@ import io.flutter.embedding.engine.FlutterEngine
 class MainActivity : FlutterActivity() {
     private val mediaPlugin = KalinkaMediaPlugin()
     private var resumed = false
+    private val backToBackground = BackToBackground(this)
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.BAKLAVA) backToBackground.follow(backCallbackState)
+    }
+
+    override fun setFrameworkHandlesBack(frameworkHandlesBack: Boolean) {
+        super.setFrameworkHandlesBack(frameworkHandlesBack)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.BAKLAVA) backToBackground.follow(frameworkHandlesBack)
+    }
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
@@ -15,11 +28,7 @@ class MainActivity : FlutterActivity() {
         flutterEngine.plugins.add(KalinkaDocumentsPlugin())
     }
 
-    // Back past Home leaves the app running, as Android 12+ does for a launcher
-    // activity. Finishing it would end the engine, and with it the media
-    // notification, while the music plays on. Opened inside another app's
-    // task, it finishes as before, back to that app.
-    override fun popSystemNavigator(): Boolean = isTaskRoot && moveTaskToBack(false)
+    override fun popSystemNavigator(): Boolean = backToBackground.moveToBackground()
 
     override fun onResume() {
         super.onResume()
