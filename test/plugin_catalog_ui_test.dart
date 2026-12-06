@@ -545,6 +545,10 @@ Future<ProviderContainer> _container(
       sharedPrefsProvider.overrideWithValue(prefs),
       localDisplayKioskProvider.overrideWithValue(localDisplay),
       kioskLaunchProvider.overrideWithValue(kioskLaunch),
+      // The streamer's own display is always a kiosk launch.
+      displayPreferencesAvailableProvider.overrideWithValue(
+        kioskLaunch || localDisplay,
+      ),
       if (box != null) ...[
         supervisorApiProvider.overrideWithValue(box),
         serverIdentityProvider.overrideWith((ref) async => 'box-1'),
@@ -821,6 +825,7 @@ void main() {
       final container = await _container(
         _Proxy({'enabled': true, 'catalog_browsing': true}),
         _CatalogApi(_catalog()),
+        kioskLaunch: true,
         settings: _serverSettings(),
       );
       await _screen(tester, container);
@@ -1025,6 +1030,7 @@ void main() {
           final container = await _container(
             _Proxy({'enabled': true, 'catalog_browsing': true}),
             _CatalogApi(_catalog()),
+            kioskLaunch: true,
             settings: _serverSettings(),
           );
           await _screen(tester, container);
@@ -1087,6 +1093,7 @@ void main() {
         final container = await _container(
           _Proxy({'enabled': true, 'catalog_browsing': true}),
           _CatalogApi(_catalog()),
+          kioskLaunch: true,
           settings: _serverSettings(),
         );
         await _screen(tester, container, size: size, scale: scale);
@@ -1143,40 +1150,42 @@ void main() {
       expect(top('Time format'), lessThan(top('Pixel shift')));
     });
 
-    testWidgets('remote clients show only their own display controls', (
-      tester,
-    ) async {
-      final container = await _container(
-        _Proxy({'enabled': true, 'catalog_browsing': true}),
-        _CatalogApi(_catalog()),
-        settings: _serverSettings().copyWith(
-          values: {'base_config.display.enabled': true},
-        ),
-      );
-      await _screen(tester, container);
-      await _tapTab(tester, PluginTab.server);
-      await _scrollToDisplay(tester);
-      expect(find.text('THIS DEVICE'), findsNothing);
-      expect(
-        find.text(
+    for (final kioskLaunch in [false, true]) {
+      testWidgets('This display shows only on a kiosk launch: $kioskLaunch', (
+        tester,
+      ) async {
+        final container = await _container(
+          _Proxy({'enabled': true, 'catalog_browsing': true}),
+          _CatalogApi(_catalog()),
+          kioskLaunch: kioskLaunch,
+          settings: _serverSettings().copyWith(
+            values: {'base_config.display.enabled': true},
+          ),
+        );
+        await _screen(tester, container);
+        await _tapTab(tester, PluginTab.server);
+        expect(find.text('MANAGEMENT', skipOffstage: false), findsOneWidget);
+        final shown = kioskLaunch ? findsOneWidget : findsNothing;
+        for (final text in [
+          'THIS DISPLAY',
           'For the screen you are using now and its now-playing display.',
-        ),
-        findsOneWidget,
-      );
-      expect(
-        tester.getRect(find.text('THIS DISPLAY')).top,
-        lessThan(tester.getRect(find.text('Time format')).top),
-      );
-      expect(find.text('Time format'), findsOneWidget);
-      expect(find.text('On-screen keyboard'), findsOneWidget);
-      expect(find.text('Pixel shift'), findsOneWidget);
-      expect(
-        find.textContaining('Set the display timeouts on the streamer'),
-        findsNothing,
-      );
-      expect(find.byKey(const ValueKey('display-kiosk-seconds')), findsNothing);
-      expect(find.byKey(const ValueKey('display-blank-seconds')), findsNothing);
-    });
+          'Time format',
+          'On-screen keyboard',
+          'Pixel shift',
+          'Return to now playing',
+        ]) {
+          expect(find.text(text, skipOffstage: false), shown, reason: text);
+        }
+        if (kioskLaunch) {
+          await _scrollToDisplay(tester);
+          expect(
+            tester.getRect(find.text('THIS DISPLAY')).top,
+            lessThan(tester.getRect(find.text('Time format')).top),
+          );
+        }
+        expect(tester.takeException(), isNull);
+      });
+    }
   });
 
   for (final feed in ['available', 'unavailable', 'error', 'disabled']) {

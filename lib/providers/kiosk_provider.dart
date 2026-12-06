@@ -40,6 +40,15 @@ final localDisplayKioskProvider = Provider<bool>(
   (ref) => ref.watch(flutterPiProvider) && ref.watch(kioskLaunchProvider),
 );
 
+/// Whether Settings offers This display — time format, pixel shift, the
+/// on-screen keyboard and the display's timeouts — and their saved choices
+/// apply: only on a kiosk launch, which the flutter-pi display always is.
+/// Elsewhere the platform's own clock and keyboard stand, and choices saved
+/// before the group was hidden there no longer apply.
+final displayPreferencesAvailableProvider = Provider<bool>(
+  (ref) => ref.watch(kioskLaunchProvider),
+);
+
 /// Physical panel size reported by the local launcher's EDID probe.
 final kioskDisplayDiagonalInchesProvider = Provider<double?>(
   (ref) => double.tryParse(

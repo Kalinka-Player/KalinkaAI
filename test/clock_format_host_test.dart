@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kalinka/providers/connection_settings_provider.dart';
 import 'package:kalinka/providers/display_settings_provider.dart';
+import 'package:kalinka/providers/kiosk_provider.dart';
 import 'package:kalinka/widgets/clock_format_host.dart';
 import 'package:kalinka/widgets/kiosk/kiosk_clock.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -28,6 +29,7 @@ Future<ProviderContainer> _pump(
   WidgetTester tester, {
   bool? saved,
   bool platform24Hour = false,
+  bool kiosk = true,
 }) async {
   SharedPreferences.setMockInitialValues({
     Use24HourClockNotifier.preferenceKey: ?saved,
@@ -37,6 +39,7 @@ Future<ProviderContainer> _pump(
       sharedPrefsProvider.overrideWithValue(
         await SharedPreferences.getInstance(),
       ),
+      displayPreferencesAvailableProvider.overrideWithValue(kiosk),
     ],
   );
   addTearDown(container.dispose);
@@ -70,6 +73,19 @@ void main() {
         'shows $shown', (tester) async {
       await _pump(tester, saved: saved, platform24Hour: platform24Hour);
       expect(find.text(shown), findsOneWidget);
+    });
+  }
+
+  for (final platform24Hour in [false, true]) {
+    testWidgets('off a kiosk launch a saved choice gives way to the platform '
+        'preferring 24-hour $platform24Hour', (tester) async {
+      await _pump(
+        tester,
+        saved: !platform24Hour,
+        platform24Hour: platform24Hour,
+        kiosk: false,
+      );
+      expect(find.text(platform24Hour ? '21:41' : '9:41 PM'), findsOneWidget);
     });
   }
 
