@@ -1,0 +1,3 @@
+- Every settings switch is now the same size
+- Direct output's switch stays beside its label on narrow screens
+- Time format, Pixel shift and On-screen keyboard now show only on the streamer's own display

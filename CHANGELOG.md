@@ -8,6 +8,18 @@ Do not hard-wrap the notes: GitHub renders a newline inside a release body as
 a line break, so a wrapped sentence arrives broken. One line per bullet or
 paragraph, however long; blank lines separate paragraphs.
 
+## 0.31.1
+
+Every settings switch is the same size, and the streamer display's own settings appear only on that display. Works with server 5.19.0 or later.
+
+### Changed
+- Every settings switch is the same size: Speaker configuration's Subwoofer, Room EQ's switches and the Import REW dialog now match the rest, and a switch that can't change at the moment is dimmed.
+- Time format, Pixel shift and On-screen keyboard appear only on the streamer's own display, no longer on phones, tablets, desktops or in the browser, where they never applied.
+- The page opened from Speaker configuration is titled Speaker configuration.
+
+### Fixed
+- On a narrow screen, Direct output's switch stays at the end of its label's line instead of dropping to a line of its own, and Output limits' chips wrap below its label.
+
 ## 0.31.0
 
 Renderer settings gain a speaker setup with an optional subwoofer, and the app says when it, the streamer or a plugin has an update. Works with server 5.19.0 or later. The speaker setup needs renderer 0.19.0, which reports the device's outputs; the library's organizing stage shows with server 5.23.0.
