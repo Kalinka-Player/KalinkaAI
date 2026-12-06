@@ -9,8 +9,9 @@ class OnScreenKeyboardNotifier extends Notifier<bool> {
 
   @override
   bool build() =>
-      ref.read(sharedPrefsProvider).getBool(preferenceKey) ??
-      ref.read(localDisplayKioskProvider);
+      ref.read(displayPreferencesAvailableProvider) &&
+      (ref.read(sharedPrefsProvider).getBool(preferenceKey) ??
+          ref.read(localDisplayKioskProvider));
 
   Future<void> setEnabled(bool enabled) async {
     state = enabled;

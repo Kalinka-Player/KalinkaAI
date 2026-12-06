@@ -1,6 +1,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'connection_settings_provider.dart';
+import 'kiosk_provider.dart';
 
 class DisplaySettings {
   final int kioskSeconds;
@@ -58,8 +59,8 @@ final displaySettingsProvider =
       DisplaySettingsNotifier.new,
     );
 
-/// Whether this device shows 24-hour time: null until chosen, when the
-/// platform's own preference applies.
+/// Whether this device shows 24-hour time: null until chosen, and on any run
+/// but a kiosk launch; while null the platform's own preference applies.
 ///
 /// flutter-pi reports no preference, so the platform alone would leave a
 /// streamer's display on 12-hour time whatever its time zone.
@@ -67,7 +68,9 @@ class Use24HourClockNotifier extends Notifier<bool?> {
   static const preferenceKey = 'Kalinka.display.use24HourClock';
 
   @override
-  bool? build() => ref.read(sharedPrefsProvider).getBool(preferenceKey);
+  bool? build() => ref.read(displayPreferencesAvailableProvider)
+      ? ref.read(sharedPrefsProvider).getBool(preferenceKey)
+      : null;
 
   Future<void> set(bool use24Hour) async {
     state = use24Hour;
@@ -79,12 +82,15 @@ final use24HourClockProvider = NotifierProvider<Use24HourClockNotifier, bool?>(
   Use24HourClockNotifier.new,
 );
 
-/// Applies to Now Playing on this device, including manually opened kiosks.
+/// Applies to Now Playing on this device, including manually opened kiosks;
+/// on everywhere but a kiosk launch, where it can be switched off.
 class KioskPixelShiftNotifier extends Notifier<bool> {
   static const preferenceKey = 'Kalinka.display.pixelShift';
 
   @override
-  bool build() => ref.read(sharedPrefsProvider).getBool(preferenceKey) ?? true;
+  bool build() =>
+      !ref.read(displayPreferencesAvailableProvider) ||
+      (ref.read(sharedPrefsProvider).getBool(preferenceKey) ?? true);
 
   Future<void> setEnabled(bool enabled) async {
     state = enabled;

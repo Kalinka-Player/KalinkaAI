@@ -4,6 +4,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kalinka/providers/connection_settings_provider.dart';
 import 'package:kalinka/providers/display_settings_provider.dart';
+import 'package:kalinka/providers/kiosk_provider.dart';
+import 'package:kalinka/providers/on_screen_keyboard_provider.dart';
 import 'package:kalinka/utils/display_power_io.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -59,7 +61,10 @@ void main() {
       SharedPreferences.setMockInitialValues({});
       final prefs = await SharedPreferences.getInstance();
       ProviderContainer container() => ProviderContainer(
-        overrides: [sharedPrefsProvider.overrideWithValue(prefs)],
+        overrides: [
+          sharedPrefsProvider.overrideWithValue(prefs),
+          displayPreferencesAvailableProvider.overrideWithValue(true),
+        ],
       );
       final first = container();
       addTearDown(first.dispose);
@@ -76,6 +81,32 @@ void main() {
       expect(last.read(use24HourClockProvider), isFalse);
     },
   );
+
+  test('off a kiosk launch, saved choices for this display give way to the '
+      'defaults', () async {
+    SharedPreferences.setMockInitialValues({
+      Use24HourClockNotifier.preferenceKey: true,
+      KioskPixelShiftNotifier.preferenceKey: false,
+      OnScreenKeyboardNotifier.preferenceKey: true,
+    });
+    final prefs = await SharedPreferences.getInstance();
+    ProviderContainer container({required bool kiosk}) => ProviderContainer(
+      overrides: [
+        sharedPrefsProvider.overrideWithValue(prefs),
+        kioskLaunchProvider.overrideWithValue(kiosk),
+      ],
+    );
+    final elsewhere = container(kiosk: false);
+    addTearDown(elsewhere.dispose);
+    expect(elsewhere.read(use24HourClockProvider), isNull);
+    expect(elsewhere.read(kioskPixelShiftProvider), isTrue);
+    expect(elsewhere.read(onScreenKeyboardProvider), isFalse);
+    final kiosk = container(kiosk: true);
+    addTearDown(kiosk.dispose);
+    expect(kiosk.read(use24HourClockProvider), isTrue);
+    expect(kiosk.read(kioskPixelShiftProvider), isFalse);
+    expect(kiosk.read(onScreenKeyboardProvider), isTrue);
+  });
 
   group('backlight hardware adapter', () {
     late Directory directory;

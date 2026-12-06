@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../data_model/configuration_sections.dart';
 import '../data_model/presentation_schema.dart';
 import '../providers/connection_settings_provider.dart';
+import '../providers/kiosk_provider.dart';
 import '../providers/server_info_provider.dart';
 import '../providers/server_update_provider.dart';
 import '../providers/settings_provider.dart';
@@ -118,25 +119,27 @@ class ServerSettingsBody extends ConsumerWidget {
                 ],
               ),
           ],
-          Padding(
-            padding: ConfigurationAppearance.sectionPadding(context),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  'THIS DISPLAY',
-                  style: KalinkaTextStyles.sectionHeaderMuted,
-                ),
-                const SizedBox(height: 4),
-                Text(
-                  'For the screen you are using now and its now-playing '
-                  'display.',
-                  style: KalinkaTextStyles.trayRowSublabel,
-                ),
-              ],
+          if (ref.watch(displayPreferencesAvailableProvider)) ...[
+            Padding(
+              padding: ConfigurationAppearance.sectionPadding(context),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    'THIS DISPLAY',
+                    style: KalinkaTextStyles.sectionHeaderMuted,
+                  ),
+                  const SizedBox(height: 4),
+                  Text(
+                    'For the screen you are using now and its now-playing '
+                    'display.',
+                    style: KalinkaTextStyles.trayRowSublabel,
+                  ),
+                ],
+              ),
             ),
-          ),
-          const DisplaySettingsSection(),
+            const DisplaySettingsSection(),
+          ],
           if (sections.updates.isNotEmpty || showUpdate) ...[
             Padding(
               padding: ConfigurationAppearance.sectionPadding(context),

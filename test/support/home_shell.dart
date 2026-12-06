@@ -12,6 +12,7 @@ import 'package:kalinka/providers/connection_settings_provider.dart';
 import 'package:kalinka/providers/connection_state_provider.dart';
 import 'package:kalinka/providers/indexer_status_provider.dart';
 import 'package:kalinka/providers/kalinka_player_api_provider.dart';
+import 'package:kalinka/providers/kiosk_provider.dart';
 import 'package:kalinka/providers/onboarding_provider.dart';
 import 'package:kalinka/providers/on_screen_keyboard_provider.dart';
 import 'package:kalinka/providers/playback_time_provider.dart';
@@ -180,6 +181,9 @@ Future<ProviderContainer> pumpHomeShell(
       ),
       urlResolverProvider.overrideWithValue(UrlResolver('')),
       serverAnswering('home-shell'),
+      // The keyboard choice applies only on a kiosk launch.
+      if (onScreenKeyboard)
+        displayPreferencesAvailableProvider.overrideWithValue(true),
       ...overrides,
     ],
   );

@@ -176,7 +176,7 @@ Off, keep this order directly on the tab:
 | Group | Contents |
 | --- | --- |
 | SERVER | Identity card: name and pencil, selectable address, server version, raw backend supervisor status |
-| THIS DISPLAY | Preferences for the screen Settings is open on: the now-playing display's timeouts where they apply, time format, pixel shift and on-screen keyboard |
+| THIS DISPLAY | Kiosk launch only. Preferences for the screen Settings is open on: the now-playing display's timeouts where they apply, time format, pixel shift and on-screen keyboard |
 | SOFTWARE UPDATES | Bundle/component update state and automatic updates in one card |
 | MANAGEMENT | Restart Kalinka, Network, dashboard (except on flutter-pi), restart streamer, power off streamer, when supported |
 | SUPPORT | Download server logs |
@@ -187,7 +187,7 @@ The address has 16dp side padding, a 4dp label/value gap and 20dp bottom padding
 
 **Network** appears only for a box with a supervisor. It opens a **Network** page that hosts the same network panel as setup: the current wired or Wi-Fi connection, and the Wi-Fi networks the box can join. The **Wi-Fi region** row opens the same searchable country picker in Settings and setup. It uses the time zone picker’s centered dialog on wide screens and bottom sheet on phones. Search accepts country names and two-letter codes.
 
-**THIS DISPLAY** holds its settings directly on the tab, in one card under the note “For the screen you are using now and its now-playing display.” in `trayRowSublabel`, 4dp below the group label. The name ties them to the screen Settings is open on rather than to the streamer. Changes save immediately in local preferences. Every client can set **Time format**, **Pixel shift** and **On-screen keyboard**.
+**THIS DISPLAY** holds its settings directly on the tab, in one card under the note “For the screen you are using now and its now-playing display.” in `trayRowSublabel`, 4dp below the group label. The name ties them to the screen Settings is open on rather than to the streamer. Changes save immediately in local preferences. The group appears only on a kiosk launch (`KALINKA_KIOSK`, `displayPreferencesAvailableProvider`), which the flutter-pi display always is. Elsewhere it is absent, the platform's own clock format and keyboard apply, Pixel shift stays on, and choices saved before the group was hidden are ignored.
 
 On the streamer's enabled display or an explicit kiosk launch, show two dropdowns first. **Return to now playing** offers 15 s, 30 s, 1 min and 2 min, and defaults to 30 s. **Blank screen after** offers Off, 5 min, 10 min, 15 min and 30 min, and defaults to 5 min. Place each dropdown beside its label and help. Use the anchored neutral Bluetooth menu style. Store seconds, with 0 for Off. Show backlight capability beside the blanking setting. Blanking applies while paused or stopped. Touch, keyboard input or resumed playback wakes the display and consumes the waking input.
 
@@ -210,8 +210,9 @@ foreground a few pixels once a minute. Switching it off returns the foreground
 to its original position immediately and saves the preference for this device.
 
 Default **On-screen keyboard** on for Kalinka's
-Flutter Pi launcher (`localDisplayKioskProvider`), and off elsewhere. Use that
-default only when no preference is saved; an explicit on or off always wins.
+Flutter Pi launcher (`localDisplayKioskProvider`), and off on other kiosk
+launches. Use that default only when no preference is saved; an explicit on or
+off always wins. Off a kiosk launch the keyboard is always off.
 Save immediately
 to this device's SharedPreferences (`Kalinka.client.onScreenKeyboard`), independent
 of server connections, display capability and staged server settings. Switching it
