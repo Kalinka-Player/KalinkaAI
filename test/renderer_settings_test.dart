@@ -54,6 +54,7 @@ import 'package:kalinka/widgets/renderer_name_dialog.dart';
 import 'package:kalinka/widgets/settings_controls/settings_readonly_card.dart';
 import 'package:kalinka/widgets/settings_controls/settings_text_input.dart';
 import 'package:kalinka/widgets/settings_controls/settings_slider.dart';
+import 'package:kalinka/widgets/settings_controls/settings_toggle.dart';
 import 'package:kalinka/widgets/settings_controls/settings_card.dart';
 import 'package:kalinka/widgets/settings_controls/inline_markdown.dart';
 
@@ -680,7 +681,7 @@ void main() {
     });
 
     testWidgets(
-      'Speaker setup groups the stereo crossover and stages output assignments',
+      'Speaker configuration groups the stereo crossover and stages output assignments',
       (tester) async {
         tester.view.devicePixelRatio = 1;
         tester.view.physicalSize = const Size(375, 812);
@@ -764,7 +765,7 @@ void main() {
           ),
         );
         await tap(find.text('Speaker configuration'));
-        expect(find.text('Speaker setup'), findsOneWidget);
+        expect(find.text('Speaker configuration'), findsOneWidget);
         expect(find.text('Renderer settings'), findsNothing);
         for (final title in ['Channel mapping', 'Crossover frequency']) {
           expect(
@@ -785,7 +786,7 @@ void main() {
           tester.getTopLeft(find.text('Channel mapping')).dy,
           lessThan(tester.getTopLeft(find.text('Crossover frequency')).dy),
         );
-        final toggle = find.byType(SwitchListTile);
+        final toggle = find.widgetWithText(ListTile, 'Subwoofer');
         final crossoverCard = find.ancestor(
           of: toggle,
           matching: find.byType(EqCard),
@@ -886,9 +887,18 @@ void main() {
           find.text('A subwoofer requires at least three output channels.'),
           findsOneWidget,
         );
+        final subwoofer = find.widgetWithText(ListTile, 'Subwoofer');
+        expect(tester.widget<ListTile>(subwoofer).enabled, isFalse);
         expect(
-          tester.widget<SwitchListTile>(find.byType(SwitchListTile)).onChanged,
-          isNull,
+          tester
+              .widget<SettingsToggle>(
+                find.descendant(
+                  of: subwoofer,
+                  matching: find.byType(SettingsToggle),
+                ),
+              )
+              .enabled,
+          isFalse,
         );
         expect(find.bySemanticsLabel('Subwoofer, disabled'), findsOneWidget);
         expect(find.text('Device outputs · 2'), findsOneWidget);
@@ -1395,7 +1405,7 @@ void main() {
         await tester.pumpAndSettle();
         await tester.tap(bass);
         await tester.pumpAndSettle();
-        expect(find.text('Speaker setup'), findsOneWidget);
+        expect(find.text('Speaker configuration'), findsOneWidget);
         expect(focusIsOn(find.byType(SettingsJumpTarget)), isTrue);
         expect(
           find.byTooltip('Increase crossover frequency').hitTestable(),
@@ -1929,7 +1939,10 @@ void main() {
         await tester.pumpAndSettle();
         await openSection(tester, 'Room EQ');
         expect(find.text('FIR Convolution'), findsOneWidget);
-        expect(tester.widget<Switch>(find.byType(Switch)).value, isFalse);
+        expect(
+          tester.widget<SettingsToggle>(find.byType(SettingsToggle)).value,
+          isFalse,
+        );
         expect(find.text('Test filter').hitTestable(), findsOneWidget);
         Rect cardBounds(String heading) => tester.getRect(
           find

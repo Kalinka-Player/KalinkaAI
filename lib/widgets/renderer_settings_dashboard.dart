@@ -403,37 +403,42 @@ class _OutputLimits extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Padding(
-    padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-    child: Wrap(
+    padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
       spacing: 8,
-      runSpacing: 6,
-      crossAxisAlignment: WrapCrossAlignment.center,
       children: [
         Text('Output limits', style: KalinkaTextStyles.trayRowSublabel),
-        for (final f in fields)
-          if (values[f.path]?.toString().isNotEmpty == true)
-            Tooltip(
-              message: f.label,
-              child: DecoratedBox(
-                decoration: BoxDecoration(
-                  color: KalinkaColors.surfaceElevated,
-                  border: Border.all(color: KalinkaColors.borderSubtle),
-                  borderRadius: BorderRadius.circular(16),
-                ),
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 10,
-                    vertical: 4,
+        Wrap(
+          spacing: 8,
+          runSpacing: 8,
+          children: [
+            for (final f in fields)
+              if (values[f.path]?.toString().isNotEmpty == true)
+                Tooltip(
+                  message: f.label,
+                  child: DecoratedBox(
+                    decoration: BoxDecoration(
+                      color: KalinkaColors.surfaceElevated,
+                      border: Border.all(color: KalinkaColors.borderSubtle),
+                      borderRadius: BorderRadius.circular(16),
+                    ),
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 10,
+                        vertical: 4,
+                      ),
+                      child: Text(
+                        f.path == RendererConfigField.channelCounts
+                            ? '${values[f.path]} channels'
+                            : values[f.path].toString(),
+                        style: KalinkaTextStyles.trayRowSublabel,
+                      ),
+                    ),
                   ),
-                  child: Text(
-                    f.path == RendererConfigField.channelCounts
-                        ? '${values[f.path]} channels'
-                        : values[f.path].toString(),
-                    style: KalinkaTextStyles.trayRowSublabel,
-                  ),
                 ),
-              ),
-            ),
+          ],
+        ),
       ],
     ),
   );

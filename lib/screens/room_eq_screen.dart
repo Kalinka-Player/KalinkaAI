@@ -19,6 +19,7 @@ import '../widgets/kalinka_button.dart';
 import '../widgets/kalinka_bottom_sheet.dart';
 import '../widgets/settings_controls/option_picker.dart';
 import '../widgets/settings_controls/settings_help_button.dart';
+import '../widgets/settings_controls/settings_toggle.dart';
 import '../widgets/keyboard/app_keyboard_navigation.dart';
 import '../widgets/kalinka_dialog.dart';
 import '../widgets/room_eq/editor_dialogs.dart';
@@ -355,14 +356,28 @@ class RoomEqScreenState extends ConsumerState<RoomEqScreen> {
       child: InkWell(
         onTap: canToggle ? () => toggle(!enabled) : null,
         borderRadius: BorderRadius.circular(8),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            const SizedBox(width: 6),
-            Flexible(child: Text(label)),
-            const SizedBox(width: 4),
-            Switch(value: enabled, onChanged: canToggle ? toggle : null),
-          ],
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(
+            minHeight: kMinInteractiveDimension,
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const SizedBox(width: 6),
+              Flexible(child: Text(label)),
+              const SizedBox(width: 8),
+              Semantics(
+                toggled: enabled,
+                enabled: canToggle,
+                child: SettingsToggle(
+                  value: enabled,
+                  onChanged: null,
+                  enabled: canToggle,
+                ),
+              ),
+              const SizedBox(width: 6),
+            ],
+          ),
         ),
       ),
     );
@@ -437,9 +452,14 @@ class RoomEqScreenState extends ConsumerState<RoomEqScreen> {
                 ],
               ),
               trailing: ExcludeFocus(
-                child: Switch(
-                  value: enabled,
-                  onChanged: canToggle ? toggle : null,
+                child: Semantics(
+                  toggled: enabled,
+                  enabled: canToggle,
+                  child: SettingsToggle(
+                    value: enabled,
+                    onChanged: null,
+                    enabled: canToggle,
+                  ),
                 ),
               ),
               onTap: canToggle ? () => toggle(!enabled) : null,
@@ -813,7 +833,9 @@ class RoomEqScreenState extends ConsumerState<RoomEqScreen> {
           spacing: 12,
           children: [
             if (s.firResponse != null)
-              EqCard(child: graph(plotted: const [], height: 186, settings: s)),
+              EqCard(
+                child: graph(plotted: const [], height: 186, settings: s),
+              ),
             ?headroom,
             if (firControl != null) _section(RoomEqSection.fir, firControl),
           ],

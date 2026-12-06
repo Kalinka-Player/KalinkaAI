@@ -12,6 +12,7 @@ import 'settings_controls/settings_binding.dart';
 import 'room_eq/eq_card.dart';
 import 'settings_controls/settings_help_button.dart';
 import 'settings_controls/settings_jump_target.dart';
+import 'settings_controls/settings_toggle.dart';
 import 'tap_highlight.dart';
 
 enum _Speaker {
@@ -207,27 +208,9 @@ class SpeakerSetup extends StatelessWidget {
                     fillBody: wide && mapping != null,
                     action: toggle == null
                         ? null
-                        : SwitchListTile.adaptive(
-                            title: Text(
-                              'Subwoofer',
-                              style: KalinkaTextStyles.cardTitle,
-                            ),
-                            subtitle: restriction == null
-                                ? null
-                                : Text(
-                                    restriction,
-                                    style: KalinkaTextStyles.trayRowSublabel,
-                                  ),
-                            contentPadding: const EdgeInsets.fromLTRB(
-                              16,
-                              4,
-                              12,
-                              4,
-                            ),
-                            activeTrackColor: KalinkaColors.accent,
-                            activeThumbColor: KalinkaColors.textPrimary,
-                            inactiveTrackColor: KalinkaColors.surfaceElevated,
+                        : _SubwooferSwitch(
                             value: enabled,
+                            restriction: restriction,
                             onChanged: restriction != null && !enabled
                                 ? null
                                 : change<bool>(toggle),
@@ -273,6 +256,46 @@ class SpeakerSetup extends StatelessWidget {
           ],
         );
       },
+    );
+  }
+}
+
+/// The crossover card's heading: the subwoofer switch, with why it is off
+/// limits when it is.
+class _SubwooferSwitch extends StatelessWidget {
+  const _SubwooferSwitch({
+    required this.value,
+    required this.restriction,
+    required this.onChanged,
+  });
+  final bool value;
+  final String? restriction;
+  final ValueChanged<bool>? onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    final change = onChanged;
+    return MergeSemantics(
+      child: ListTile(
+        title: Text('Subwoofer', style: KalinkaTextStyles.cardTitle),
+        subtitle: switch (restriction) {
+          final text? => Text(text, style: KalinkaTextStyles.trayRowSublabel),
+          null => null,
+        },
+        contentPadding: const EdgeInsets.fromLTRB(16, 4, 16, 4),
+        enabled: change != null,
+        onTap: change == null ? null : () => change(!value),
+        trailing: ExcludeFocus(
+          child: Semantics(
+            toggled: value,
+            child: SettingsToggle(
+              value: value,
+              onChanged: null,
+              enabled: change != null,
+            ),
+          ),
+        ),
+      ),
     );
   }
 }

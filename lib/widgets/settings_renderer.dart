@@ -261,9 +261,8 @@ class SchemaFieldRenderer extends StatelessWidget {
       gutter: gutter,
       contentPadding: contentPadding,
       issues: isList ? const [] : issues,
-      control: split && field.widget == WidgetKind.toggle
-          ? Align(alignment: Alignment.centerRight, child: control)
-          : control,
+      compactControl: field.widget == WidgetKind.toggle,
+      control: control,
     );
   }
 }
