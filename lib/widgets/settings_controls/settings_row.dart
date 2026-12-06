@@ -25,6 +25,10 @@ class SettingsRow extends StatelessWidget {
   /// Divide the inner row width equally, stacking both parts in compact panes.
   final bool splitColumns;
 
+  /// A control as small as a switch: in split columns it ends its column, and
+  /// stays beside the label rather than stacking under it.
+  final bool compactControl;
+
   /// What the backend said is wrong with this field's staged value, shown
   /// under the control. Left empty by controls that place them per item.
   final List<ConfigIssue> issues;
@@ -49,6 +53,7 @@ class SettingsRow extends StatelessWidget {
     required this.control,
     this.isVertical = false,
     this.splitColumns = false,
+    this.compactControl = false,
     this.issues = const [],
     this.action,
     this.status,
@@ -120,6 +125,20 @@ class SettingsRow extends StatelessWidget {
       final wide =
           constraints.maxWidth >=
           520 * MediaQuery.textScalerOf(context).scale(16) / 16;
+      // Same Flex > SizedBox > Align path to the control as the wide layout,
+      // so crossing the breakpoint never remounts the switch and drops focus.
+      if (!wide && compactControl) {
+        return Flex(
+          direction: Axis.horizontal,
+          spacing: gap,
+          children: [
+            Expanded(child: _buildInfoBlock(context)),
+            SizedBox(
+              child: Align(alignment: Alignment.centerRight, child: control),
+            ),
+          ],
+        );
+      }
       final width = wide
           ? (constraints.maxWidth - gap) / 2
           : constraints.maxWidth;
@@ -132,7 +151,12 @@ class SettingsRow extends StatelessWidget {
         spacing: wide ? gap : 10,
         children: [
           SizedBox(width: width, child: _buildInfoBlock(context)),
-          SizedBox(width: width, child: control),
+          SizedBox(
+            width: width,
+            child: compactControl
+                ? Align(alignment: Alignment.centerRight, child: control)
+                : control,
+          ),
         ],
       );
     },

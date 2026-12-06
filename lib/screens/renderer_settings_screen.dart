@@ -382,7 +382,7 @@ class RendererSettingsScreenState
         child: Column(
           children: [
             const SettingsTopBar(
-              title: 'Speaker setup',
+              title: 'Speaker configuration',
               entryFocus: KeyboardEntryFocus.scope,
             ),
             const ConnectionBanner(),

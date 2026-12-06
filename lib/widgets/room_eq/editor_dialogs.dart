@@ -8,6 +8,7 @@ import '../../theme/field_decoration.dart';
 import '../kalinka_button.dart';
 import '../kalinka_dialog.dart';
 import '../keyboard/app_keyboard_navigation.dart';
+import '../settings_controls/settings_toggle.dart';
 import '../tap_highlight.dart';
 
 Future<String?> editEqValue(
@@ -189,6 +190,11 @@ class _RewImportDialogState extends State<_RewImportDialog> {
         '';
   }
 
+  void setSeparate(bool value) => setState(() {
+    separate = value;
+    suggestName();
+  });
+
   Future<void> pick(String channel) async {
     if (picking) return;
     setState(() => picking = true);
@@ -348,19 +354,26 @@ class _RewImportDialogState extends State<_RewImportDialog> {
       children: [
         Material(
           type: MaterialType.transparency,
-          child: SwitchListTile(
-            contentPadding: EdgeInsets.zero,
-            title: Text(
-              'Separate channel files',
-              style: KalinkaTextStyles.trayRowLabel,
+          child: MergeSemantics(
+            child: ListTile(
+              contentPadding: EdgeInsets.zero,
+              title: Text(
+                'Separate channel files',
+                style: KalinkaTextStyles.trayRowLabel,
+              ),
+              enabled: !picking,
+              onTap: () => setSeparate(!separate),
+              trailing: ExcludeFocus(
+                child: Semantics(
+                  toggled: separate,
+                  child: SettingsToggle(
+                    value: separate,
+                    onChanged: null,
+                    enabled: !picking,
+                  ),
+                ),
+              ),
             ),
-            value: separate,
-            onChanged: picking
-                ? null
-                : (value) => setState(() {
-                    separate = value;
-                    suggestName();
-                  }),
           ),
         ),
         const SizedBox(height: 8),
