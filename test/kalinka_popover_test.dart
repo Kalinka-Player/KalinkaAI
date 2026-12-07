@@ -59,10 +59,11 @@ void size(WidgetTester tester, Size value) {
   tester.view.devicePixelRatio = 1;
 }
 
-/// How much of the phone sheet has risen into the 844-tall window, 0 to 1.
+/// How much of the phone sheet has risen into the window, 0 to 1.
 double sheetShown(WidgetTester tester) {
+  final height = tester.view.physicalSize.height / tester.view.devicePixelRatio;
   final sheet = tester.getRect(find.byType(BottomSheet));
-  return (844 - sheet.top) / sheet.height;
+  return (height - sheet.top) / sheet.height;
 }
 
 Widget host({

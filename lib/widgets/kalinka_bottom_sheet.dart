@@ -198,10 +198,11 @@ class _AdaptiveSheetState extends State<_AdaptiveSheet> {
 
   void _onDragEnd(DragEndDetails details, {required bool isClosing}) {
     _dragging = false;
-    _slide.parent = widget.animation.drive(
-      CurveTween(curve: Split(widget.animation.value, endCurve: _curve)),
-    );
-    _onStatus(widget.animation.status);
+    _slide.parent = widget.animation.isCompleted
+        ? _eased
+        : widget.animation.drive(
+            CurveTween(curve: Split(widget.animation.value, endCurve: _curve)),
+          );
   }
 
   @override
