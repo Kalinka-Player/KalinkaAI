@@ -59,6 +59,12 @@ void size(WidgetTester tester, Size value) {
   tester.view.devicePixelRatio = 1;
 }
 
+/// How much of the phone sheet has risen into the 844-tall window, 0 to 1.
+double sheetShown(WidgetTester tester) {
+  final sheet = tester.getRect(find.byType(BottomSheet));
+  return (844 - sheet.top) / sheet.height;
+}
+
 Widget host({
   Alignment alignment = Alignment.topLeft,
   bool dialog = false,
@@ -314,6 +320,90 @@ void main() {
     await tester.tap(find.text('Save'));
     await tester.pumpAndSettle();
     expect(results, [null, 'saved']);
+  });
+
+  testWidgets('phone sheet eases up in 220ms and away in 160ms', (
+    tester,
+  ) async {
+    size(tester, const Size(390, 844));
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(host());
+    await tester.tap(find.text('Open'));
+    await tester.pump();
+    expect(sheetShown(tester), closeTo(0, 0.001));
+    await tester.pump(const Duration(milliseconds: 110));
+    // Linear would be halfway.
+    expect(
+      sheetShown(tester),
+      closeTo(Curves.easeOutCubic.transform(0.5), 0.01),
+    );
+    await tester.pump(const Duration(milliseconds: 110));
+    expect(sheetShown(tester), closeTo(1, 0.001));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Save'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 80));
+    expect(
+      sheetShown(tester),
+      closeTo(Curves.easeInCubic.transform(0.5), 0.01),
+    );
+    await tester.pump(const Duration(milliseconds: 80));
+    expect(sheetShown(tester), closeTo(0, 0.001));
+    await tester.pumpAndSettle();
+    expect(find.byType(BottomSheet), findsNothing);
+  });
+
+  testWidgets('phone sheet follows a drag 1:1 and eases on once let go', (
+    tester,
+  ) async {
+    size(tester, const Size(390, 844));
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(host());
+    await tester.tap(find.text('Open'));
+    await tester.pumpAndSettle();
+    double top() => tester.getRect(find.byType(BottomSheet)).top;
+    final rest = top();
+    final gesture = await tester.startGesture(
+      tester.getCenter(find.text('EDIT')),
+    );
+    await gesture.moveBy(const Offset(0, 30));
+    await tester.pump();
+    final grabbed = top();
+    await gesture.moveBy(const Offset(0, 60));
+    await tester.pump();
+    expect(top(), closeTo(grabbed + 60, 0.01));
+    await gesture.up();
+    await tester.pump();
+    expect(top(), closeTo(grabbed + 60, 0.01));
+    await tester.pumpAndSettle();
+    expect(top(), rest);
+    // Back at rest, a close runs on the sheet's own curve again.
+    await tester.tap(find.text('Save'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 80));
+    expect(
+      sheetShown(tester),
+      closeTo(Curves.easeInCubic.transform(0.5), 0.01),
+    );
+    await tester.pumpAndSettle();
+    expect(find.byType(BottomSheet), findsNothing);
+  });
+
+  testWidgets('phone sheet opens and closes at once with reduced motion', (
+    tester,
+  ) async {
+    size(tester, const Size(390, 844));
+    tester.platformDispatcher.accessibilityFeaturesTestValue =
+        const FakeAccessibilityFeatures(disableAnimations: true);
+    addTearDown(tester.view.reset);
+    addTearDown(tester.platformDispatcher.clearAllTestValues);
+    await tester.pumpWidget(host());
+    await tester.tap(find.text('Open'));
+    await tester.pump();
+    expect(sheetShown(tester), closeTo(1, 0.001));
+    await tester.tap(find.text('Save'));
+    await tester.pump();
+    expect(find.byType(BottomSheet), findsNothing);
   });
 
   testWidgets(

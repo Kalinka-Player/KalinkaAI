@@ -73,10 +73,10 @@ class _AdaptiveSheetRoute<T> extends PopupRoute<T> {
   bool get barrierDismissible => true;
   @override
   Duration get transitionDuration =>
-      reducedMotion ? Duration.zero : const Duration(milliseconds: 280);
+      reducedMotion ? Duration.zero : const Duration(milliseconds: 220);
   @override
   Duration get reverseTransitionDuration =>
-      reducedMotion ? Duration.zero : const Duration(milliseconds: 180);
+      reducedMotion ? Duration.zero : const Duration(milliseconds: 160);
 
   @override
   Widget buildModalBarrier() => Builder(
@@ -159,7 +159,50 @@ class _AdaptiveSheet extends StatefulWidget {
 }
 
 class _AdaptiveSheetState extends State<_AdaptiveSheet> {
+  static const _curve = Curves.easeOutCubic;
+
   final _bodyKey = GlobalKey();
+  late final _eased = CurvedAnimation(
+    parent: widget.animation,
+    curve: _curve,
+    reverseCurve: Curves.easeInCubic,
+  );
+  late final _slide = ProxyAnimation(_eased);
+  bool _dragging = false;
+
+  @override
+  void initState() {
+    super.initState();
+    widget.animation.addStatusListener(_onStatus);
+  }
+
+  @override
+  void dispose() {
+    widget.animation.removeStatusListener(_onStatus);
+    _eased.dispose();
+    super.dispose();
+  }
+
+  void _onStatus(AnimationStatus status) {
+    if (status.isCompleted && !_dragging) _slide.parent = _eased;
+  }
+
+  // The sheet follows the finger 1:1 from where it is drawn, then eases on
+  // from where it was let go.
+  void _onDragStart(DragStartDetails details) {
+    if (widget.animation.status == AnimationStatus.reverse) return;
+    _dragging = true;
+    widget.controller.value = _slide.value;
+    _slide.parent = widget.animation;
+  }
+
+  void _onDragEnd(DragEndDetails details, {required bool isClosing}) {
+    _dragging = false;
+    _slide.parent = widget.animation.drive(
+      CurveTween(curve: Split(widget.animation.value, endCurve: _curve)),
+    );
+    _onStatus(widget.animation.status);
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -209,11 +252,13 @@ class _AdaptiveSheetState extends State<_AdaptiveSheet> {
                   position: Tween<Offset>(
                     begin: const Offset(0, 1),
                     end: Offset.zero,
-                  ).animate(widget.animation),
+                  ).animate(_slide),
                   child: RepaintBoundary(
                     child: BottomSheet(
                       animationController: widget.controller,
                       onClosing: widget.onClosing,
+                      onDragStart: _onDragStart,
+                      onDragEnd: _onDragEnd,
                       backgroundColor: KalinkaColors.surfaceDialog,
                       elevation: 20,
                       shadowColor: Colors.black,
