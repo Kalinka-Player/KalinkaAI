@@ -139,6 +139,16 @@ it steps every 200 ms for four steps, then each step comes a fifth sooner, up
 to twenty a second. Releasing the button stops it at once, and pressing another
 button ends it. Holding the button that wakes the display only wakes it.
 
+In My Library’s alphabetical Albums, Artists, Tracks and Playlists listings,
+30 or more items get letter headings and a right-hand index in both Grid and
+List. Move Right past the last control in a row to focus the index. Up and
+Down enlarge the selected initial and scroll to its section. Left or OK
+focuses the first item there. A tap or continuous vertical drag in the index
+jumps to the letter under the pointer. On small screens the two letters on
+either side also enlarge. Each section starts with a plain initial and spacing.
+An ellipsis means more initials may be available on later pages. Focusing the
+index loads those pages. [Compact index preview](images/library-alphabet-index.png)
+
 Choose Home on the now-playing display to browse with the same arrows.
 Back in the main pane follows browsing history one level at a time. At the
 root of Home, a rail source, Results or Settings opened from the rail, Back
