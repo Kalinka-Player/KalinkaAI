@@ -297,6 +297,8 @@ class RendererEngine {
             positionMs: position,
           );
         }
+      // Its capabilities offer no levels, so the server never asks.
+      case pb.Command_Op.meterLevels:
       case pb.Command_Op.notSet:
         break;
     }
@@ -526,6 +528,7 @@ class RendererEngine {
     pb.Command_Op.requestSnapshot =>
       pb.ControlKind.CONTROL_KIND_REQUEST_SNAPSHOT,
     pb.Command_Op.seek => pb.ControlKind.CONTROL_KIND_SEEK,
+    pb.Command_Op.meterLevels => pb.ControlKind.CONTROL_KIND_METER_LEVELS,
     pb.Command_Op.notSet => pb.ControlKind.CONTROL_KIND_UNSPECIFIED,
   };
 }

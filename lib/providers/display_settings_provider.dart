@@ -101,3 +101,57 @@ class KioskPixelShiftNotifier extends Notifier<bool> {
 final kioskPixelShiftProvider = NotifierProvider<KioskPixelShiftNotifier, bool>(
   KioskPixelShiftNotifier.new,
 );
+
+/// The meters this app draws, by the name its preference keeps, in the order
+/// a tap steps through them.
+enum MeterStyle {
+  classic('Classic'),
+  night('Night'),
+  silver('Silver'),
+  amber('Amber'),
+  green('Green'),
+  ladder('LED'),
+  spectrum('Spectrum');
+
+  final String label;
+  const MeterStyle(this.label);
+
+  /// Whether it draws the spectrum rather than the levels alone.
+  bool get wantsSpectrum => this == spectrum;
+}
+
+/// What Now Playing shows on this device: the cover while null, else the
+/// meters in that style.
+class KioskMetersNotifier extends Notifier<MeterStyle?> {
+  static const preferenceKey = 'Kalinka.display.meters';
+
+  @override
+  MeterStyle? build() => MeterStyle.values
+      .asNameMap()[ref.read(sharedPrefsProvider).getString(preferenceKey)];
+
+  Future<void> set(MeterStyle? style) async {
+    state = style;
+    final prefs = ref.read(sharedPrefsProvider);
+    if (style == null) {
+      await prefs.remove(preferenceKey);
+    } else {
+      await prefs.setString(preferenceKey, style.name);
+    }
+  }
+
+  /// On from the cover to each of the [offered] styles in turn, then back to
+  /// the cover.
+  Future<void> next(List<MeterStyle> offered) =>
+      set(nextMeterStyle(state, offered));
+}
+
+/// What follows [showing] (null for the cover) among the [offered] styles:
+/// the cover after the last.
+MeterStyle? nextMeterStyle(MeterStyle? showing, List<MeterStyle> offered) {
+  final at = showing == null ? -1 : offered.indexOf(showing);
+  return at + 1 < offered.length ? offered[at + 1] : null;
+}
+
+final kioskMetersProvider = NotifierProvider<KioskMetersNotifier, MeterStyle?>(
+  KioskMetersNotifier.new,
+);

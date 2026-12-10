@@ -12,4 +12,6 @@ You may obtain a copy of the License at:
 
 Visual and branding assets (icons, logos, images, and related artwork)
 are NOT covered by the Apache License. They are licensed separately and
-remain proprietary. See LICENSE-ASSETS for terms.
+remain proprietary. See LICENSE-ASSETS for terms. The exception is the meter
+faces in assets/meters/, which are in the public domain (CC0 1.0): see
+assets/meters/CREDITS.txt.

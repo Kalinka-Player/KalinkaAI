@@ -1,0 +1,18 @@
+Meter faces
+
+The faces of the Amber, Green and Silver meters are drawn from vector
+drawings of real cassette deck meters on Wikimedia Commons, all made by the
+Commons user Retired electrician and dedicated to the public domain under
+CC0 1.0 Universal (https://creativecommons.org/publicdomain/zero/1.0/):
+
+  Amber   "Recording level meter of Alpine AL-90 cassette deck"
+          https://commons.wikimedia.org/wiki/File:Alpine_AL-90_dial.svg
+  Green   "Recording level meter of the Alpage AL-300 cassette deck"
+          https://commons.wikimedia.org/wiki/File:Alpage_AL-300_peak-VU_dial.svg
+  Silver  "VU meter of the Alpage SL-4400 cassette deck"
+          https://commons.wikimedia.org/wiki/File:Alpage_SL-4400_dial.svg
+
+Kalinka removed the needles (it draws its own, which move), the maker's logo
+and the noise reduction mark, set the printed "VU" in IBM Plex Sans and
+rasterised the result. The changed faces are likewise dedicated to the public
+domain under CC0 1.0. No trademark rights are granted or implied.

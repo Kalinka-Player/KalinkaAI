@@ -80,6 +80,6 @@ The source code is under **Apache-2.0**: see [LICENSE](LICENSE) and [NOTICE](NOT
 
 The visual assets are not. Icons, logos, images and related artwork are covered by the [Kalinka Asset License](LICENSE-ASSETS) and require the author's permission to use or redistribute. You may distribute the code under Apache-2.0, but replace the branding with your own unless you have that permission.
 
-Bundled IBM Plex fonts are under the SIL Open Font License 1.1: see [`assets/fonts/OFL-IBMPlex.txt`](assets/fonts/OFL-IBMPlex.txt).
+Bundled IBM Plex fonts are under the SIL Open Font License 1.1: see [`assets/fonts/OFL-IBMPlex.txt`](assets/fonts/OFL-IBMPlex.txt). The meter faces in `assets/meters/` come from public-domain (CC0) drawings on Wikimedia Commons: see [`assets/meters/CREDITS.txt`](assets/meters/CREDITS.txt).
 
 Permission contact: MadEnvel &lt;support@kalinkaplayer.com&gt;
