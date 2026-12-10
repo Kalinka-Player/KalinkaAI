@@ -205,6 +205,16 @@ time zone. Save the choice to this device's SharedPreferences
 (`Kalinka.display.use24HourClock`) and apply it to every time the app shows,
 the Now Playing clock included, as `MediaQuery.alwaysUse24HourFormat`.
 
+**Now Playing shows** follows Time format, on servers that send levels
+(`meterStylesProvider`). It is a dropdown beside its label and help: **Cover**,
+then each meter style the server can feed (**Spectrum** only where it sends the
+spectrum). Save the choice to this device's SharedPreferences
+(`Kalinka.display.meters`), with Cover saved as no preference. The display
+changes it as well: a tap on the cover or the meters, or the meters button
+beside the output pill, moves to the next style. Because the display itself
+offers that, the choice is the one exception to the rule above: it applies to
+Now Playing wherever this device opens it, kiosk launch or not.
+
 **Pixel shift** is on by default. It moves the Now Playing
 foreground a few pixels once a minute. Switching it off returns the foreground
 to its original position immediately and saves the preference for this device.

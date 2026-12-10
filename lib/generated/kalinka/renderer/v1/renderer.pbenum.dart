@@ -180,6 +180,8 @@ class ControlKind extends $pb.ProtobufEnum {
   /// 12 for release_control, part of the superseded ownership lease.
   static const ControlKind CONTROL_KIND_SEEK =
       ControlKind._(13, _omitEnumNames ? '' : 'CONTROL_KIND_SEEK');
+  static const ControlKind CONTROL_KIND_METER_LEVELS =
+      ControlKind._(14, _omitEnumNames ? '' : 'CONTROL_KIND_METER_LEVELS');
 
   static const $core.List<ControlKind> values = <ControlKind>[
     CONTROL_KIND_UNSPECIFIED,
@@ -193,10 +195,11 @@ class ControlKind extends $pb.ProtobufEnum {
     CONTROL_KIND_SET_VOLUME,
     CONTROL_KIND_REQUEST_SNAPSHOT,
     CONTROL_KIND_SEEK,
+    CONTROL_KIND_METER_LEVELS,
   ];
 
   static final $core.List<ControlKind?> _byValue =
-      $pb.ProtobufEnum.$_initByValueList(values, 13);
+      $pb.ProtobufEnum.$_initByValueList(values, 14);
   static ControlKind? valueOf($core.int value) =>
       value < 0 || value >= _byValue.length ? null : _byValue[value];
 

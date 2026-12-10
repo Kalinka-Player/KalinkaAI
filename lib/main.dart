@@ -60,6 +60,9 @@ void main() async {
       'Material Design Icons',
       'Material Symbols',
     ], await rootBundle.loadString('assets/fonts/LICENSE-KalinkaIcons.txt'));
+    yield LicenseEntryWithLineBreaks([
+      'Meter faces',
+    ], await rootBundle.loadString('assets/meters/CREDITS.txt'));
   });
 
   final prefs = await SharedPreferences.getInstance();

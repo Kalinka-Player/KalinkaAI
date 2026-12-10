@@ -23,6 +23,7 @@ import 'package:kalinka/providers/display_settings_provider.dart';
 import 'package:kalinka/providers/kalinka_player_api_provider.dart';
 import 'package:kalinka/providers/kalinka_ws_api_provider.dart';
 import 'package:kalinka/providers/kiosk_provider.dart';
+import 'package:kalinka/providers/level_feed_provider.dart';
 import 'package:kalinka/providers/playback_time_provider.dart';
 import 'package:kalinka/providers/renderer_host_provider.dart';
 import 'package:kalinka/providers/renderer_provider.dart';
@@ -44,6 +45,7 @@ import 'package:kalinka/widgets/kiosk/kiosk_track_text.dart';
 import 'package:kalinka/widgets/kiosk/kiosk_volume_control.dart';
 import 'package:kalinka/widgets/kiosk/local_kiosk_host.dart';
 import 'package:kalinka/widgets/keyboard/app_keyboard_navigation.dart';
+import 'package:kalinka/widgets/meters/level_meters.dart';
 import 'package:kalinka/widgets/now_playing_content.dart';
 import 'package:kalinka/widgets/procedural_album_art.dart';
 import 'package:kalinka/widgets/transport_button.dart';
@@ -262,6 +264,8 @@ Future<_Harness> _pump(
   DeviceVolume? volume,
   Map<String, Object> preferences = const {},
   DisplayPower? displayPower,
+  bool meterLevels = false,
+  bool meterSpectrum = true,
 }) async {
   tester.view.physicalSize = size;
   tester.view.devicePixelRatio = devicePixelRatio;
@@ -280,6 +284,15 @@ Future<_Harness> _pump(
       kioskLaunchProvider.overrideWithValue(launched),
       localDisplayKioskProvider.overrideWithValue(localDisplay),
       kioskDisplayDiagonalInchesProvider.overrideWithValue(diagonalInches),
+      meterSupportProvider.overrideWith(
+        (ref) async =>
+            (levels: meterLevels, spectrum: meterLevels && meterSpectrum),
+      ),
+      levelFeedProvider.overrideWith((ref, spectrum) {
+        final feed = LevelFeed(null);
+        ref.onDispose(feed.close);
+        return feed;
+      }),
       if (displayPower != null)
         displayPowerProvider.overrideWithValue(displayPower),
       playQueueStateStoreProvider.overrideWith(() => queue),
@@ -1304,6 +1317,238 @@ void main() {
     // Elapsed and the whole length, not what is left.
     expect(find.text('1:00'), findsOneWidget);
     expect(find.text('4:00'), findsOneWidget);
+  });
+
+  group('meters', () {
+    MeterStyle? shown(WidgetTester tester) {
+      final meters = find.byType(LevelMeters);
+      return meters.evaluate().isEmpty
+          ? null
+          : tester.widget<LevelMeters>(meters).style;
+    }
+
+    testWidgets('a tap on the cover brings the meters, each tap on them the '
+        'next style, and past the last the cover again', (tester) async {
+      final h = await _pump(
+        tester,
+        _queue(PlayerStateType.playing),
+        meterLevels: true,
+      );
+      await tester.pump();
+      expect(shown(tester), isNull);
+
+      await tester.tap(find.byType(KioskCoverFlow));
+      await tester.pumpAndSettle();
+      expect(shown(tester), MeterStyle.classic);
+      expect(find.byType(KioskCoverFlow), findsNothing);
+      // The track and its controls stay at the meters' foot.
+      expect(find.text('Song 1'), findsOneWidget);
+      expect(find.byType(KioskProgressBar), findsOneWidget);
+
+      for (final next in [...MeterStyle.values.skip(1), null]) {
+        await tester.tap(find.byType(LevelMeters));
+        await tester.pumpAndSettle();
+        expect(shown(tester), next);
+      }
+      expect(find.byType(KioskCoverFlow), findsOneWidget);
+      expect(
+        h.container
+            .read(sharedPrefsProvider)
+            .getString(KioskMetersNotifier.preferenceKey),
+        isNull,
+      );
+    });
+
+    testWidgets('the style chosen is kept for the next time', (tester) async {
+      final h = await _pump(
+        tester,
+        _queue(PlayerStateType.playing),
+        meterLevels: true,
+        preferences: {KioskMetersNotifier.preferenceKey: 'night'},
+      );
+      await tester.pump();
+      expect(shown(tester), MeterStyle.night);
+      await tester.tap(find.byType(LevelMeters));
+      await tester.pumpAndSettle();
+      expect(
+        h.container
+            .read(sharedPrefsProvider)
+            .getString(KioskMetersNotifier.preferenceKey),
+        'silver',
+      );
+    });
+
+    testWidgets('a server without the spectrum steps past it, and shows the '
+        'cover for a spectrum chosen before', (tester) async {
+      await _pump(
+        tester,
+        _queue(PlayerStateType.playing),
+        meterLevels: true,
+        meterSpectrum: false,
+        preferences: {KioskMetersNotifier.preferenceKey: 'spectrum'},
+      );
+      await tester.pumpAndSettle();
+      expect(shown(tester), isNull);
+      expect(find.byType(KioskCoverFlow), findsOneWidget);
+      final seen = <MeterStyle?>[];
+      for (var i = 0; i < MeterStyle.values.length; i++) {
+        await tester.tap(
+          find.byType(
+            seen.isEmpty || seen.last == null ? KioskCoverFlow : LevelMeters,
+          ),
+        );
+        await tester.pumpAndSettle();
+        seen.add(shown(tester));
+      }
+      expect(seen, [
+        for (final style in MeterStyle.values)
+          if (!style.wantsSpectrum) style,
+        null,
+      ]);
+    });
+
+    testWidgets('a server without levels keeps the cover, and a tap on it '
+        'does nothing', (tester) async {
+      await _pump(
+        tester,
+        _queue(PlayerStateType.playing),
+        preferences: {KioskMetersNotifier.preferenceKey: 'classic'},
+      );
+      await tester.pump();
+      expect(shown(tester), isNull);
+      await tester.tap(find.byType(KioskCoverFlow));
+      await tester.pumpAndSettle();
+      expect(shown(tester), isNull);
+    });
+
+    testWidgets('the meters stand on the plain ground, not the cover\'s '
+        'colours', (tester) async {
+      await _pump(
+        tester,
+        _queue(PlayerStateType.playing),
+        meterLevels: true,
+        preferences: {KioskMetersNotifier.preferenceKey: 'classic'},
+      );
+      await tester.pumpAndSettle();
+      expect(find.byType(KioskBackdrop), findsNothing);
+    });
+
+    for (final (size, local, rate) in [
+      (const Size(3840, 2160), true, 20),
+      (const Size(1920, 1080), true, 30),
+      (const Size(3840, 2160), false, 30),
+    ]) {
+      testWidgets('on a ${size.width.toInt()}x${size.height.toInt()} '
+          '${local ? 'local display' : 'client'} the needles step at '
+          '$rate a second', (tester) async {
+        await _pump(
+          tester,
+          _queue(PlayerStateType.playing),
+          size: size,
+          localDisplay: local,
+          meterLevels: true,
+          preferences: {KioskMetersNotifier.preferenceKey: 'classic'},
+        );
+        await tester.pump();
+        expect(
+          tester.widget<LevelMeters>(find.byType(LevelMeters)).frameRate,
+          rate,
+        );
+      });
+    }
+
+    for (final size in [
+      const Size(1024, 600),
+      const Size(390, 844),
+      const Size(600, 600),
+    ]) {
+      testWidgets('a remote reaches the meters button beside the output and '
+          'steps through the styles with OK at $size', (tester) async {
+        await _pump(
+          tester,
+          _queue(PlayerStateType.playing),
+          size: size,
+          meterLevels: true,
+        );
+        await tester.pumpAndSettle();
+        Future<void> key(LogicalKeyboardKey key) async {
+          await tester.sendKeyEvent(key);
+          await tester.pumpAndSettle();
+        }
+
+        final button = find.byKey(const ValueKey('kiosk-meters'));
+        expect(button, findsOneWidget);
+        expect(await tabTo(tester, find.byType(KioskOutputPill)), isTrue);
+        await key(LogicalKeyboardKey.arrowLeft);
+        expect(focusIsOn(button), isTrue);
+        for (final next in [...MeterStyle.values, null]) {
+          await key(LogicalKeyboardKey.select);
+          expect(shown(tester), next);
+          // Still there for the next press.
+          expect(focusIsOn(button), isTrue);
+        }
+      });
+    }
+
+    testWidgets('the meters button says what shows and what is next', (
+      tester,
+    ) async {
+      await _pump(
+        tester,
+        _queue(PlayerStateType.playing),
+        meterLevels: true,
+        preferences: {
+          KioskMetersNotifier.preferenceKey: MeterStyle.values.last.name,
+        },
+      );
+      await tester.pumpAndSettle();
+      final semantics = tester.ensureSemantics();
+      expect(
+        tester.getSemantics(find.byKey(const ValueKey('kiosk-meters'))),
+        matchesSemantics(
+          label: 'Meters: ${MeterStyle.values.last.label}',
+          hint: 'Shows the cover',
+          isButton: true,
+          hasTapAction: true,
+        ),
+      );
+      semantics.dispose();
+    });
+
+    testWidgets('no meters button where the server sends no levels, nor in '
+        'standby', (tester) async {
+      await _pump(tester, _queue(PlayerStateType.playing));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('kiosk-meters')), findsNothing);
+      await _pump(tester, _queue(PlayerStateType.stopped), meterLevels: true);
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('kiosk-meters')), findsNothing);
+    });
+
+    testWidgets('standby shows its clock, not the meters', (tester) async {
+      await _pump(
+        tester,
+        _queue(PlayerStateType.stopped),
+        meterLevels: true,
+        preferences: {KioskMetersNotifier.preferenceKey: 'classic'},
+      );
+      await tester.pump();
+      expect(shown(tester), isNull);
+    });
+
+    testWidgets('over a cover that fills a small screen, a tap on it brings '
+        'the meters', (tester) async {
+      await _pump(
+        tester,
+        _queue(PlayerStateType.playing),
+        size: const Size(480, 480),
+        meterLevels: true,
+      );
+      await tester.pump();
+      await tester.tapAt(const Offset(240, 160));
+      await tester.pumpAndSettle();
+      expect(shown(tester), MeterStyle.classic);
+    });
   });
 
   testWidgets(
@@ -2493,6 +2738,31 @@ void main() {
     await tester.tap(find.byIcon(Icons.skip_next_rounded));
     await tester.pump();
     expect(h.api.sent, [const QueueCommand.next()]);
+  });
+
+  testWidgets('the touch on a resting cover that wakes the controls does '
+      'not bring the meters', (tester) async {
+    await _pump(
+      tester,
+      _queue(PlayerStateType.playing),
+      size: small,
+      meterLevels: true,
+    );
+    await tester.pump(const Duration(seconds: 11));
+    await tester.pumpAndSettle();
+    expect(find.byIcon(Icons.skip_next_rounded), findsNothing);
+
+    // Open cover, above the track's lines.
+    const cover = Offset(150, 100);
+    await tester.tapAt(cover);
+    await tester.pumpAndSettle();
+    expect(find.byIcon(Icons.skip_next_rounded), findsOneWidget);
+    expect(find.byType(LevelMeters), findsNothing);
+
+    // Awake, the cover's tap brings them.
+    await tester.tapAt(cover);
+    await tester.pumpAndSettle();
+    expect(find.byType(LevelMeters), findsOneWidget);
   });
 
   testWidgets('on a large near-square screen the controls stay up', (

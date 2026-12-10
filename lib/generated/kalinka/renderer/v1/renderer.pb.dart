@@ -36,6 +36,7 @@ enum Envelope_Payload {
   configResult,
   upgradeResult,
   playbackEvent,
+  levels,
   welcome,
   command,
   sessionOpen,
@@ -66,6 +67,7 @@ class Envelope extends $pb.GeneratedMessage {
     ConfigResult? configResult,
     UpgradeResult? upgradeResult,
     PlaybackEvent? playbackEvent,
+    Levels? levels,
     Welcome? welcome,
     Command? command,
     SessionOpen? sessionOpen,
@@ -95,6 +97,7 @@ class Envelope extends $pb.GeneratedMessage {
     if (configResult != null) result.configResult = configResult;
     if (upgradeResult != null) result.upgradeResult = upgradeResult;
     if (playbackEvent != null) result.playbackEvent = playbackEvent;
+    if (levels != null) result.levels = levels;
     if (welcome != null) result.welcome = welcome;
     if (command != null) result.command = command;
     if (sessionOpen != null) result.sessionOpen = sessionOpen;
@@ -130,6 +133,7 @@ class Envelope extends $pb.GeneratedMessage {
     1016: Envelope_Payload.configResult,
     1017: Envelope_Payload.upgradeResult,
     1018: Envelope_Payload.playbackEvent,
+    1019: Envelope_Payload.levels,
     2000: Envelope_Payload.welcome,
     2001: Envelope_Payload.command,
     2003: Envelope_Payload.sessionOpen,
@@ -160,6 +164,7 @@ class Envelope extends $pb.GeneratedMessage {
       1016,
       1017,
       1018,
+      1019,
       2000,
       2001,
       2003,
@@ -205,6 +210,8 @@ class Envelope extends $pb.GeneratedMessage {
         subBuilder: UpgradeResult.create)
     ..aOM<PlaybackEvent>(1018, _omitFieldNames ? '' : 'playbackEvent',
         subBuilder: PlaybackEvent.create)
+    ..aOM<Levels>(1019, _omitFieldNames ? '' : 'levels',
+        subBuilder: Levels.create)
     ..aOM<Welcome>(2000, _omitFieldNames ? '' : 'welcome',
         subBuilder: Welcome.create)
     ..aOM<Command>(2001, _omitFieldNames ? '' : 'command',
@@ -255,6 +262,7 @@ class Envelope extends $pb.GeneratedMessage {
   @$pb.TagNumber(1016)
   @$pb.TagNumber(1017)
   @$pb.TagNumber(1018)
+  @$pb.TagNumber(1019)
   @$pb.TagNumber(2000)
   @$pb.TagNumber(2001)
   @$pb.TagNumber(2003)
@@ -278,6 +286,7 @@ class Envelope extends $pb.GeneratedMessage {
   @$pb.TagNumber(1016)
   @$pb.TagNumber(1017)
   @$pb.TagNumber(1018)
+  @$pb.TagNumber(1019)
   @$pb.TagNumber(2000)
   @$pb.TagNumber(2001)
   @$pb.TagNumber(2003)
@@ -477,95 +486,106 @@ class Envelope extends $pb.GeneratedMessage {
   @$pb.TagNumber(1018)
   PlaybackEvent ensurePlaybackEvent() => $_ensure(16);
 
+  @$pb.TagNumber(1019)
+  Levels get levels => $_getN(17);
+  @$pb.TagNumber(1019)
+  set levels(Levels value) => $_setField(1019, value);
+  @$pb.TagNumber(1019)
+  $core.bool hasLevels() => $_has(17);
+  @$pb.TagNumber(1019)
+  void clearLevels() => $_clearField(1019);
+  @$pb.TagNumber(1019)
+  Levels ensureLevels() => $_ensure(17);
+
   /// core -> renderer: 2000-2999
   @$pb.TagNumber(2000)
-  Welcome get welcome => $_getN(17);
+  Welcome get welcome => $_getN(18);
   @$pb.TagNumber(2000)
   set welcome(Welcome value) => $_setField(2000, value);
   @$pb.TagNumber(2000)
-  $core.bool hasWelcome() => $_has(17);
+  $core.bool hasWelcome() => $_has(18);
   @$pb.TagNumber(2000)
   void clearWelcome() => $_clearField(2000);
   @$pb.TagNumber(2000)
-  Welcome ensureWelcome() => $_ensure(17);
+  Welcome ensureWelcome() => $_ensure(18);
 
   @$pb.TagNumber(2001)
-  Command get command => $_getN(18);
+  Command get command => $_getN(19);
   @$pb.TagNumber(2001)
   set command(Command value) => $_setField(2001, value);
   @$pb.TagNumber(2001)
-  $core.bool hasCommand() => $_has(18);
+  $core.bool hasCommand() => $_has(19);
   @$pb.TagNumber(2001)
   void clearCommand() => $_clearField(2001);
   @$pb.TagNumber(2001)
-  Command ensureCommand() => $_ensure(18);
+  Command ensureCommand() => $_ensure(19);
 
   @$pb.TagNumber(2003)
-  SessionOpen get sessionOpen => $_getN(19);
+  SessionOpen get sessionOpen => $_getN(20);
   @$pb.TagNumber(2003)
   set sessionOpen(SessionOpen value) => $_setField(2003, value);
   @$pb.TagNumber(2003)
-  $core.bool hasSessionOpen() => $_has(19);
+  $core.bool hasSessionOpen() => $_has(20);
   @$pb.TagNumber(2003)
   void clearSessionOpen() => $_clearField(2003);
   @$pb.TagNumber(2003)
-  SessionOpen ensureSessionOpen() => $_ensure(19);
+  SessionOpen ensureSessionOpen() => $_ensure(20);
 
   @$pb.TagNumber(2004)
-  SessionClose get sessionClose => $_getN(20);
+  SessionClose get sessionClose => $_getN(21);
   @$pb.TagNumber(2004)
   set sessionClose(SessionClose value) => $_setField(2004, value);
   @$pb.TagNumber(2004)
-  $core.bool hasSessionClose() => $_has(20);
+  $core.bool hasSessionClose() => $_has(21);
   @$pb.TagNumber(2004)
   void clearSessionClose() => $_clearField(2004);
   @$pb.TagNumber(2004)
-  SessionClose ensureSessionClose() => $_ensure(20);
+  SessionClose ensureSessionClose() => $_ensure(21);
 
   @$pb.TagNumber(2005)
-  ConfigRequest get configRequest => $_getN(21);
+  ConfigRequest get configRequest => $_getN(22);
   @$pb.TagNumber(2005)
   set configRequest(ConfigRequest value) => $_setField(2005, value);
   @$pb.TagNumber(2005)
-  $core.bool hasConfigRequest() => $_has(21);
+  $core.bool hasConfigRequest() => $_has(22);
   @$pb.TagNumber(2005)
   void clearConfigRequest() => $_clearField(2005);
   @$pb.TagNumber(2005)
-  ConfigRequest ensureConfigRequest() => $_ensure(21);
+  ConfigRequest ensureConfigRequest() => $_ensure(22);
 
   @$pb.TagNumber(2006)
-  ConfigUpdate get configUpdate => $_getN(22);
+  ConfigUpdate get configUpdate => $_getN(23);
   @$pb.TagNumber(2006)
   set configUpdate(ConfigUpdate value) => $_setField(2006, value);
   @$pb.TagNumber(2006)
-  $core.bool hasConfigUpdate() => $_has(22);
+  $core.bool hasConfigUpdate() => $_has(23);
   @$pb.TagNumber(2006)
   void clearConfigUpdate() => $_clearField(2006);
   @$pb.TagNumber(2006)
-  ConfigUpdate ensureConfigUpdate() => $_ensure(22);
+  ConfigUpdate ensureConfigUpdate() => $_ensure(23);
 
   @$pb.TagNumber(2007)
-  Upgrade get upgrade => $_getN(23);
+  Upgrade get upgrade => $_getN(24);
   @$pb.TagNumber(2007)
   set upgrade(Upgrade value) => $_setField(2007, value);
   @$pb.TagNumber(2007)
-  $core.bool hasUpgrade() => $_has(23);
+  $core.bool hasUpgrade() => $_has(24);
   @$pb.TagNumber(2007)
   void clearUpgrade() => $_clearField(2007);
   @$pb.TagNumber(2007)
-  Upgrade ensureUpgrade() => $_ensure(23);
+  Upgrade ensureUpgrade() => $_ensure(24);
 
   /// either direction
   @$pb.TagNumber(3000)
-  Goodbye get goodbye => $_getN(24);
+  Goodbye get goodbye => $_getN(25);
   @$pb.TagNumber(3000)
   set goodbye(Goodbye value) => $_setField(3000, value);
   @$pb.TagNumber(3000)
-  $core.bool hasGoodbye() => $_has(24);
+  $core.bool hasGoodbye() => $_has(25);
   @$pb.TagNumber(3000)
   void clearGoodbye() => $_clearField(3000);
   @$pb.TagNumber(3000)
-  Goodbye ensureGoodbye() => $_ensure(24);
+  Goodbye ensureGoodbye() => $_ensure(25);
 }
 
 class ProtocolVersionRange extends $pb.GeneratedMessage {
@@ -1079,13 +1099,119 @@ class SignalPath extends $pb.GeneratedMessage {
   void clearLatencyMs() => $_clearField(2);
 }
 
-enum PlaybackEvent_Kind { clipping, notSet }
-
 /// Something that happened during playback, sent as it happens. Unlike
 /// PlaybackStateChanged it states nothing that lasts, so no snapshot repeats it,
 /// and unlike PlaybackError it does not stop playback. A run of one kind is sent
 /// as one event at most twice a second, carrying the latest of it. A Core
 /// ignores a kind it does not know.
+/// What plays, measured after the DSP and before the volume, in consecutive
+/// windows, oldest first. Sent while the session asks for it (MeterLevels),
+/// each message shortly before its last window is heard; nothing is sent while
+/// nothing plays, nor for DSD left as DSD.
+class Levels extends $pb.GeneratedMessage {
+  factory Levels({
+    $core.int? windowUs,
+    $core.Iterable<$core.double>? peak,
+    $core.Iterable<$core.double>? rms,
+    $core.int? bands,
+    $core.List<$core.int>? spectrum,
+  }) {
+    final result = create();
+    if (windowUs != null) result.windowUs = windowUs;
+    if (peak != null) result.peak.addAll(peak);
+    if (rms != null) result.rms.addAll(rms);
+    if (bands != null) result.bands = bands;
+    if (spectrum != null) result.spectrum = spectrum;
+    return result;
+  }
+
+  Levels._();
+
+  factory Levels.fromBuffer($core.List<$core.int> data,
+          [$pb.ExtensionRegistry registry = $pb.ExtensionRegistry.EMPTY]) =>
+      create()..mergeFromBuffer(data, registry);
+  factory Levels.fromJson($core.String json,
+          [$pb.ExtensionRegistry registry = $pb.ExtensionRegistry.EMPTY]) =>
+      create()..mergeFromJson(json, registry);
+
+  static final $pb.BuilderInfo _i = $pb.BuilderInfo(
+      _omitMessageNames ? '' : 'Levels',
+      package:
+          const $pb.PackageName(_omitMessageNames ? '' : 'kalinka.renderer.v1'),
+      createEmptyInstance: create)
+    ..aI(1, _omitFieldNames ? '' : 'windowUs', fieldType: $pb.PbFieldType.OU3)
+    ..p<$core.double>(2, _omitFieldNames ? '' : 'peak', $pb.PbFieldType.KF)
+    ..p<$core.double>(3, _omitFieldNames ? '' : 'rms', $pb.PbFieldType.KF)
+    ..aI(4, _omitFieldNames ? '' : 'bands', fieldType: $pb.PbFieldType.OU3)
+    ..a<$core.List<$core.int>>(
+        5, _omitFieldNames ? '' : 'spectrum', $pb.PbFieldType.OY)
+    ..hasRequiredFields = false;
+
+  @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
+  Levels clone() => deepCopy();
+  @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
+  Levels copyWith(void Function(Levels) updates) =>
+      super.copyWith((message) => updates(message as Levels)) as Levels;
+
+  @$core.override
+  $pb.BuilderInfo get info_ => _i;
+
+  @$core.pragma('dart2js:noInline')
+  static Levels create() => Levels._();
+  @$core.override
+  Levels createEmptyInstance() => create();
+  @$core.pragma('dart2js:noInline')
+  static Levels getDefault() =>
+      _defaultInstance ??= $pb.GeneratedMessage.$_defaultFor<Levels>(create);
+  static Levels? _defaultInstance;
+
+  /// How long each window lasts.
+  @$pb.TagNumber(1)
+  $core.int get windowUs => $_getIZ(0);
+  @$pb.TagNumber(1)
+  set windowUs($core.int value) => $_setUnsignedInt32(0, value);
+  @$pb.TagNumber(1)
+  $core.bool hasWindowUs() => $_has(0);
+  @$pb.TagNumber(1)
+  void clearWindowUs() => $_clearField(1);
+
+  /// Per window, left then right: the largest sample magnitude, 1.0 being full
+  /// scale. A mono source reads the same on both.
+  @$pb.TagNumber(2)
+  $pb.PbList<$core.double> get peak => $_getList(1);
+
+  /// Per window, left then right: the root mean square, 1.0 being a full-scale
+  /// square wave.
+  @$pb.TagNumber(3)
+  $pb.PbList<$core.double> get rms => $_getList(2);
+
+  /// How many bands each window's spectrum has; none unless MeterLevels asks
+  /// for the spectrum. The bands are third octaves, the first centred on
+  /// 1 kHz × 2^(-17/3) (20 Hz) and each next a third of an octave higher.
+  @$pb.TagNumber(4)
+  $core.int get bands => $_getIZ(3);
+  @$pb.TagNumber(4)
+  set bands($core.int value) => $_setUnsignedInt32(3, value);
+  @$pb.TagNumber(4)
+  $core.bool hasBands() => $_has(3);
+  @$pb.TagNumber(4)
+  void clearBands() => $_clearField(4);
+
+  /// Per window, band after band: the spectrum of left and right mixed to mono
+  /// over about the last 85 ms, each band's level in half-dB steps below full
+  /// scale, 0 for a full-scale sine inside it and 255 for -127.5 dB or less.
+  @$pb.TagNumber(5)
+  $core.List<$core.int> get spectrum => $_getN(4);
+  @$pb.TagNumber(5)
+  set spectrum($core.List<$core.int> value) => $_setBytes(4, value);
+  @$pb.TagNumber(5)
+  $core.bool hasSpectrum() => $_has(4);
+  @$pb.TagNumber(5)
+  void clearSpectrum() => $_clearField(5);
+}
+
+enum PlaybackEvent_Kind { clipping, notSet }
+
 class PlaybackEvent extends $pb.GeneratedMessage {
   factory PlaybackEvent({
     $core.String? sourceToken,
@@ -1951,11 +2077,15 @@ class Capabilities extends $pb.GeneratedMessage {
     $core.bool? dsd,
     $core.int? livePcm,
     DspCapabilities? dsp,
+    $core.bool? levels,
+    $core.bool? spectrum,
   }) {
     final result = create();
     if (dsd != null) result.dsd = dsd;
     if (livePcm != null) result.livePcm = livePcm;
     if (dsp != null) result.dsp = dsp;
+    if (levels != null) result.levels = levels;
+    if (spectrum != null) result.spectrum = spectrum;
     return result;
   }
 
@@ -1977,6 +2107,8 @@ class Capabilities extends $pb.GeneratedMessage {
     ..aI(2, _omitFieldNames ? '' : 'livePcm', fieldType: $pb.PbFieldType.OU3)
     ..aOM<DspCapabilities>(3, _omitFieldNames ? '' : 'dsp',
         subBuilder: DspCapabilities.create)
+    ..aOB(4, _omitFieldNames ? '' : 'levels')
+    ..aOB(5, _omitFieldNames ? '' : 'spectrum')
     ..hasRequiredFields = false;
 
   @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
@@ -2030,6 +2162,26 @@ class Capabilities extends $pb.GeneratedMessage {
   void clearDsp() => $_clearField(3);
   @$pb.TagNumber(3)
   DspCapabilities ensureDsp() => $_ensure(2);
+
+  /// Sends Levels while a session asks for them.
+  @$pb.TagNumber(4)
+  $core.bool get levels => $_getBF(3);
+  @$pb.TagNumber(4)
+  set levels($core.bool value) => $_setBool(3, value);
+  @$pb.TagNumber(4)
+  $core.bool hasLevels() => $_has(3);
+  @$pb.TagNumber(4)
+  void clearLevels() => $_clearField(4);
+
+  /// Levels carry the spectrum when MeterLevels asks for it.
+  @$pb.TagNumber(5)
+  $core.bool get spectrum => $_getBF(4);
+  @$pb.TagNumber(5)
+  set spectrum($core.bool value) => $_setBool(4, value);
+  @$pb.TagNumber(5)
+  $core.bool hasSpectrum() => $_has(4);
+  @$pb.TagNumber(5)
+  void clearSpectrum() => $_clearField(5);
 }
 
 class DspCapabilities extends $pb.GeneratedMessage {
@@ -2623,6 +2775,7 @@ enum Command_Op {
   setVolume,
   requestSnapshot,
   seek,
+  meterLevels,
   notSet
 }
 
@@ -2638,6 +2791,7 @@ class Command extends $pb.GeneratedMessage {
     SetVolume? setVolume,
     RequestSnapshot? requestSnapshot,
     Seek? seek,
+    MeterLevels? meterLevels,
   }) {
     final result = create();
     if (setSource != null) result.setSource = setSource;
@@ -2650,6 +2804,7 @@ class Command extends $pb.GeneratedMessage {
     if (setVolume != null) result.setVolume = setVolume;
     if (requestSnapshot != null) result.requestSnapshot = requestSnapshot;
     if (seek != null) result.seek = seek;
+    if (meterLevels != null) result.meterLevels = meterLevels;
     return result;
   }
 
@@ -2673,6 +2828,7 @@ class Command extends $pb.GeneratedMessage {
     17: Command_Op.setVolume,
     18: Command_Op.requestSnapshot,
     22: Command_Op.seek,
+    23: Command_Op.meterLevels,
     0: Command_Op.notSet
   };
   static final $pb.BuilderInfo _i = $pb.BuilderInfo(
@@ -2680,7 +2836,7 @@ class Command extends $pb.GeneratedMessage {
       package:
           const $pb.PackageName(_omitMessageNames ? '' : 'kalinka.renderer.v1'),
       createEmptyInstance: create)
-    ..oo(0, [10, 11, 12, 13, 14, 15, 16, 17, 18, 22])
+    ..oo(0, [10, 11, 12, 13, 14, 15, 16, 17, 18, 22, 23])
     ..aOM<SetSource>(10, _omitFieldNames ? '' : 'setSource',
         subBuilder: SetSource.create)
     ..aOM<EnqueueSource>(11, _omitFieldNames ? '' : 'enqueueSource',
@@ -2698,6 +2854,8 @@ class Command extends $pb.GeneratedMessage {
     ..aOM<RequestSnapshot>(18, _omitFieldNames ? '' : 'requestSnapshot',
         subBuilder: RequestSnapshot.create)
     ..aOM<Seek>(22, _omitFieldNames ? '' : 'seek', subBuilder: Seek.create)
+    ..aOM<MeterLevels>(23, _omitFieldNames ? '' : 'meterLevels',
+        subBuilder: MeterLevels.create)
     ..hasRequiredFields = false;
 
   @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
@@ -2728,6 +2886,7 @@ class Command extends $pb.GeneratedMessage {
   @$pb.TagNumber(17)
   @$pb.TagNumber(18)
   @$pb.TagNumber(22)
+  @$pb.TagNumber(23)
   Command_Op whichOp() => _Command_OpByTag[$_whichOneof(0)]!;
   @$pb.TagNumber(10)
   @$pb.TagNumber(11)
@@ -2739,6 +2898,7 @@ class Command extends $pb.GeneratedMessage {
   @$pb.TagNumber(17)
   @$pb.TagNumber(18)
   @$pb.TagNumber(22)
+  @$pb.TagNumber(23)
   void clearOp() => $_clearField($_whichOneof(0));
 
   @$pb.TagNumber(10)
@@ -2850,6 +3010,17 @@ class Command extends $pb.GeneratedMessage {
   void clearSeek() => $_clearField(22);
   @$pb.TagNumber(22)
   Seek ensureSeek() => $_ensure(9);
+
+  @$pb.TagNumber(23)
+  MeterLevels get meterLevels => $_getN(10);
+  @$pb.TagNumber(23)
+  set meterLevels(MeterLevels value) => $_setField(23, value);
+  @$pb.TagNumber(23)
+  $core.bool hasMeterLevels() => $_has(10);
+  @$pb.TagNumber(23)
+  void clearMeterLevels() => $_clearField(23);
+  @$pb.TagNumber(23)
+  MeterLevels ensureMeterLevels() => $_ensure(10);
 }
 
 /// Play this source now, replacing the queue. AudioPlayer::append() plus removal
@@ -3330,6 +3501,75 @@ class Seek extends $pb.GeneratedMessage {
   $core.bool hasPositionMs() => $_has(0);
   @$pb.TagNumber(1)
   void clearPositionMs() => $_clearField(1);
+}
+
+/// Send Levels for as long as this stays on; the session's end turns it off.
+class MeterLevels extends $pb.GeneratedMessage {
+  factory MeterLevels({
+    $core.bool? enabled,
+    $core.bool? spectrum,
+  }) {
+    final result = create();
+    if (enabled != null) result.enabled = enabled;
+    if (spectrum != null) result.spectrum = spectrum;
+    return result;
+  }
+
+  MeterLevels._();
+
+  factory MeterLevels.fromBuffer($core.List<$core.int> data,
+          [$pb.ExtensionRegistry registry = $pb.ExtensionRegistry.EMPTY]) =>
+      create()..mergeFromBuffer(data, registry);
+  factory MeterLevels.fromJson($core.String json,
+          [$pb.ExtensionRegistry registry = $pb.ExtensionRegistry.EMPTY]) =>
+      create()..mergeFromJson(json, registry);
+
+  static final $pb.BuilderInfo _i = $pb.BuilderInfo(
+      _omitMessageNames ? '' : 'MeterLevels',
+      package:
+          const $pb.PackageName(_omitMessageNames ? '' : 'kalinka.renderer.v1'),
+      createEmptyInstance: create)
+    ..aOB(1, _omitFieldNames ? '' : 'enabled')
+    ..aOB(2, _omitFieldNames ? '' : 'spectrum')
+    ..hasRequiredFields = false;
+
+  @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
+  MeterLevels clone() => deepCopy();
+  @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
+  MeterLevels copyWith(void Function(MeterLevels) updates) =>
+      super.copyWith((message) => updates(message as MeterLevels))
+          as MeterLevels;
+
+  @$core.override
+  $pb.BuilderInfo get info_ => _i;
+
+  @$core.pragma('dart2js:noInline')
+  static MeterLevels create() => MeterLevels._();
+  @$core.override
+  MeterLevels createEmptyInstance() => create();
+  @$core.pragma('dart2js:noInline')
+  static MeterLevels getDefault() => _defaultInstance ??=
+      $pb.GeneratedMessage.$_defaultFor<MeterLevels>(create);
+  static MeterLevels? _defaultInstance;
+
+  @$pb.TagNumber(1)
+  $core.bool get enabled => $_getBF(0);
+  @$pb.TagNumber(1)
+  set enabled($core.bool value) => $_setBool(0, value);
+  @$pb.TagNumber(1)
+  $core.bool hasEnabled() => $_has(0);
+  @$pb.TagNumber(1)
+  void clearEnabled() => $_clearField(1);
+
+  /// With the spectrum (Levels.spectrum), where Capabilities.spectrum says so.
+  @$pb.TagNumber(2)
+  $core.bool get spectrum => $_getBF(1);
+  @$pb.TagNumber(2)
+  set spectrum($core.bool value) => $_setBool(1, value);
+  @$pb.TagNumber(2)
+  $core.bool hasSpectrum() => $_has(1);
+  @$pb.TagNumber(2)
+  void clearSpectrum() => $_clearField(2);
 }
 
 /// The one thing a command can be answered with, and only when the renderer

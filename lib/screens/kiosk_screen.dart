@@ -13,6 +13,7 @@ import '../providers/connection_state_provider.dart';
 import '../providers/display_settings_provider.dart';
 import '../providers/kalinka_ws_api_provider.dart';
 import '../providers/kiosk_provider.dart';
+import '../providers/level_feed_provider.dart';
 import '../providers/now_playing_provider.dart';
 import '../providers/renderer_provider.dart';
 import '../providers/source_modules_provider.dart';
@@ -32,6 +33,7 @@ import '../widgets/kiosk/kiosk_track_text.dart';
 import '../widgets/kiosk/kiosk_transport.dart';
 import '../widgets/kiosk/kiosk_volume_control.dart';
 import '../widgets/measure_size.dart';
+import '../widgets/meters/level_meters.dart';
 import '../widgets/source_badge.dart' show sourceBadgeVisible;
 import '../widgets/transport_button.dart';
 
@@ -385,6 +387,12 @@ class _KioskScreenState extends ConsumerState<KioskScreen> {
 
   void _exit() => ref.read(kioskProvider.notifier).exit();
 
+  /// From the cover to each meter style the server can feed in turn, and
+  /// back to the cover.
+  void _nextView() => ref
+      .read(kioskMetersProvider.notifier)
+      .next(ref.read(meterStylesProvider));
+
   @override
   Widget build(BuildContext context) {
     final track = ref.watch(
@@ -413,6 +421,12 @@ class _KioskScreenState extends ConsumerState<KioskScreen> {
     );
     // Stopped is standby too: the queue ran out, or someone pressed stop.
     final standby = track == null || stopped;
+    // Meters in place of the cover, in a style the server can feed.
+    final styles = ref.watch(meterStylesProvider);
+    final metersOffered = styles.isNotEmpty;
+    final chosen = ref.watch(kioskMetersProvider);
+    final meters = !standby && styles.contains(chosen) ? chosen : null;
+    final onArtTap = metersOffered ? _nextView : null;
     final urls = ref.read(urlResolverProvider);
     final imagePath = standby ? null : track.largeImage;
     final coverUrl = imagePath == null ? null : urls.abs(imagePath);
@@ -470,7 +484,8 @@ class _KioskScreenState extends ConsumerState<KioskScreen> {
               builder: (context, constraints) {
                 final layout = _layoutFor(constraints.biggest);
                 final scale = _scaleFor(layout, constraints.biggest);
-                final fill = layout == _Layout.fill && !standby;
+                final fill =
+                    layout == _Layout.fill && !standby && meters == null;
                 final small = _isSmall(constraints.biggest);
                 final header = _headerScale(layout, scale);
                 // On a small screen the controls come and go; elsewhere they
@@ -498,17 +513,29 @@ class _KioskScreenState extends ConsumerState<KioskScreen> {
                 final Widget background;
                 if (standby) {
                   background = const KioskStandbyBackdrop();
+                } else if (meters != null) {
+                  // The meters are the picture. Over the plain ground a frame
+                  // only clears the screen before drawing them, where a
+                  // backdrop would be one more screenful to draw at each.
+                  background = const SizedBox.expand(key: ValueKey('meters'));
                 } else if (fill) {
                   background = KeyedSubtree(
                     key: const ValueKey('fill'),
                     child: AwayDim(
                       away: away,
-                      child: _FillArt(
-                        trackId: track.id,
-                        imageUrl: coverUrl,
-                        infoHeight: _infoHeight,
-                        bottomInset: _fillPadding(scale).bottom + insets.bottom,
-                        screenHeight: constraints.maxHeight,
+                      child: GestureDetector(
+                        behavior: HitTestBehavior.opaque,
+                        // Under the content's IgnorePointer's reach: the
+                        // touch that wakes the display only wakes it.
+                        onTap: _dimmed || !controlsUp ? null : onArtTap,
+                        child: _FillArt(
+                          trackId: track.id,
+                          imageUrl: coverUrl,
+                          infoHeight: _infoHeight,
+                          bottomInset:
+                              _fillPadding(scale).bottom + insets.bottom,
+                          screenHeight: constraints.maxHeight,
+                        ),
                       ),
                     ),
                   );
@@ -544,6 +571,9 @@ class _KioskScreenState extends ConsumerState<KioskScreen> {
                             showHome: showHome,
                             controlsUp: controlsUp,
                             away: away,
+                            meters: meters,
+                            metersOffered: metersOffered && !standby,
+                            onArtTap: onArtTap,
                             onOutputTap: volume || outputs
                                 ? _openOutputs
                                 : null,
@@ -669,6 +699,9 @@ class _KioskScreenState extends ConsumerState<KioskScreen> {
     required bool showHome,
     required bool controlsUp,
     required bool away,
+    required MeterStyle? meters,
+    required bool metersOffered,
+    required VoidCallback? onArtTap,
     required VoidCallback? onOutputTap,
   }) {
     double s(double v) => v * scale;
@@ -700,7 +733,7 @@ class _KioskScreenState extends ConsumerState<KioskScreen> {
       shadowed: fill,
     );
     // Where it plays, and what the output panel hangs from.
-    final output = CompositedTransformTarget(
+    final pill = CompositedTransformTarget(
       link: _pillLink,
       child: KioskOutputPill(
         focusNode: _outputFocus,
@@ -708,8 +741,38 @@ class _KioskScreenState extends ConsumerState<KioskScreen> {
         onTap: onOutputTap,
       ),
     );
+    // Beside it, the way a remote steps from the cover through the meters.
+    final output = metersOffered
+        ? Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              _MetersButton(
+                scale: _pillScale(layout, scale),
+                showing: meters,
+                next: nextMeterStyle(meters, ref.watch(meterStylesProvider)),
+                onTap: _nextView,
+              ),
+              SizedBox(width: _pillScale(layout, scale) * 12),
+              Flexible(child: pill),
+            ],
+          )
+        : pill;
     final content = track == null
         ? _StandbyView(key: const ValueKey('standby'), scale: scale)
+        : meters != null
+        ? AwayDim(
+            key: const ValueKey('meters'),
+            away: away,
+            child: _MetersView(
+              track: track,
+              style: meters,
+              layout: layout,
+              scale: scale,
+              away: away,
+              onSkip: _skip,
+              onTap: _nextView,
+            ),
+          )
         : AwayDim(
             key: const ValueKey('playing'),
             away: away,
@@ -722,6 +785,7 @@ class _KioskScreenState extends ConsumerState<KioskScreen> {
               controlsUp: controlsUp,
               away: away,
               onSkip: _skip,
+              onArtTap: onArtTap,
               onInfoHeight: _onInfoHeight,
             ),
           );
@@ -862,6 +926,9 @@ class _PlayingView extends ConsumerWidget {
   /// Skips a track, +1 next or -1 previous.
   final ValueChanged<int> onSkip;
 
+  /// The cover was tapped: the meters take its place.
+  final VoidCallback? onArtTap;
+
   /// Over a cover that fills the screen: how tall the track and its
   /// controls stand, each time that changes.
   final ValueChanged<double>? onInfoHeight;
@@ -875,26 +942,14 @@ class _PlayingView extends ConsumerWidget {
     required this.controlsUp,
     required this.away,
     required this.onSkip,
+    this.onArtTap,
     this.onInfoHeight,
   });
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     double s(double v) => v * scale;
-    final sourceId = sourceOfId(track.id);
-    final album = track.album?.trim();
-    final artist = track.artist?.trim();
-    final lines = KioskTrackLines(
-      trackId: track.id,
-      title: track.title,
-      artist: artist == null || artist.isEmpty ? null : artist,
-      album: album == null || album.isEmpty
-          ? null
-          : (track.year != null ? '$album · ${track.year}' : album),
-      stream: _stream(ref, sourceId),
-      // The tile shows where the player's badge would.
-      source: sourceBadgeVisible(ref, track.id) ? sourceId : null,
-    );
+    final lines = _trackLines(ref, track);
     final durationMs = ref.watch(nowPlayingDurationMsProvider);
     // On Pi 4 the 3D turn's median frame interval was 17 ms at 1080p and
     // 33 ms at 1440p. Rotation and UI scaling don't change the pixel budget.
@@ -920,12 +975,15 @@ class _PlayingView extends ConsumerWidget {
         ),
       ),
     );
-    Widget cover(double size) => KioskCoverFlow(
-      trackId: track.id,
-      imageUrl: largeImage,
-      size: size,
-      direction: direction,
-      confined: useWipe,
+    Widget cover(double size) => GestureDetector(
+      onTap: onArtTap,
+      child: KioskCoverFlow(
+        trackId: track.id,
+        imageUrl: largeImage,
+        size: size,
+        direction: direction,
+        confined: useWipe,
+      ),
     );
 
     switch (layout) {
@@ -1048,24 +1106,121 @@ class _PlayingView extends ConsumerWidget {
         );
     }
   }
+}
 
-  /// `Qobuz · FLAC 24-bit • 96 kHz`, or null before anything is known.
-  String? _stream(WidgetRef ref, String? sourceId) {
-    final stream = ref.watch(
-      playerStateProvider.select(
-        (s) => (
-          mime: audioFormatLabel(s.mimeType, audioCodec: s.audioCodec),
-          quality: audioQualityLabel(s.audioInfo),
-        ),
-      ),
-    );
-    final sourceTitle = sourceId == null
+/// What the track text shows for [track].
+KioskTrackLines _trackLines(WidgetRef ref, _TrackView track) {
+  final sourceId = sourceOfId(track.id);
+  final album = track.album?.trim();
+  final artist = track.artist?.trim();
+  return KioskTrackLines(
+    trackId: track.id,
+    title: track.title,
+    artist: artist == null || artist.isEmpty ? null : artist,
+    album: album == null || album.isEmpty
         ? null
-        : ref.watch(
-            sourceDisplayInfoProvider.select((m) => m[sourceId]?.title),
-          );
-    final line = streamAttribution(sourceTitle, stream.mime, stream.quality);
-    return line.isEmpty ? null : line;
+        : (track.year != null ? '$album · ${track.year}' : album),
+    stream: _stream(ref, sourceId),
+    // The tile shows where the player's badge would.
+    source: sourceBadgeVisible(ref, track.id) ? sourceId : null,
+  );
+}
+
+/// `Qobuz · FLAC 24-bit • 96 kHz`, or null before anything is known.
+String? _stream(WidgetRef ref, String? sourceId) {
+  final stream = ref.watch(
+    playerStateProvider.select(
+      (s) => (
+        mime: audioFormatLabel(s.mimeType, audioCodec: s.audioCodec),
+        quality: audioQualityLabel(s.audioInfo),
+      ),
+    ),
+  );
+  final sourceTitle = sourceId == null
+      ? null
+      : ref.watch(sourceDisplayInfoProvider.select((m) => m[sourceId]?.title));
+  final line = streamAttribution(sourceTitle, stream.mime, stream.quality);
+  return line.isEmpty ? null : line;
+}
+
+/// The meters in place of the cover, across the screen, with the track,
+/// the progress and the controls at their foot. A tap on the meters moves to
+/// the next style, and past the last back to the cover.
+class _MetersView extends ConsumerWidget {
+  final _TrackView track;
+  final MeterStyle style;
+  final _Layout layout;
+  final double scale;
+
+  /// The server is away: the controls take no input.
+  final bool away;
+
+  /// Skips a track, +1 next or -1 previous.
+  final ValueChanged<int> onSkip;
+  final VoidCallback onTap;
+
+  const _MetersView({
+    required this.track,
+    required this.style,
+    required this.layout,
+    required this.scale,
+    required this.away,
+    required this.onSkip,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    double s(double v) => v * scale;
+    final fill = layout == _Layout.fill;
+    // A Pi 4 draws a 4K screen at about 30 frames a second: past 1440p on
+    // its own display the needles step at 20, leaving it room for the rest.
+    final pixels =
+        MediaQuery.sizeOf(context) * MediaQuery.devicePixelRatioOf(context);
+    final local = ref.watch(localDisplayKioskProvider);
+    final count = pixels.width.round() * pixels.height.round();
+    return Column(
+      children: [
+        Expanded(
+          child: GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onTap: onTap,
+            child: LevelMeters(
+              style: style,
+              frameRate: local && count > 2560 * 1440 ? 20 : 30,
+            ),
+          ),
+        ),
+        SizedBox(height: s(14)),
+        KioskTrackText(
+          lines: _trackLines(ref, track),
+          scale: switch (layout) {
+            _Layout.fill => s(1.5),
+            _Layout.stack => s(1.1),
+            _Layout.side => s(1.3),
+          },
+          centred: true,
+          compact: true,
+          slideTogether: local && count > 1920 * 1080,
+        ),
+        SizedBox(height: s(12)),
+        KioskProgressBar(
+          durationMs: ref.watch(nowPlayingDurationMsProvider),
+          scale: fill ? math.max(scale * 0.8, 0.62) : scale,
+        ),
+        SizedBox(height: s(4)),
+        AwayLock(
+          away: away,
+          child: FittedBox(
+            fit: BoxFit.scaleDown,
+            child: KioskTransport(
+              scale: fill ? math.max(scale * 0.9, 0.6) : scale,
+              onSkip: onSkip,
+            ),
+          ),
+        ),
+      ],
+    );
   }
 }
 
@@ -1359,6 +1514,66 @@ class _ResumeButton extends ConsumerWidget {
                 ),
               ],
             ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Steps Now Playing from the cover through each meter style the server can
+/// feed and back to the cover, as a tap on the cover or the meters does,
+/// where a remote's arrows and OK reach it. On screen all session, so
+/// neutral: while meters show, its ring is lit rather than tinted.
+class _MetersButton extends StatelessWidget {
+  final double scale;
+
+  /// The meters showing, or null over the cover.
+  final MeterStyle? showing;
+
+  /// What a press shows next, null being the cover.
+  final MeterStyle? next;
+  final VoidCallback onTap;
+
+  const _MetersButton({
+    required this.scale,
+    required this.showing,
+    required this.next,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final showing = this.showing;
+    final next = this.next;
+    final textGrowth = MediaQuery.textScalerOf(context).scale(16) / 16;
+    final diameter = math.max(48 * scale, 44.0) * textGrowth;
+    return Semantics(
+      container: true,
+      label: showing == null ? 'Meters' : 'Meters: ${showing.label}',
+      hint: next == null ? 'Shows the cover' : 'Shows ${next.label}',
+      button: true,
+      onTap: onTap,
+      excludeSemantics: true,
+      child: DecoratedBox(
+        key: const ValueKey('kiosk-meters'),
+        position: DecorationPosition.foreground,
+        decoration: BoxDecoration(
+          shape: BoxShape.circle,
+          border: Border.all(
+            color: KalinkaColors.textPrimary.withValues(
+              alpha: showing == null ? 0.14 : 0.7,
+            ),
+          ),
+        ),
+        child: TransportButton(
+          hitDiameter: diameter,
+          background: Colors.black.withValues(alpha: 0.36),
+          onTap: onTap,
+          child: Icon(
+            Icons.speed_rounded,
+            size: diameter * 0.54,
+            color: KalinkaColors.textPrimary,
           ),
         ),
       ),

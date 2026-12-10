@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../providers/display_power_provider.dart';
 import '../providers/display_settings_provider.dart';
 import '../providers/kiosk_provider.dart';
+import '../providers/level_feed_provider.dart';
 import '../providers/on_screen_keyboard_provider.dart';
 import '../providers/settings_provider.dart';
 import '../theme/app_theme.dart';
@@ -41,25 +42,28 @@ class DisplaySettingsSection extends ConsumerWidget {
       key: const ValueKey('display-settings'),
       children: [
         if (timeouts) ...[
-          _TimeoutRow(
+          _MenuRow<int>(
             label: 'Return to now playing',
             help: 'After inactivity.',
             value: settings.kioskSeconds,
             choices: const [15, 30, 60, 120],
+            describe: _durationLabel,
             fieldKey: const ValueKey('display-kiosk-seconds'),
             onChanged: notifier.setKioskSeconds,
           ),
-          _TimeoutRow(
+          _MenuRow<int>(
             label: 'Blank screen after',
             help: 'While paused or stopped.',
             status: powerNote,
             value: settings.blankSeconds,
             choices: const [0, 300, 600, 900, 1800],
+            describe: _durationLabel,
             fieldKey: const ValueKey('display-blank-seconds'),
             onChanged: notifier.setBlankSeconds,
           ),
         ],
         const _TimeFormatRow(),
+        if (ref.watch(meterStylesProvider).isNotEmpty) const _NowPlayingRow(),
         _SwitchRow(
           label: 'Pixel shift',
           help: 'Shift Now Playing once a minute to reduce burn-in.',
@@ -119,6 +123,32 @@ class _TimeFormatRow extends ConsumerWidget {
   }
 }
 
+/// The cover, or the meters in one of the styles the server can feed.
+class _NowPlayingRow extends ConsumerWidget {
+  static const _cover = 'cover';
+
+  const _NowPlayingRow();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final styles = ref.watch(meterStylesProvider);
+    final chosen = ref.watch(kioskMetersProvider);
+    final shown = styles.contains(chosen) ? chosen!.name : _cover;
+    return _MenuRow<String>(
+      label: 'Now Playing shows',
+      help: 'Tap the cover, the meters or the meters button to switch.',
+      value: shown,
+      choices: [_cover, for (final style in styles) style.name],
+      describe: (choice) =>
+          MeterStyle.values.asNameMap()[choice]?.label ?? 'Cover',
+      fieldKey: const ValueKey('display-now-playing'),
+      onChanged: (choice) => ref
+          .read(kioskMetersProvider.notifier)
+          .set(MeterStyle.values.asNameMap()[choice]),
+    );
+  }
+}
+
 class _SwitchRow extends StatelessWidget {
   final String label;
   final String help;
@@ -146,30 +176,28 @@ class _SwitchRow extends StatelessWidget {
   );
 }
 
-class _TimeoutRow extends StatelessWidget {
+/// A setting chosen from [choices] in an anchored menu, each shown as
+/// [describe] puts it.
+class _MenuRow<T extends Object> extends StatelessWidget {
   final String label;
   final String help;
   final String? status;
-  final int value;
-  final List<int> choices;
+  final T value;
+  final List<T> choices;
+  final String Function(T) describe;
   final Key fieldKey;
-  final Future<void> Function(int) onChanged;
+  final Future<void> Function(T) onChanged;
 
-  const _TimeoutRow({
+  const _MenuRow({
     required this.label,
     required this.help,
     this.status,
     required this.value,
     required this.choices,
+    required this.describe,
     required this.fieldKey,
     required this.onChanged,
   });
-
-  String _durationLabel(int seconds) {
-    if (seconds == 0) return 'Off';
-    if (seconds % 60 == 0) return '${seconds ~/ 60} min';
-    return '$seconds s';
-  }
 
   @override
   Widget build(BuildContext context) => LayoutBuilder(
@@ -194,7 +222,7 @@ class _TimeoutRow extends StatelessWidget {
             ),
             clipBehavior: Clip.antiAlias,
             child: DialogScrollScope(
-              child: PopupMenuButton<int>(
+              child: PopupMenuButton<T>(
                 key: fieldKey,
                 tooltip: label,
                 initialValue: value,
@@ -206,22 +234,22 @@ class _TimeoutRow extends StatelessWidget {
                   borderRadius: BorderRadius.circular(12),
                   side: const BorderSide(color: KalinkaColors.borderDefault),
                 ),
-                onSelected: (seconds) => unawaited(onChanged(seconds)),
+                onSelected: (choice) => unawaited(onChanged(choice)),
                 itemBuilder: (_) => [
-                  for (final seconds in choices)
-                    PopupMenuItem<int>(
-                      value: seconds,
+                  for (final choice in choices)
+                    PopupMenuItem<T>(
+                      value: choice,
                       child: Semantics(
-                        selected: seconds == value,
+                        selected: choice == value,
                         child: Row(
                           children: [
                             Expanded(
                               child: Text(
-                                _durationLabel(seconds),
+                                describe(choice),
                                 style: KalinkaTextStyles.trayRowLabel,
                               ),
                             ),
-                            if (seconds == value) ...[
+                            if (choice == value) ...[
                               const SizedBox(width: 12),
                               const Icon(
                                 Icons.check,
@@ -249,7 +277,7 @@ class _TimeoutRow extends StatelessWidget {
                       children: [
                         Flexible(
                           child: Text(
-                            _durationLabel(value),
+                            describe(value),
                             // The size of the other controls' values, as
                             // the time format's segments below.
                             style: KalinkaTextStyles.trayRowLabel.copyWith(
@@ -274,4 +302,10 @@ class _TimeoutRow extends StatelessWidget {
       ),
     ),
   );
+}
+
+String _durationLabel(int seconds) {
+  if (seconds == 0) return 'Off';
+  if (seconds % 60 == 0) return '${seconds ~/ 60} min';
+  return '$seconds s';
 }

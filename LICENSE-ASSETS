@@ -13,6 +13,9 @@ Covered locations include (non-exhaustive):
 - ios/Runner/Assets.xcassets/
 - web/icons/
 
+Not covered: the meter faces in assets/meters/, which are dedicated to the
+public domain under CC0 1.0. See assets/meters/CREDITS.txt.
+
 1. Scope
 This license does not apply to source code files. Source code licensing is
 defined separately in the LICENSE file.
