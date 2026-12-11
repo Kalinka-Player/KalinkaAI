@@ -1436,13 +1436,14 @@ void main() {
     });
 
     for (final (size, local, rate) in [
-      (const Size(3840, 2160), true, 20),
-      (const Size(1920, 1080), true, 30),
-      (const Size(3840, 2160), false, 30),
+      (const Size(3840, 2160), true, 30),
+      (const Size(2560, 1440), true, 30),
+      (const Size(1920, 1080), true, 60),
+      (const Size(3840, 2160), false, 60),
     ]) {
       testWidgets('on a ${size.width.toInt()}x${size.height.toInt()} '
-          '${local ? 'local display' : 'client'} the needles step at '
-          '$rate a second', (tester) async {
+          '${local ? 'local display' : 'client'} the needles step at most '
+          '$rate times a second', (tester) async {
         await _pump(
           tester,
           _queue(PlayerStateType.playing),
@@ -1453,7 +1454,7 @@ void main() {
         );
         await tester.pump();
         expect(
-          tester.widget<LevelMeters>(find.byType(LevelMeters)).frameRate,
+          tester.widget<LevelMeters>(find.byType(LevelMeters)).maxFrameRate,
           rate,
         );
       });

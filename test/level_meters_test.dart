@@ -23,21 +23,23 @@ void main() {
   });
 
   /// Shows [style], under a [TickerMode] that [shown] switches when given,
-  /// its faces from [bundle] when given.
+  /// its faces from [bundle] when given, stepping at most [maxFrameRate]
+  /// times a second.
   Future<void> pump(
     WidgetTester tester,
     MeterStyle style, {
     ValueNotifier<bool>? shown,
     AssetBundle? bundle,
+    int maxFrameRate = 60,
   }) async {
     tester.view.physicalSize = const Size(1280, 720);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
     final Widget meters = bundle == null
-        ? LevelMeters(style: style)
+        ? LevelMeters(style: style, maxFrameRate: maxFrameRate)
         : DefaultAssetBundle(
             bundle: bundle,
-            child: LevelMeters(style: style),
+            child: LevelMeters(style: style, maxFrameRate: maxFrameRate),
           );
     await tester.pumpWidget(
       ProviderScope(
@@ -117,6 +119,66 @@ void main() {
 
     await tester.pump(const Duration(seconds: 2));
     expect(needles(tester).every((needle) => needle.atRest), isTrue);
+  });
+
+  /// Which of [frames] refreshes of a screen at [hertz] the needles move at,
+  /// stepping at most [maxFrameRate] times a second, fed as the renderer
+  /// feeds them: 40 ms batches, loud and quiet in turn, so they never settle.
+  Future<List<int>> movesAt(
+    WidgetTester tester, {
+    required double hertz,
+    required int maxFrameRate,
+    int frames = 12,
+  }) async {
+    tester.view.display.refreshRate = hertz;
+    addTearDown(tester.view.display.resetRefreshRate);
+    await pump(tester, MeterStyle.classic, maxFrameRate: maxFrameRate);
+    final readings =
+        (tester.widget<CustomPaint>(readingsPainter).painter!
+                as MeterReadingsPainter)
+            .readings;
+    var moved = false;
+    void move() => moved = true;
+    readings.addListener(move);
+    final refresh = Duration(microseconds: (1e6 / hertz).round());
+    const lead = Duration(milliseconds: 80);
+    var fed = Duration.zero;
+    var played = Duration.zero;
+    var loud = true;
+    final moves = <int>[];
+    for (var frame = -1; frame < frames; frame++) {
+      for (; fed < played + lead; fed += const Duration(milliseconds: 40)) {
+        feed.receive(batch(loud ? vuReference : 0));
+        loud = !loud;
+      }
+      moved = false;
+      await tester.pump(refresh);
+      played += refresh;
+      if (frame >= 0 && moved) moves.add(frame);
+    }
+    readings.removeListener(move);
+    return moves;
+  }
+
+  testWidgets('the needles move at each refresh of a 30 Hz screen', (
+    tester,
+  ) async {
+    expect(
+      await movesAt(tester, hertz: 30, maxFrameRate: 30),
+      List.generate(12, (frame) => frame),
+    );
+    await tester.pump(const Duration(seconds: 3));
+  });
+
+  testWidgets('past their cap the needles move at every other refresh', (
+    tester,
+  ) async {
+    final moves = await movesAt(tester, hertz: 60, maxFrameRate: 30);
+    expect(moves, hasLength(6));
+    for (var i = 1; i < moves.length; i++) {
+      expect(moves[i] - moves[i - 1], 2);
+    }
+    await tester.pump(const Duration(seconds: 3));
   });
 
   testWidgets('each style draws its face and its readings', (tester) async {

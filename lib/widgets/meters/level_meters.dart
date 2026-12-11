@@ -3,7 +3,6 @@ import 'dart:math' as math;
 import 'dart:typed_data';
 import 'dart:ui' as ui;
 
-import 'package:clock/clock.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -11,6 +10,7 @@ import '../../generated/kalinka/renderer/v1/renderer.pb.dart' as pb;
 import '../../providers/display_settings_provider.dart' show MeterStyle;
 import '../../providers/level_feed_provider.dart';
 import '../../theme/app_theme.dart';
+import '../../utils/refresh_pacer.dart';
 import 'level_playout.dart';
 import 'meter_skins.dart';
 
@@ -18,9 +18,9 @@ import 'meter_skins.dart';
 ///
 /// Built for a Raspberry Pi driving a 4K panel. The face is drawn once for
 /// its size and kept as one image, so a frame draws that and the needles
-/// over it; the needles step on a timer at [frameRate] rather than a ticker
-/// at every refresh, as Flutter rasterises the whole window for each frame;
-/// and the timer stops once they rest with nothing coming.
+/// over it. The needles step with the screen's refreshes (RefreshPacer), at
+/// most [maxFrameRate] times a second, and stop once they rest with nothing
+/// coming.
 ///
 /// Unseen, under a route, a blanked display or a hidden window (whatever
 /// turns [TickerMode] off, or the app's lifecycle), they stop altogether and
@@ -28,10 +28,10 @@ import 'meter_skins.dart';
 class LevelMeters extends ConsumerStatefulWidget {
   final MeterStyle style;
 
-  /// Frames a second while the needles move.
-  final int frameRate;
+  /// Frames a second the needles step at, at most.
+  final int maxFrameRate;
 
-  const LevelMeters({super.key, required this.style, this.frameRate = 30});
+  const LevelMeters({super.key, required this.style, this.maxFrameRate = 60});
 
   @override
   ConsumerState<LevelMeters> createState() => _LevelMetersState();
@@ -39,11 +39,10 @@ class LevelMeters extends ConsumerStatefulWidget {
 
 class _LevelMetersState extends ConsumerState<LevelMeters> {
   final _playout = LevelPlayout();
-  final _clock = clock.stopwatch();
   late MeterSkin _skin;
   late MeterReadings _readings;
   late final LevelVisitor _visit = _step;
-  Timer? _timer;
+  late final _pacer = RefreshPacer(_tick);
   LevelFeed? _feed;
   VoidCallback? _unlisten;
   ProviderSubscription<LevelFeed>? _subscription;
@@ -65,8 +64,14 @@ class _LevelMetersState extends ConsumerState<LevelMeters> {
   void didChangeDependencies() {
     super.didChangeDependencies();
     _tickers = TickerMode.valuesOf(context).enabled;
+    _pace();
     _showChanged();
   }
+
+  void _pace() => _pacer.pace(
+    hertz: View.maybeOf(context)?.display.refreshRate ?? 0,
+    maxRate: widget.maxFrameRate,
+  );
 
   /// Whether anyone can see the meters: their subtree's tickers run and the
   /// window shows.
@@ -91,9 +96,7 @@ class _LevelMetersState extends ConsumerState<LevelMeters> {
 
   /// Stops stepping, lets the feed go and lays the needles to rest.
   void _stop() {
-    _timer?.cancel();
-    _timer = null;
-    _clock.stop();
+    _pacer.stop();
     _unlisten?.call();
     _unlisten = null;
     _subscription?.close();
@@ -124,11 +127,7 @@ class _LevelMetersState extends ConsumerState<LevelMeters> {
   @override
   void didUpdateWidget(LevelMeters old) {
     super.didUpdateWidget(old);
-    if (old.frameRate != widget.frameRate && _timer != null) {
-      _timer!.cancel();
-      _timer = null;
-      _run();
-    }
+    if (old.maxFrameRate != widget.maxFrameRate) _pace();
     if (old.style == widget.style) return;
     _skin = MeterSkin.of(widget.style);
     _readings.dispose();
@@ -140,7 +139,7 @@ class _LevelMetersState extends ConsumerState<LevelMeters> {
 
   @override
   void dispose() {
-    _timer?.cancel();
+    _pacer.stop();
     _unlisten?.call();
     _subscription?.close();
     _lifecycle.dispose();
@@ -159,27 +158,12 @@ class _LevelMetersState extends ConsumerState<LevelMeters> {
     _run();
   }
 
-  void _run() {
-    if (_timer != null) return;
-    _clock
-      ..reset()
-      ..start();
-    _timer = Timer.periodic(
-      Duration(microseconds: 1000000 ~/ widget.frameRate),
-      _tick,
-    );
-  }
+  void _run() => _pacer.start();
 
-  void _tick(Timer _) {
-    final elapsed = _clock.elapsedMicroseconds;
-    _clock.reset();
-    _playout.advance(elapsed, _visit);
+  bool _tick(Duration elapsed) {
+    _playout.advance(elapsed.inMicroseconds, _visit);
     _readings.publish();
-    if (_playout.starved && _readings.atRest) {
-      _timer?.cancel();
-      _timer = null;
-      _clock.stop();
-    }
+    return !(_playout.starved && _readings.atRest);
   }
 
   void _step(

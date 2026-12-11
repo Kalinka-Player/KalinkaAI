@@ -1168,8 +1168,8 @@ class _MetersView extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     double s(double v) => v * scale;
     final fill = layout == _Layout.fill;
-    // A Pi 4 draws a 4K screen at about 30 frames a second: past 1440p on
-    // its own display the needles step at 20, leaving it room for the rest.
+    // A Pi 4 draws a 4K screen at about 30 frames a second: past 1080p on
+    // its own display the needles step at most 30 times a second.
     final pixels =
         MediaQuery.sizeOf(context) * MediaQuery.devicePixelRatioOf(context);
     final local = ref.watch(localDisplayKioskProvider);
@@ -1182,7 +1182,7 @@ class _MetersView extends ConsumerWidget {
             onTap: onTap,
             child: LevelMeters(
               style: style,
-              frameRate: local && count > 2560 * 1440 ? 20 : 30,
+              maxFrameRate: local && count > 1920 * 1080 ? 30 : 60,
             ),
           ),
         ),

@@ -58,8 +58,6 @@ dependencies:
   universal_ble: ^3.4.2
   nsd: ^5.0.1
   crypto: ^3.0.8
-  # Meters measure time on the zone's clock, so widget tests can run it.
-  clock: ^1.1.2
   # Keep normalization on Unicode 16, matching the backend's Python tables.
   unorm_dart: 0.3.1+1
   # 1.11.0 with a small accent-picker hook; see the package README.
