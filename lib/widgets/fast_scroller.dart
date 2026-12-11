@@ -4,6 +4,7 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 
 import '../theme/app_theme.dart';
+import 'scrub_bubble.dart';
 
 /// A scroll controller whose list can be told to hold off loading images, as
 /// it does while flung fast: while it jumps past rows nobody will see.
@@ -92,7 +93,6 @@ class _FastScrollerState extends State<FastScroller>
     with SingleTickerProviderStateMixin {
   static const _thumbHeight = 48.0;
   static const _touchWidth = 48.0;
-  static const _bubbleSize = 56.0;
   static const _restAfter = Duration(milliseconds: 1500);
 
   late final _shown = AnimationController(
@@ -354,42 +354,13 @@ class _FastScrollerState extends State<FastScroller>
             if (label != null)
               Positioned(
                 right: _touchWidth + 8,
-                top: (top + (_thumbHeight - _bubbleSize) / 2).clamp(
+                top: (top + (_thumbHeight - ScrubBubble.size) / 2).clamp(
                   0.0,
-                  math.max(0.0, trackHeight - _bubbleSize),
+                  math.max(0.0, trackHeight - ScrubBubble.size),
                 ),
-                child: IgnorePointer(child: _Bubble(label)),
+                child: IgnorePointer(child: ScrubBubble(label)),
               ),
           ],
-        ),
-      ),
-    );
-  }
-}
-
-class _Bubble extends StatelessWidget {
-  final String label;
-
-  const _Bubble(this.label);
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      width: _FastScrollerState._bubbleSize,
-      height: _FastScrollerState._bubbleSize,
-      alignment: Alignment.center,
-      decoration: BoxDecoration(
-        color: KalinkaColors.surfaceOverlay,
-        shape: BoxShape.circle,
-        border: Border.all(color: KalinkaColors.borderDefault),
-      ),
-      child: Text(
-        label,
-        maxLines: 1,
-        style: KalinkaFonts.sans(
-          fontSize: 24,
-          fontWeight: FontWeight.w600,
-          color: KalinkaColors.textPrimary,
         ),
       ),
     );

@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:math' as math;
 
+import 'package:flutter/foundation.dart' show defaultTargetPlatform;
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -9,8 +10,11 @@ import 'package:kalinka/data_model/data_model.dart';
 import 'package:kalinka/providers/kiosk_provider.dart';
 import 'package:kalinka/providers/search_session_provider.dart';
 import 'package:kalinka/utils/library_alphabet.dart';
+import 'package:kalinka/widgets/alphabetical_list.dart';
+import 'package:kalinka/widgets/fast_scroller.dart';
 import 'package:kalinka/widgets/infinite_list_view.dart';
 import 'package:kalinka/widgets/keyboard/app_keyboard_navigation.dart';
+import 'package:kalinka/widgets/scrub_bubble.dart';
 import 'package:kalinka/widgets/search_cards/artwork_grid_card.dart';
 import 'package:kalinka/widgets/shelf_heading.dart';
 
@@ -38,6 +42,54 @@ class _Library extends HomeApi {
     return BrowseItemsList(offset, limit, 90, items);
   }
 }
+
+Finder _railSlot(String label) => find.byWidgetPredicate(
+  (w) =>
+      w is Semantics &&
+      w.properties.label == label &&
+      w.properties.button == true,
+);
+
+/// The initial the index marks as where the list is.
+String _selectedLetter(WidgetTester tester) => tester
+    .widgetList<Semantics>(
+      find.byWidgetPredicate(
+        (w) =>
+            w is Semantics &&
+            w.properties.button == true &&
+            w.properties.selected == true,
+      ),
+    )
+    .single
+    .properties
+    .label!;
+
+double _railFont(WidgetTester tester, String label) => tester
+    .widget<Text>(
+      find.descendant(of: _railSlot(label), matching: find.text(label)),
+    )
+    .style!
+    .fontSize!;
+
+const _alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ';
+
+/// [count] items, three to an initial, in a list that indexes once it
+/// reaches [AlphabeticalList.minimumItems].
+Widget _lettered(int count, {Key? key}) => MaterialApp(
+  home: Scaffold(
+    body: InfiniteListView<String>(
+      key: key,
+      chunkSize: 90,
+      fastScroll: true,
+      alphabetLabel: (name) => name[0],
+      fetchChunk: (_, _) async => ItemChunk(
+        total: count,
+        items: [for (var i = 0; i < count; i++) '${_alphabet[i ~/ 3]} $i'],
+      ),
+      itemBuilder: (_, name, _, _) => SizedBox(height: 80, child: Text(name)),
+    ),
+  ),
+);
 
 void main() {
   test(
@@ -140,15 +192,11 @@ void main() {
     final scroll = find.byType(CustomScrollView);
     await tester.drag(scroll, const Offset(0, -650));
     await tester.pumpAndSettle();
-    String enlarged() => tester
-        .widgetList<Text>(find.byType(Text))
-        .singleWhere((text) => text.style?.fontSize == 24)
-        .data!;
-    expect(enlarged(), isNot('A'));
+    expect(_selectedLetter(tester), isNot('A'));
     await tester.binding.setSurfaceSize(const Size(480, 180));
     addTearDown(() => tester.binding.setSurfaceSize(null));
     await tester.pumpAndSettle();
-    expect(find.text(enlarged()).hitTestable(), findsWidgets);
+    expect(find.text(_selectedLetter(tester)).hitTestable(), findsWidgets);
     await show(7, 1);
     expect(find.byType(ShelfHeading), findsNothing);
     expect(find.text('A 0').hitTestable(), findsOneWidget);
@@ -235,18 +283,8 @@ void main() {
           ),
         );
         await tester.pumpAndSettle();
-        Finder railSlot(String label) => find.byWidgetPredicate(
-          (w) =>
-              w is Semantics &&
-              w.properties.label == label &&
-              w.properties.button == true,
-        );
-        double font(String label) => tester
-            .widget<Text>(
-              find.descendant(of: railSlot(label), matching: find.text(label)),
-            )
-            .style!
-            .fontSize!;
+        const railSlot = _railSlot;
+        double font(String label) => _railFont(tester, label);
         Finder heading(String label) =>
             find.widgetWithText(ShelfHeading, label);
         void atLetter(String label) {
@@ -260,14 +298,24 @@ void main() {
         await tester.tap(railSlot('M'), kind: kind);
         await tester.pumpAndSettle();
         atLetter('M');
+        final bubble = find.byType(ScrubBubble);
+        expect(bubble, findsNothing);
         expect(
           find.descendant(of: heading('M'), matching: find.byType(Divider)),
           findsNothing,
         );
-        expect(font('M'), greaterThan(font('L')));
-        expect(font('L'), equals(font('N')));
-        expect(font('L'), greaterThan(font('K')));
-        expect(font('K'), equals(font('O')));
+        final touch = kind == PointerDeviceKind.touch;
+        if (touch) {
+          // A finger hides the letter under it, so none is enlarged there.
+          for (final label in ['L', 'N', 'K', 'O']) {
+            expect(font(label), font('M'));
+          }
+        } else {
+          expect(font('M'), greaterThan(font('L')));
+          expect(font('L'), equals(font('N')));
+          expect(font('L'), greaterThan(font('K')));
+          expect(font('K'), equals(font('O')));
+        }
 
         await tester.binding.setSurfaceSize(const Size(375, 240));
         await tester.pumpAndSettle();
@@ -275,15 +323,30 @@ void main() {
           tester.getCenter(railSlot('M')),
           kind: kind,
         );
-        await drag.moveTo(tester.getCenter(railSlot('Z')));
-        await tester.pumpAndSettle();
-        atLetter('Z');
-        await drag.moveTo(tester.getCenter(railSlot('A')));
-        await tester.pumpAndSettle();
-        atLetter('A');
+        Future<void> slideTo(String label) async {
+          await drag.moveTo(tester.getCenter(railSlot(label)));
+          await tester.pumpAndSettle();
+          atLetter(label);
+          if (!touch) {
+            expect(bubble, findsNothing);
+            return;
+          }
+          expect(
+            find.descendant(of: bubble, matching: find.text(label)),
+            findsOneWidget,
+          );
+          expect(
+            tester.getTopRight(bubble).dx,
+            lessThan(tester.getTopLeft(railSlot(label)).dx),
+          );
+        }
+
+        await slideTo('Z');
+        await slideTo('A');
         await drag.up();
         await tester.pumpAndSettle();
         atLetter('A');
+        expect(bubble, findsNothing);
       },
     );
   }
@@ -359,4 +422,109 @@ void main() {
       },
     );
   }
+
+  final platforms = TargetPlatformVariant({
+    TargetPlatform.android,
+    TargetPlatform.linux,
+  });
+  testWidgets(
+    'the index stands in for the scrollbar, which a short list keeps',
+    (tester) async {
+      Finder scrollbar() => defaultTargetPlatform == TargetPlatform.android
+          ? find.byType(FastScroller)
+          : find.byType(Scrollbar);
+
+      await tester.pumpWidget(_lettered(78, key: const ValueKey(78)));
+      await tester.pumpAndSettle();
+      expect(find.byType(AlphabeticalList), findsOneWidget);
+      expect(find.byType(FastScroller), findsNothing);
+      expect(find.byType(Scrollbar), findsNothing);
+
+      await tester.pumpWidget(_lettered(20, key: const ValueKey(20)));
+      await tester.pumpAndSettle();
+      expect(find.byType(AlphabeticalList), findsNothing);
+      expect(scrollbar(), findsOneWidget);
+    },
+    variant: platforms,
+  );
+
+  testWidgets('a finger past either end leaves the bubble beside A or Z', (
+    tester,
+  ) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(390, 844);
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(_lettered(78));
+    await tester.pumpAndSettle();
+    final bubble = find.byType(ScrubBubble);
+    final finger = await tester.startGesture(
+      tester.getCenter(_railSlot('M')),
+      kind: PointerDeviceKind.touch,
+    );
+    for (final (label, edge) in [('Z', 843.0), ('A', 1.0)]) {
+      await finger.moveTo(Offset(tester.getCenter(_railSlot(label)).dx, edge));
+      await tester.pumpAndSettle();
+      expect(
+        find.descendant(of: bubble, matching: find.text(label)),
+        findsOneWidget,
+      );
+      expect(
+        tester.getCenter(bubble).dy,
+        closeTo(tester.getCenter(_railSlot(label)).dy, 0.5),
+      );
+    }
+    await finger.up();
+  });
+
+  testWidgets(
+    'a keyboard enlarges the initial it moves to, a finger does not',
+    (tester) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(390, 844);
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(_lettered(78));
+      await tester.pumpAndSettle();
+      await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+      await tester.pumpAndSettle();
+      expect(FocusManager.instance.primaryFocus?.debugLabel, 'Alphabet index');
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+      await tester.pumpAndSettle();
+      expect(_selectedLetter(tester), 'C');
+      expect(_railFont(tester, 'C'), 24);
+      expect(_railFont(tester, 'B'), 20);
+      expect(_railFont(tester, 'A'), 17);
+      expect(find.byType(ScrubBubble), findsNothing);
+
+      await tester.tapAt(
+        tester.getCenter(find.byType(CustomScrollView)),
+        kind: PointerDeviceKind.touch,
+      );
+      await tester.pumpAndSettle();
+      expect(FocusManager.instance.primaryFocus?.debugLabel, 'Alphabet index');
+      for (final label in ['A', 'B', 'C']) {
+        expect(_railFont(tester, label), 12);
+      }
+    },
+  );
+
+  testWidgets(
+    'on a phone the index is narrower and its initials smaller at rest',
+    (tester) async {
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      Future<double> railOn(Size size) async {
+        tester.view.physicalSize = size;
+        await tester.pumpWidget(_lettered(78));
+        await tester.pumpAndSettle();
+        expect(_railFont(tester, 'B'), _railFont(tester, 'A'));
+        return tester.getSize(find.bySemanticsLabel('Alphabet index')).width;
+      }
+
+      expect(await railOn(const Size(390, 844)), 36);
+      expect(_railFont(tester, 'A'), 12);
+      expect(await railOn(const Size(1280, 720)), 48);
+      expect(_railFont(tester, 'A'), 14);
+    },
+  );
 }
