@@ -1359,6 +1359,29 @@ void main() {
       );
     });
 
+    testWidgets('back on the cover the meters let their level feed go', (
+      tester,
+    ) async {
+      final h = await _pump(
+        tester,
+        _queue(PlayerStateType.playing),
+        meterLevels: true,
+        preferences: {KioskMetersNotifier.preferenceKey: 'classic'},
+      );
+      await tester.pump();
+      bool held(bool spectrum) =>
+          h.container.read(levelFeedProvider(spectrum).exists);
+      expect(held(false), isTrue);
+
+      while (shown(tester) != null) {
+        if (shown(tester)!.wantsSpectrum) expect(held(true), isTrue);
+        await tester.tap(find.byType(LevelMeters));
+        await tester.pumpAndSettle();
+      }
+      expect(held(false), isFalse);
+      expect(held(true), isFalse);
+    });
+
     testWidgets('the style chosen is kept for the next time', (tester) async {
       final h = await _pump(
         tester,

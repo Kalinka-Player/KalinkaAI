@@ -165,6 +165,29 @@ void main() {
     });
   });
 
+  test('closing it closes its socket, open or still opening, and opens no '
+      'other', () {
+    fakeAsync((async) {
+      final sockets = <_Socket>[];
+      final feed = LevelFeed(uri, connect: (_) => _Socket()..let(sockets.add));
+      sockets.last.open();
+      async.flushMicrotasks();
+      feed.close();
+      async.flushMicrotasks();
+      expect(sockets.single.closed, isTrue);
+
+      final opening = <_Socket>[];
+      LevelFeed(uri, connect: (_) => _Socket()..let(opening.add)).close();
+      opening.single.open();
+      async.flushMicrotasks();
+      expect(opening.single.closed, isTrue);
+
+      async.elapse(const Duration(minutes: 1));
+      expect(sockets, hasLength(1));
+      expect(opening, hasLength(1));
+    });
+  });
+
   test('backs off while the server cannot be reached', () {
     fakeAsync((async) {
       final sockets = <_Socket>[];
