@@ -1,10 +1,12 @@
 import 'dart:math' as math;
 
+import 'package:flutter/gestures.dart' show PointerDeviceKind;
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart' show RenderAbstractViewport;
 import 'package:flutter/services.dart';
 
 import '../theme/app_theme.dart';
+import 'scrub_bubble.dart';
 import 'shelf_heading.dart';
 
 /// One contiguous run in server order. The anchors point into the *same*
@@ -35,8 +37,20 @@ class AlphabeticalList extends StatefulWidget {
 
   static const minimumItems = 30;
 
-  static double railWidth(TextScaler scaler) =>
-      math.max(48, math.max(36, scaler.scale(24) * 1.4) + 8);
+  /// Phones: one hand scrubs a strip at the screen's edge, and the list
+  /// needs the width more than the strip does.
+  static bool _narrow(BuildContext context) =>
+      MediaQuery.sizeOf(context).shortestSide < 600;
+
+  /// Wide enough for the initial a remote enlarges, and on larger screens a
+  /// full touch target.
+  static double railWidth(BuildContext context) {
+    final active = math.max(
+      36.0,
+      MediaQuery.textScalerOf(context).scale(24) * 1.4,
+    );
+    return _narrow(context) ? active : math.max(48, active + 8);
+  }
 
   final List<AlphabetSection> sections;
   final int count;
@@ -63,12 +77,27 @@ class _AlphabeticalListState extends State<AlphabeticalList> {
   bool _pointerScrolling = false;
   bool _waitingForNext = false;
 
+  /// Where a finger scrubbing the index is, in this widget; null otherwise.
+  final _touchAt = ValueNotifier<double?>(null);
+  bool _touching = false;
+
   @override
   void initState() {
     super.initState();
     widget.controller.addListener(_scheduleSync);
+    FocusManager.instance.addHighlightModeListener(_highlightModeChanged);
     _scheduleSync();
   }
+
+  void _highlightModeChanged(FocusHighlightMode _) {
+    if (mounted && _rail.hasFocus) setState(() {});
+  }
+
+  /// A remote, keyboard or mouse is moving through the index, which then
+  /// enlarges the selected initial. A finger covers it, so touch never does.
+  bool get _driven =>
+      _rail.hasFocus &&
+      FocusManager.instance.highlightMode == FocusHighlightMode.traditional;
 
   @override
   void didUpdateWidget(AlphabeticalList old) {
@@ -83,8 +112,10 @@ class _AlphabeticalListState extends State<AlphabeticalList> {
   @override
   void dispose() {
     widget.controller.removeListener(_scheduleSync);
+    FocusManager.instance.removeHighlightModeListener(_highlightModeChanged);
     _rail.dispose();
     _current.dispose();
+    _touchAt.dispose();
     super.dispose();
   }
 
@@ -282,7 +313,7 @@ class _AlphabeticalListState extends State<AlphabeticalList> {
     if (widget.footer != null) {
       slivers.add(SliverToBoxAdapter(child: widget.footer));
     }
-    return Row(
+    final list = Row(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         Expanded(
@@ -311,6 +342,35 @@ class _AlphabeticalListState extends State<AlphabeticalList> {
         ),
       ],
     );
+    return LayoutBuilder(
+      builder: (context, bounds) => Stack(
+        fit: StackFit.expand,
+        children: [
+          list,
+          ListenableBuilder(
+            listenable: Listenable.merge([_touchAt, _current]),
+            builder: (context, _) => _bubble(context, bounds.maxHeight),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _bubble(BuildContext context, double height) {
+    final y = _touchAt.value;
+    if (y == null || widget.sections.isEmpty) return const SizedBox.shrink();
+    return Positioned(
+      right: widget.railPadding.right + AlphabeticalList.railWidth(context) + 8,
+      top: (y - ScrubBubble.size / 2).clamp(
+        0.0,
+        math.max(0.0, height - ScrubBubble.size),
+      ),
+      child: IgnorePointer(
+        child: ExcludeSemantics(
+          child: ScrubBubble(widget.sections[_selected].label ?? '#'),
+        ),
+      ),
+    );
   }
 
   void _selectLetter(int index) {
@@ -321,9 +381,11 @@ class _AlphabeticalListState extends State<AlphabeticalList> {
   Widget _buildRail(BuildContext context) {
     final selected = _selected;
     final scaler = MediaQuery.textScalerOf(context);
-    final slot = math.max(22.0, scaler.scale(14) * 1.4);
+    final narrow = AlphabeticalList._narrow(context);
+    final restSize = narrow ? 12.0 : 14.0;
+    final slot = math.max(22.0, scaler.scale(restSize) * 1.4);
     final activeSlot = math.max(36.0, scaler.scale(24) * 1.4);
-    final narrow = MediaQuery.sizeOf(context).shortestSide < 600;
+    final driven = _driven;
     return Semantics(
       label: 'Alphabet index',
       value: widget.sections[selected].label,
@@ -338,7 +400,7 @@ class _AlphabeticalListState extends State<AlphabeticalList> {
           ? widget.sections[selected - 1].label
           : null,
       child: SizedBox(
-        width: AlphabeticalList.railWidth(scaler),
+        width: AlphabeticalList.railWidth(context),
         child: LayoutBuilder(
           builder: (context, bounds) {
             final more =
@@ -348,10 +410,11 @@ class _AlphabeticalListState extends State<AlphabeticalList> {
             final count = widget.sections.length - first;
             final compact = narrow || count * slot + activeSlot - slot > height;
             double fontSize(int i) => switch ((i - selected).abs()) {
+              _ when !driven => restSize,
               0 => 24,
               1 when compact => 20,
               2 when compact => 17,
-              _ => 14,
+              _ => restSize,
             };
 
             // Reserve room for the magnified neighborhood. On short screens
@@ -369,7 +432,7 @@ class _AlphabeticalListState extends State<AlphabeticalList> {
             var magnifiedHeight = 0.0;
             var otherCount = 0;
             for (var i = 0; i < count; i++) {
-              if (sizes[i] == 14) {
+              if (sizes[i] == restSize) {
                 otherCount++;
               } else {
                 magnifiedHeight += natural[i];
@@ -390,16 +453,18 @@ class _AlphabeticalListState extends State<AlphabeticalList> {
             // one representative. Its immediate neighbors expand into
             // individual targets as soon as the pointer reaches it.
             final stride = otherExtent > 0
-                ? (scaler.scale(14) * 1.15 / otherExtent).ceil()
+                ? (scaler.scale(restSize) * 1.15 / otherExtent).ceil()
                 : 1;
             final stops = <({int label, double height, double end})>[];
             var extent = 0.0;
+            // Where the list is stays named even when no initial is enlarged.
+            bool runs(int i) => sizes[i] == restSize && i != selected - first;
             for (var n = 0; n < count;) {
               var last = n;
               while (last + 1 < count &&
                   last - n + 1 < stride &&
-                  sizes[n] == 14 &&
-                  sizes[last + 1] == 14) {
+                  runs(n) &&
+                  runs(last + 1)) {
                 last++;
               }
               final label = n == 0
@@ -408,7 +473,7 @@ class _AlphabeticalListState extends State<AlphabeticalList> {
                   ? last
                   : (n + last) ~/ 2;
               final cellHeight =
-                  (sizes[n] == 14
+                  (sizes[n] == restSize
                           ? otherExtent * (last - n + 1)
                           : natural[n] * magnifiedScale)
                       .toDouble();
@@ -437,7 +502,18 @@ class _AlphabeticalListState extends State<AlphabeticalList> {
                 widget.sections.length - 1,
               );
               if (starting || i != _selected) _jump(i);
+              if (_touching) {
+                // Off either end, stay beside the initial the finger reached.
+                _touchAt.value =
+                    widget.railPadding.top +
+                    y.clamp(
+                      top + stops.first.height / 2,
+                      top + extent - stops.last.height / 2,
+                    );
+              }
             }
+
+            void lift() => _touchAt.value = null;
 
             // Keep the detector fixed on the whole gutter. Loading another
             // page can move or expand the strip during the same gesture.
@@ -448,34 +524,49 @@ class _AlphabeticalListState extends State<AlphabeticalList> {
                   scrub(d.localPosition.dy, starting: true),
               onVerticalDragStart: (d) => scrub(d.localPosition.dy),
               onVerticalDragUpdate: (d) => scrub(d.localPosition.dy),
-              child: Column(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  for (final stop in stops)
-                    SizedBox(
-                      height: stop.height,
-                      width: double.infinity,
-                      child: _railLetter(first + stop.label, sizes[stop.label]),
-                    ),
-                  if (more)
-                    Semantics(
-                      button: true,
-                      onTap: _rail.requestFocus,
-                      child: SizedBox(
-                        height: slot,
-                        child: const FittedBox(
-                          fit: BoxFit.scaleDown,
-                          child: Text(
-                            '…',
-                            semanticsLabel: 'More letters',
-                            style: TextStyle(
-                              color: KalinkaColors.textSecondary,
+              onVerticalDragEnd: (_) => lift(),
+              onVerticalDragCancel: lift,
+              // Inside the detector, so it learns the kind before onDown.
+              child: Listener(
+                behavior: HitTestBehavior.opaque,
+                onPointerDown: (event) => _touching = switch (event.kind) {
+                  PointerDeviceKind.touch ||
+                  PointerDeviceKind.stylus ||
+                  PointerDeviceKind.invertedStylus => true,
+                  _ => false,
+                },
+                child: Column(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    for (final stop in stops)
+                      SizedBox(
+                        height: stop.height,
+                        width: double.infinity,
+                        child: _railLetter(
+                          first + stop.label,
+                          sizes[stop.label],
+                        ),
+                      ),
+                    if (more)
+                      Semantics(
+                        button: true,
+                        onTap: _rail.requestFocus,
+                        child: SizedBox(
+                          height: slot,
+                          child: const FittedBox(
+                            fit: BoxFit.scaleDown,
+                            child: Text(
+                              '…',
+                              semanticsLabel: 'More letters',
+                              style: TextStyle(
+                                color: KalinkaColors.textSecondary,
+                              ),
                             ),
                           ),
                         ),
                       ),
-                    ),
-                ],
+                  ],
+                ),
               ),
             );
           },
@@ -487,7 +578,9 @@ class _AlphabeticalListState extends State<AlphabeticalList> {
   Widget _railLetter(int index, double fontSize) {
     final active = index == _selected;
     final label = widget.sections[index].label ?? '#';
+    // Tracking only pushes a lone initial off the centre of its slot.
     final style = KalinkaTextStyles.sectionLabel.copyWith(
+      letterSpacing: 0,
       color: active ? KalinkaColors.textPrimary : KalinkaColors.textSecondary,
     );
     return Semantics(
@@ -498,7 +591,7 @@ class _AlphabeticalListState extends State<AlphabeticalList> {
       onTap: () => _selectLetter(index),
       child: Container(
         alignment: Alignment.center,
-        decoration: active && _rail.hasFocus
+        decoration: active && _driven
             ? BoxDecoration(
                 color: KalinkaColors.surfaceOverlay,
                 border: Border.all(color: KalinkaColors.textPrimary, width: 2),

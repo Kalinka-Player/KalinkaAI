@@ -141,13 +141,23 @@ button ends it. Holding the button that wakes the display only wakes it.
 
 In My Library’s alphabetical Albums, Artists, Tracks and Playlists listings,
 30 or more items get letter headings and a right-hand index in both Grid and
-List. Move Right past the last control in a row to focus the index. Up and
-Down enlarge the selected initial and scroll to its section. Left or OK
-focuses the first item there. A tap or continuous vertical drag in the index
-jumps to the letter under the pointer. On small screens the two letters on
-either side also enlarge. Each section starts with a plain initial and spacing.
+List. The index takes the place of the list's scrollbar and fast-scroll thumb:
+two controls for the same jump would sit side by side. At rest its initials
+are all one size, 12dp on a phone (shortest side under 600dp) in a 36dp strip
+and 14dp elsewhere in a 48dp one, with the list's current initial in
+`textPrimary` and the rest in `textSecondary`; the current one always keeps a
+place of its own when the strip groups the others. Move Right past the last
+control in a row to focus the index. Up and Down enlarge the selected initial
+to 24dp inside a 2dp `textPrimary` outline and scroll to its section; on small
+screens the two letters on either side also enlarge. Left or OK focuses the
+first item there. A tap or continuous vertical drag in the index jumps to the
+letter under the pointer, and a mouse enlarges it as a remote does. A finger
+covers the letter it is on, so touch enlarges nothing: a 56dp bubble beside
+the finger names the letter instead, as the fast-scroll thumb's does. Past
+either end of the alphabet it waits beside the first or last initial, and it
+goes when the finger lifts. Each section starts with a plain initial and spacing.
 An ellipsis means more initials may be available on later pages. Focusing the
-index loads those pages. [Compact index preview](images/library-alphabet-index.png)
+index loads those pages. [Phone index preview, scrubbing to M](images/library-alphabet-index.png)
 
 Choose Home on the now-playing display to browse with the same arrows.
 Back in the main pane follows browsing history one level at a time. At the

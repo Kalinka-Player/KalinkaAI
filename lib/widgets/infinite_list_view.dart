@@ -599,6 +599,10 @@ class _InfiniteListViewState<T> extends State<InfiniteListView<T>> {
   Widget _customScroll(Widget items) => CustomScrollView(
     controller: _controller,
     physics: _physics,
+    // The index is this list's scrollbar; nested scrollables keep their own.
+    scrollBehavior: _indexed
+        ? ScrollConfiguration.of(context).copyWith(scrollbars: false)
+        : null,
     slivers: [
       ?widget.sliverHeader,
       SliverPadding(
@@ -805,7 +809,7 @@ class _InfiniteListViewState<T> extends State<InfiniteListView<T>> {
         count: _items.length,
         columns: columns,
         buildRow: buildRow,
-        buildScroll: (items) => _withScrollbar(_customScroll(items)),
+        buildScroll: _customScroll,
         controller: _controller,
         header: widget.header,
         footer: footerCount == 0 ? null : footer(),
