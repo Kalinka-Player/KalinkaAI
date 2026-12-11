@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/material.dart';
 
+import 'alphabetical_list.dart';
 import 'fast_scroller.dart';
 import 'pull_to_refresh.dart';
 
@@ -137,6 +138,10 @@ class InfiniteListView<T> extends StatefulWidget {
   /// no scrollbar of their own ([FastScroller.wanted]).
   final bool fastScroll;
 
+  /// Section initial for a listing whose source guarantees alphabetical
+  /// order. A null initial keeps a pinned entry above the alphabet.
+  final String? Function(T)? alphabetLabel;
+
   /// What the held thumb says about the item it is at.
   final String? Function(T item)? fastScrollLabel;
 
@@ -186,6 +191,7 @@ class InfiniteListView<T> extends StatefulWidget {
     this.onLeave,
     this.fastScroll = false,
     this.fastScrollLabel,
+    this.alphabetLabel,
     this.fastScrollPadding = EdgeInsets.zero,
     this.pullToRefresh = false,
     this.refreshEdgeOffset = 0,
@@ -205,12 +211,53 @@ class _InfiniteListViewState<T> extends State<InfiniteListView<T>> {
   late final DeferringScrollController _controller;
   final List<T> _items = [];
 
+  final _sections = <AlphabetSection>[];
+  final _seenInitials = <String?>{};
+  bool _ordered = true;
+  static final _latinInitial = RegExp(r'^[A-Z]$');
+
+  void _indexFrom(int start) {
+    if (start == 0) {
+      _sections.clear();
+      _seenInitials.clear();
+      _ordered = true;
+    }
+    final label = widget.alphabetLabel;
+    if (label == null || !_ordered) return;
+    for (var i = start; i < _items.length; i++) {
+      final initial = label(_items[i]);
+      if (_sections.isEmpty || _sections.last.label != initial) {
+        // Preserve the delivered order if a server puts these initials in a
+        // different sequence. Splitting that listing would give false targets.
+        final previous = _sections.lastOrNull?.label;
+        if (!_seenInitials.add(initial) ||
+            (previous != null &&
+                initial != null &&
+                _latinInitial.hasMatch(previous) &&
+                _latinInitial.hasMatch(initial) &&
+                previous.compareTo(initial) > 0)) {
+          _ordered = false;
+          _sections.clear();
+          _indexInUse = false;
+          return;
+        }
+        _sections.add(AlphabetSection(i, initial));
+      }
+    }
+  }
+
+  bool get _indexed =>
+      _sections.isNotEmpty &&
+      math.max(_total, _items.length) >= AlphabeticalList.minimumItems &&
+      _sections.last.label != null;
+
   /// How far down the list is, kept as it scrolls: by the time the list
   /// goes, its scrollable has let go of the controller.
   double _offset = 0;
 
   /// How many items the fast scroller has asked for.
   int _wanted = 0;
+  bool _indexInUse = false;
 
   /// Whether the list is in sight: one hidden under a newer page was left
   /// then, and is not left again when it goes for good.
@@ -223,6 +270,7 @@ class _InfiniteListViewState<T> extends State<InfiniteListView<T>> {
   int _total = -1;
   bool _initialLoading = true;
   bool _loadingMore = false;
+  bool _refreshing = false;
   bool _loadMoreFailed = false;
   Object? _initialError;
   int _generation = 0;
@@ -252,6 +300,7 @@ class _InfiniteListViewState<T> extends State<InfiniteListView<T>> {
       return;
     }
     _items.addAll(place.items);
+    _indexFrom(0);
     _total = place.total;
     _reachedShortChunk = place.ended;
     _initialLoading = false;
@@ -272,6 +321,10 @@ class _InfiniteListViewState<T> extends State<InfiniteListView<T>> {
     super.didUpdateWidget(old);
     // Its builders may read anything that changed.
     _kept.clear();
+    if (old.alphabetLabel != widget.alphabetLabel) {
+      _indexFrom(0);
+      if (!_indexed) _indexInUse = false;
+    }
     if (old.reloadKey != widget.reloadKey) {
       _restart();
     } else if (old.refreshKey != widget.refreshKey) {
@@ -304,6 +357,7 @@ class _InfiniteListViewState<T> extends State<InfiniteListView<T>> {
     final shown = _tickerMode!.value.enabled;
     if (_shown && !shown) _leave();
     _shown = shown;
+    if (!shown) _indexInUse = false;
   }
 
   void _leave() {
@@ -332,11 +386,14 @@ class _InfiniteListViewState<T> extends State<InfiniteListView<T>> {
   void _restart() {
     setState(() {
       _items.clear();
+      _sections.clear();
       _kept.clear();
       _total = -1;
       _wanted = 0;
+      _indexInUse = false;
       _reachedShortChunk = false;
       _initialLoading = true;
+      _refreshing = false;
       _loadingMore = false;
       _loadMoreFailed = false;
       _initialError = null;
@@ -369,6 +426,7 @@ class _InfiniteListViewState<T> extends State<InfiniteListView<T>> {
       return;
     }
     final gen = ++_generation;
+    _refreshing = true;
     final loaded = _items.isEmpty ? 1 : _items.length;
     final fresh = <T>[];
     var total = _total;
@@ -389,6 +447,15 @@ class _InfiniteListViewState<T> extends State<InfiniteListView<T>> {
         short = chunk.items.length < widget.chunkSize;
       }
     } catch (_) {
+      // This refresh invalidated any in-flight page. Release its loading
+      // state so a subsequent index request or scroll can fetch it again.
+      if (mounted && gen == _generation) {
+        setState(() {
+          _refreshing = false;
+          _loadingMore = false;
+        });
+        if (_indexInUse || _items.length < _wanted) _loadMore();
+      }
       return;
     }
     setState(() {
@@ -396,12 +463,16 @@ class _InfiniteListViewState<T> extends State<InfiniteListView<T>> {
       _items
         ..clear()
         ..addAll(fresh);
+      _indexFrom(0);
       _total = total;
+      if (!_indexed) _indexInUse = false;
+      _refreshing = false;
       _reachedShortChunk = short;
       _loadingMore = false;
       _loadMoreFailed = false;
     });
     widget.onLoadedCount?.call(_items.length, false);
+    if (_indexInUse || _items.length < _wanted) _loadMore();
     _maybeFillViewport();
   }
 
@@ -424,8 +495,11 @@ class _InfiniteListViewState<T> extends State<InfiniteListView<T>> {
       _items
         ..clear()
         ..addAll(chunk.items);
+      _indexFrom(0);
+      _refreshing = false;
       _total = chunk.total;
       _wanted = 0;
+      if (!_indexed) _indexInUse = false;
       _reachedShortChunk = chunk.items.length < widget.chunkSize;
       _initialLoading = false;
       _initialError = null;
@@ -433,6 +507,7 @@ class _InfiniteListViewState<T> extends State<InfiniteListView<T>> {
       _loadMoreFailed = false;
     });
     widget.onLoadedCount?.call(_items.length, false);
+    if (_indexInUse) _loadMore();
     _maybeFillViewport();
   }
 
@@ -441,25 +516,29 @@ class _InfiniteListViewState<T> extends State<InfiniteListView<T>> {
   }
 
   Future<void> _loadMore() async {
-    if (_loadingMore || _loadMoreFailed || !_hasMore) return;
+    if (_refreshing || _loadingMore || _loadMoreFailed || !_hasMore) return;
     setState(() => _loadingMore = true);
     final gen = _generation;
     final limit = math.max(
       widget.chunkSize,
-      math.min(_wanted - _items.length, _largestChunk),
+      _indexInUse
+          ? _largestChunk
+          : math.min(_wanted - _items.length, _largestChunk),
     );
     try {
       final chunk = await widget.fetchChunk(_items.length, limit);
       if (!mounted || gen != _generation) return;
       setState(() {
+        final start = _items.length;
         _items.addAll(chunk.items);
+        _indexFrom(start);
         if (chunk.total >= 0) _total = chunk.total;
         if (chunk.items.length < widget.chunkSize) _reachedShortChunk = true;
         _loadingMore = false;
       });
       widget.onLoadedCount?.call(_items.length, true);
       // An empty chunk ends the chase, even where the total says otherwise.
-      if (chunk.items.isNotEmpty && _items.length < _wanted) {
+      if (chunk.items.isNotEmpty && (_indexInUse || _items.length < _wanted)) {
         _loadMore();
       } else {
         _maybeFillViewport();
@@ -542,12 +621,10 @@ class _InfiniteListViewState<T> extends State<InfiniteListView<T>> {
   Widget _stateSliver(Widget body) =>
       SliverList.list(children: [?widget.header, body]);
 
-  @override
-  Widget build(BuildContext context) {
-    var list = _buildList(context);
+  Widget _withScrollbar(Widget list) {
     if (widget.fastScroll && FastScroller.wanted(context)) {
       final label = widget.fastScrollLabel;
-      list = FastScroller(
+      return FastScroller(
         controller: _controller,
         loaded: _items.length,
         total: _total,
@@ -559,6 +636,13 @@ class _InfiniteListViewState<T> extends State<InfiniteListView<T>> {
         child: list,
       );
     }
+    return list;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    var list = _buildList(context);
+    if (!_indexed) list = _withScrollbar(list);
     if (!widget.pullToRefresh) return list;
     return PullToRefresh(
       onRefresh: _pulled,
@@ -657,18 +741,16 @@ class _InfiniteListViewState<T> extends State<InfiniteListView<T>> {
       return row;
     }
 
-    Widget buildItem(BuildContext context, int index) {
-      var i = index;
-      if (hasHeader) {
-        if (i == 0) return widget.header!;
-        i -= 1;
-      }
-
-      if (columns > 1 && i < rows) {
-        final first = i * columns;
+    Widget buildRow(
+      BuildContext context,
+      int first,
+      int end,
+      bool sectionStart,
+    ) {
+      if (columns > 1) {
         Widget line() => Padding(
           padding: widget.rowPadding.copyWith(
-            top: widget.rowPadding.top + (i == 0 ? 0 : widget.rowGap),
+            top: widget.rowPadding.top + (sectionStart ? 0 : widget.rowGap),
           ),
           child: Row(
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -676,7 +758,7 @@ class _InfiniteListViewState<T> extends State<InfiniteListView<T>> {
               for (var c = 0; c < columns; c++) ...[
                 if (c > 0) SizedBox(width: widget.columnGap),
                 Expanded(
-                  child: first + c < _items.length
+                  child: first + c < end
                       ? widget.itemBuilder(
                           context,
                           _items[first + c],
@@ -689,37 +771,63 @@ class _InfiniteListViewState<T> extends State<InfiniteListView<T>> {
             ],
           ),
         );
-        // A line still short of items gains them as more arrive.
-        return first + columns <= _items.length
-            ? kept(i, first, first + columns, line)
-            : line();
+        return end - first == columns ? kept(first, first, end, line) : line();
       }
-      if (columns > 1) i -= rows - _items.length;
 
-      if (i < _items.length) {
-        Widget row() {
-          final item = widget.itemBuilder(context, _items[i], i, _items);
-          if (widget.separatorBuilder != null && i > 0) {
-            return Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                widget.separatorBuilder!(context, i - 1, _items[i - 1]),
-                item,
-              ],
-            );
-          }
-          return item;
+      Widget row() {
+        final item = widget.itemBuilder(context, _items[first], first, _items);
+        if (!sectionStart && widget.separatorBuilder != null) {
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              widget.separatorBuilder!(context, first - 1, _items[first - 1]),
+              item,
+            ],
+          );
         }
-
-        // The separator is drawn from the item above.
-        return kept(i, i > 0 ? i - 1 : 0, i + 1, row);
+        return item;
       }
 
+      return kept(first, sectionStart ? first : first - 1, end, row);
+    }
+
+    Widget footer() {
       // Footer: retry link on failure, otherwise the load-more placeholder.
       if (_loadMoreFailed) {
         return _RetryFooter(onRetry: _retryLoadMore);
       }
       return widget.loadMorePlaceholder!;
+    }
+
+    if (_indexed) {
+      return AlphabeticalList(
+        sections: List.of(_sections),
+        count: _items.length,
+        columns: columns,
+        buildRow: buildRow,
+        buildScroll: (items) => _withScrollbar(_customScroll(items)),
+        controller: _controller,
+        header: widget.header,
+        footer: footerCount == 0 ? null : footer(),
+        railPadding: widget.fastScrollPadding,
+        loadIndex: (active) {
+          _indexInUse = active;
+          if (active) _loadMore();
+        },
+        hasMore: _hasMore && !_loadMoreFailed,
+      );
+    }
+
+    Widget buildItem(BuildContext context, int index) {
+      if (hasHeader && index == 0) return widget.header!;
+      final first = (index - headerCount) * columns;
+      if (first >= _items.length) return footer();
+      return buildRow(
+        context,
+        first,
+        math.min(first + columns, _items.length),
+        first == 0,
+      );
     }
 
     final itemCount = headerCount + rows + footerCount;

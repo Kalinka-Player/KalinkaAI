@@ -1,0 +1,362 @@
+import 'dart:async';
+import 'dart:math' as math;
+
+import 'package:flutter/gestures.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:kalinka/data_model/data_model.dart';
+import 'package:kalinka/providers/kiosk_provider.dart';
+import 'package:kalinka/providers/search_session_provider.dart';
+import 'package:kalinka/utils/library_alphabet.dart';
+import 'package:kalinka/widgets/infinite_list_view.dart';
+import 'package:kalinka/widgets/keyboard/app_keyboard_navigation.dart';
+import 'package:kalinka/widgets/search_cards/artwork_grid_card.dart';
+import 'package:kalinka/widgets/shelf_heading.dart';
+
+import 'support/focus.dart';
+import 'support/home_shell.dart';
+
+class _Library extends HomeApi {
+  @override
+  Future<BrowseItemsList> browse(
+    String id, {
+    int offset = 0,
+    int limit = 10,
+    String? filter,
+  }) async {
+    const letters = ['Air', 'Massive Attack', 'Zero 7'];
+    final items = [
+      for (var i = offset; i < math.min(90, offset + limit); i++)
+        BrowseItem(
+          id: 'kalinka:localfiles:album:$i',
+          canAdd: true,
+          canBrowse: true,
+          album: Album(id: 'a$i', title: '${letters[i ~/ 30]} ${i % 30}'),
+        ),
+    ];
+    return BrowseItemsList(offset, limit, 90, items);
+  }
+}
+
+void main() {
+  test(
+    'only alphabetical library endpoints participate, using folded initials',
+    () {
+      final label = libraryAlphabetFor('kalinka:localfiles:catalog:albums')!;
+      for (final id in [
+        'kalinka:qobuz:catalog:albums',
+        'kalinka:localfiles:catalog:recent-albums',
+        'kalinka:localfiles:catalog:library',
+      ]) {
+        expect(libraryAlphabetFor(id), isNull);
+      }
+      String? from(String name, [String id = 'test']) =>
+          label(BrowseItem(id: id, name: name, canAdd: false, canBrowse: true));
+      expect(from('… Équinoxe'), 'E');
+      expect(from('1984'), '#');
+      expect(from('юность'), 'Ю');
+      expect(
+        from('Singles', 'kalinka:localfiles:playlist:unknown_album'),
+        isNull,
+      );
+    },
+  );
+
+  testWidgets('My Library album grid reaches the index with a TV remote', (
+    tester,
+  ) async {
+    final container = await pumpHomeShell(
+      tester,
+      size: const Size(1280, 720),
+      queue: SettableQueue(queueOf(0)),
+      api: _Library(),
+      overrides: [localDisplayKioskProvider.overrideWithValue(true)],
+    );
+    container
+        .read(searchSessionProvider.notifier)
+        .openCatalog(
+          id: 'kalinka:localfiles:catalog:albums',
+          title: 'Albums',
+          preview: Preview(
+            type: PreviewType.imageText,
+            contentType: PreviewContentType.album,
+          ),
+        );
+    await tester.pumpAndSettle();
+    final cards = find.byType(ArtworkGridCard);
+    traversableFocusNodesIn(cards.first).first.requestFocus();
+    Future<void> press(LogicalKeyboardKey key) async {
+      await tester.sendKeyEvent(key);
+      await tester.pumpAndSettle();
+    }
+
+    await tester.pump();
+    for (
+      var i = 0;
+      i < 10 &&
+          FocusManager.instance.primaryFocus?.debugLabel != 'Alphabet index';
+      i++
+    ) {
+      await press(LogicalKeyboardKey.arrowRight);
+    }
+    expect(FocusManager.instance.primaryFocus?.debugLabel, 'Alphabet index');
+    await press(LogicalKeyboardKey.arrowDown);
+    await press(LogicalKeyboardKey.arrowDown);
+    await press(LogicalKeyboardKey.arrowLeft);
+    final firstZ = find.widgetWithText(ArtworkGridCard, 'Zero 7 0');
+    expect(focusIsOn(firstZ), isTrue);
+    expect(firstZ.hitTestable(), findsOneWidget);
+  });
+
+  testWidgets('scrolling and a filtered reload update the visible index', (
+    tester,
+  ) async {
+    const alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ';
+    Future<void> show(int count, int revision) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: InfiniteListView<String>(
+              chunkSize: 90,
+              reloadKey: revision,
+              alphabetLabel: (name) => name[0],
+              fetchChunk: (_, _) async => ItemChunk(
+                total: count,
+                items: [
+                  for (var i = 0; i < count; i++) '${alphabet[i ~/ 3]} $i',
+                ],
+              ),
+              itemBuilder: (_, name, _, _) =>
+                  SizedBox(height: 80, child: Text(name)),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+    }
+
+    await show(78, 0);
+    final scroll = find.byType(CustomScrollView);
+    await tester.drag(scroll, const Offset(0, -650));
+    await tester.pumpAndSettle();
+    String enlarged() => tester
+        .widgetList<Text>(find.byType(Text))
+        .singleWhere((text) => text.style?.fontSize == 24)
+        .data!;
+    expect(enlarged(), isNot('A'));
+    await tester.binding.setSurfaceSize(const Size(480, 180));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    await tester.pumpAndSettle();
+    expect(find.text(enlarged()).hitTestable(), findsWidgets);
+    await show(7, 1);
+    expect(find.byType(ShelfHeading), findsNothing);
+    expect(find.text('A 0').hitTestable(), findsOneWidget);
+  });
+
+  testWidgets('index waits for a pending refresh before paging', (
+    tester,
+  ) async {
+    final requests = <int>[];
+    final refresh = Completer<ItemChunk<String>>();
+    final revision = ValueNotifier(0);
+    addTearDown(revision.dispose);
+    ItemChunk<String> page(String initial, int count, int total) => ItemChunk(
+      total: total,
+      items: List.generate(count, (i) => '$initial $i'),
+    );
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: ValueListenableBuilder<int>(
+            valueListenable: revision,
+            builder: (_, key, _) => InfiniteListView<String>(
+              refreshKey: key,
+              alphabetLabel: (name) => name[0],
+              fetchChunk: (offset, _) async {
+                requests.add(offset);
+                if (offset != 0) return page('Z', 20, 40);
+                if (key != 0) return refresh.future;
+                return page('A', 30, 60);
+              },
+              itemBuilder: (_, item, _, _) =>
+                  SizedBox(height: 80, child: Text(item)),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    revision.value++;
+    await tester.pump();
+    await tester.tap(
+      find.byWidgetPredicate(
+        (w) =>
+            w is Semantics &&
+            w.properties.label == 'A' &&
+            w.properties.button == true,
+      ),
+    );
+    await tester.pump();
+    expect(requests, [0, 0]);
+    refresh.complete(page('M', 20, 40));
+    await tester.pumpAndSettle();
+    expect(requests, [0, 0, 20]);
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+    await tester.pumpAndSettle();
+    expect(find.widgetWithText(ShelfHeading, 'A'), findsNothing);
+    expect(find.widgetWithText(ShelfHeading, 'Z'), findsOneWidget);
+  });
+
+  for (final kind in [PointerDeviceKind.touch, PointerDeviceKind.mouse]) {
+    testWidgets(
+      'tap and scrub the compact alphabet in both directions with ${kind.name}',
+      (tester) async {
+        await tester.binding.setSurfaceSize(const Size(375, 525));
+        addTearDown(() => tester.binding.setSurfaceSize(null));
+        const alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ';
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Scaffold(
+              body: InfiniteListView<String>(
+                chunkSize: 104,
+                fetchChunk: (_, _) async => ItemChunk(
+                  total: 104,
+                  items: [
+                    for (final letter in alphabet.split(''))
+                      for (var i = 1; i <= 4; i++) '$letter $i',
+                  ],
+                ),
+                alphabetLabel: (name) => name[0],
+                itemBuilder: (_, name, _, _) =>
+                    SizedBox(height: 145, child: Text(name)),
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+        Finder railSlot(String label) => find.byWidgetPredicate(
+          (w) =>
+              w is Semantics &&
+              w.properties.label == label &&
+              w.properties.button == true,
+        );
+        double font(String label) => tester
+            .widget<Text>(
+              find.descendant(of: railSlot(label), matching: find.text(label)),
+            )
+            .style!
+            .fontSize!;
+        Finder heading(String label) =>
+            find.widgetWithText(ShelfHeading, label);
+        void atLetter(String label) {
+          expect(
+            tester.widget<Semantics>(railSlot(label)).properties.selected,
+            isTrue,
+          );
+          expect(tester.getTopLeft(heading(label)).dy, closeTo(12, 1));
+        }
+
+        await tester.tap(railSlot('M'), kind: kind);
+        await tester.pumpAndSettle();
+        atLetter('M');
+        expect(
+          find.descendant(of: heading('M'), matching: find.byType(Divider)),
+          findsNothing,
+        );
+        expect(font('M'), greaterThan(font('L')));
+        expect(font('L'), equals(font('N')));
+        expect(font('L'), greaterThan(font('K')));
+        expect(font('K'), equals(font('O')));
+
+        await tester.binding.setSurfaceSize(const Size(375, 240));
+        await tester.pumpAndSettle();
+        final drag = await tester.startGesture(
+          tester.getCenter(railSlot('M')),
+          kind: kind,
+        );
+        await drag.moveTo(tester.getCenter(railSlot('Z')));
+        await tester.pumpAndSettle();
+        atLetter('Z');
+        await drag.moveTo(tester.getCenter(railSlot('A')));
+        await tester.pumpAndSettle();
+        atLetter('A');
+        await drag.up();
+        await tester.pumpAndSettle();
+        atLetter('A');
+      },
+    );
+  }
+
+  for (final columns in [1, 3]) {
+    testWidgets(
+      'remote indexes paged catalog and enters its first item ($columns columns)',
+      (tester) async {
+        final secondPage = Completer<void>();
+        final items = [
+          for (var i = 0; i < 65; i++) 'A $i',
+          for (var i = 65; i < 94; i++) 'M $i',
+          for (var i = 94; i < 128; i++) 'Z $i',
+        ];
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Scaffold(
+              body: AppKeyboardNavigation(
+                child: AppKeyboardRegion(
+                  area: AppKeyboardArea.content,
+                  child: InfiniteListView<String>(
+                    columns: columns,
+                    prefetchExtent: 0,
+                    sliverHeader: const PinnedHeaderSliver(
+                      child: SizedBox(height: 56),
+                    ),
+                    fastScrollPadding: const EdgeInsets.only(top: 56),
+                    fetchChunk: (offset, limit) async {
+                      if (offset > 0) await secondPage.future;
+                      return ItemChunk(
+                        items: items.sublist(
+                          offset,
+                          math.min(items.length, offset + limit),
+                        ),
+                        total: items.length,
+                      );
+                    },
+                    alphabetLabel: (item) => item[0],
+                    itemBuilder: (_, item, index, _) => SizedBox(
+                      height: index.isEven ? 65 : 80,
+                      child: TextButton(onPressed: () {}, child: Text(item)),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+        Future<void> press(LogicalKeyboardKey key) async {
+          await tester.sendKeyEvent(key);
+          await tester.pumpAndSettle();
+        }
+
+        final first = find.widgetWithText(TextButton, 'A ${columns - 1}');
+        traversableFocusNodesIn(first).first.requestFocus();
+        await tester.pump();
+        await press(LogicalKeyboardKey.arrowRight);
+        expect(
+          FocusManager.instance.primaryFocus?.debugLabel,
+          'Alphabet index',
+        );
+        await press(LogicalKeyboardKey.arrowDown);
+        secondPage.complete();
+        await tester.pumpAndSettle();
+        for (final label in ['M', 'Z']) {
+          final heading = find.widgetWithText(ShelfHeading, label);
+          expect(tester.getTopLeft(heading).dy, closeTo(68, 1));
+          if (label == 'M') await press(LogicalKeyboardKey.arrowDown);
+        }
+        await press(LogicalKeyboardKey.enter);
+        expect(focusIsOn(find.widgetWithText(TextButton, 'Z 94')), isTrue);
+      },
+    );
+  }
+}

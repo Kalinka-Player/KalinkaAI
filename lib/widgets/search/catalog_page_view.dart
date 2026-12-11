@@ -27,6 +27,8 @@ import '../../providers/url_resolver.dart';
 import '../../theme/app_theme.dart';
 import '../../utils/web_build_target.dart';
 import '../../utils/compact_pane_layout.dart';
+import '../../utils/library_alphabet.dart';
+import '../alphabetical_list.dart';
 import '../browse_filters/active_filter_chips.dart';
 import '../browse_filters/browse_filter_form.dart' show filterTypeLabel;
 import '../browse_filters/filters_match_nothing.dart';
@@ -627,6 +629,8 @@ class _CatalogPageViewState extends ConsumerState<CatalogPageView> {
     bool numberedInFolder(BrowseItem item) =>
         page.folderLayout && item.track != null;
 
+    final alphabet = page.folderLayout ? null : libraryAlphabetFor(listing.id);
+
     InfiniteListView<BrowseItem> listOf(
       Widget? head, {
       int columns = 1,
@@ -655,6 +659,7 @@ class _CatalogPageViewState extends ConsumerState<CatalogPageView> {
           ? () => SectionShelves.refresh(ref, page.sections, query)
           : null,
       fastScroll: true,
+      alphabetLabel: alphabet,
       fastScrollLabel: page.folderLayout ? _initialOf : null,
       fastScrollPadding: EdgeInsets.only(
         // Without the chrome, the actions are held over the list instead.
@@ -1013,6 +1018,10 @@ class _CatalogPageViewState extends ConsumerState<CatalogPageView> {
     // List is always a table, one row per line; only Grid goes across. Both
     // share one tree, so switching keeps what has loaded and where it is.
     final scale = MediaQuery.textScalerOf(context).scale(16) / 16;
+    final indexWidth =
+        alphabet != null && _total >= AlphabeticalList.minimumItems
+        ? AlphabeticalList.railWidth(MediaQuery.textScalerOf(context))
+        : 0.0;
     final listView = LayoutBuilder(
       builder: (context, constraints) => grid
           ? listOf(
@@ -1023,7 +1032,9 @@ class _CatalogPageViewState extends ConsumerState<CatalogPageView> {
                 MediaQuery.textScalerOf(context),
               ),
               columns: artworkGridColumns(
-                constraints.maxWidth - 2 * (16 - ArtworkGridCard.inset),
+                constraints.maxWidth -
+                    indexWidth -
+                    2 * (16 - ArtworkGridCard.inset),
                 scale,
                 wide: cardShape > 1,
                 tracks: gridKind == BrowseType.track,
