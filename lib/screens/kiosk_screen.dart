@@ -513,11 +513,6 @@ class _KioskScreenState extends ConsumerState<KioskScreen> {
                 final Widget background;
                 if (standby) {
                   background = const KioskStandbyBackdrop();
-                } else if (meters != null) {
-                  // The meters are the picture. Over the plain ground a frame
-                  // only clears the screen before drawing them, where a
-                  // backdrop would be one more screenful to draw at each.
-                  background = const SizedBox.expand(key: ValueKey('meters'));
                 } else if (fill) {
                   background = KeyedSubtree(
                     key: const ValueKey('fill'),

@@ -1421,8 +1421,9 @@ void main() {
       expect(shown(tester), isNull);
     });
 
-    testWidgets('the meters stand on the plain ground, not the cover\'s '
-        'colours', (tester) async {
+    testWidgets('the meters stand on the cover\'s blurred colours', (
+      tester,
+    ) async {
       await _pump(
         tester,
         _queue(PlayerStateType.playing),
@@ -1430,7 +1431,8 @@ void main() {
         preferences: {KioskMetersNotifier.preferenceKey: 'classic'},
       );
       await tester.pumpAndSettle();
-      expect(find.byType(KioskBackdrop), findsNothing);
+      expect(find.byType(LevelMeters), findsOneWidget);
+      expect(find.byType(KioskBackdrop), findsOneWidget);
     });
 
     for (final (size, local, rate) in [
