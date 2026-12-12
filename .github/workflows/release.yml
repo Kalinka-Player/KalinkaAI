@@ -153,6 +153,10 @@ jobs:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
+      # windows-2025-vs2026 has no unzip, which flutter-action's setup.sh needs (subosito/flutter-action#408).
+      - name: Install unzip
+        shell: pwsh
+        run: choco install unzip --no-progress -y
       - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2.23.0
         with:
           flutter-version: ${{ env.FLUTTER_VERSION }}
