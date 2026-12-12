@@ -1020,7 +1020,7 @@ class _CatalogPageViewState extends ConsumerState<CatalogPageView> {
     final scale = MediaQuery.textScalerOf(context).scale(16) / 16;
     final indexWidth =
         alphabet != null && _total >= AlphabeticalList.minimumItems
-        ? AlphabeticalList.railWidth(context)
+        ? AlphabeticalList.reservedWidth(context)
         : 0.0;
     final listView = LayoutBuilder(
       builder: (context, constraints) => grid

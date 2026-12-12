@@ -6,6 +6,7 @@ import 'package:flutter/rendering.dart' show RenderAbstractViewport;
 import 'package:flutter/services.dart';
 
 import '../theme/app_theme.dart';
+import 'scroll_reveal.dart';
 import 'scrub_bubble.dart';
 import 'shelf_heading.dart';
 
@@ -15,9 +16,23 @@ class AlphabetSection {
   AlphabetSection(this.start, this.label);
   final int start;
   final String? label;
-  final heading = GlobalKey();
-  final firstRow = GlobalKey();
+
+  /// Where the section begins: its heading in a list, the top of the row
+  /// holding its first item in a grid.
+  final anchor = GlobalKey();
+  final firstItem = GlobalKey();
 }
+
+/// Builds the row of items [start] to [end], passing each item's widget
+/// through [item]. [leading] when nothing above it is to be kept apart from:
+/// the list's first row, or a section's first under its heading.
+typedef AlphabetRowBuilder = Widget Function(
+  BuildContext context,
+  int start,
+  int end,
+  bool leading,
+  Widget Function(int index, Widget child) item,
+);
 
 class AlphabeticalList extends StatefulWidget {
   const AlphabeticalList({
@@ -42,9 +57,15 @@ class AlphabeticalList extends StatefulWidget {
   static bool _narrow(BuildContext context) =>
       MediaQuery.sizeOf(context).shortestSide < 600;
 
+  /// What the index takes from the list's width: nothing on a phone, where
+  /// it lies over the list's edge, shown while the list moves or it is in
+  /// use.
+  static double reservedWidth(BuildContext context) =>
+      _narrow(context) ? 0 : _railWidth(context);
+
   /// Wide enough for the initial a remote enlarges, and on larger screens a
   /// full touch target.
-  static double railWidth(BuildContext context) {
+  static double _railWidth(BuildContext context) {
     final active = math.max(
       36.0,
       MediaQuery.textScalerOf(context).scale(24) * 1.4,
@@ -55,8 +76,7 @@ class AlphabeticalList extends StatefulWidget {
   final List<AlphabetSection> sections;
   final int count;
   final int columns;
-  final Widget Function(BuildContext, int start, int end, bool sectionStart)
-  buildRow;
+  final AlphabetRowBuilder buildRow;
   final Widget Function(Widget sliver) buildScroll;
   final ScrollController controller;
   final EdgeInsets railPadding;
@@ -69,28 +89,58 @@ class AlphabeticalList extends StatefulWidget {
   State<AlphabeticalList> createState() => _AlphabeticalListState();
 }
 
-class _AlphabeticalListState extends State<AlphabeticalList> {
+class _AlphabeticalListState extends State<AlphabeticalList>
+    with SingleTickerProviderStateMixin {
   final _rail = FocusNode(debugLabel: 'Alphabet index');
+  late final _rightToIndex = _RightToIndex(_rail);
   final _current = ValueNotifier(0);
   bool _syncScheduled = false;
-  AlphabetSection? _focusedSection;
+  int? _focusedItem;
   bool _pointerScrolling = false;
   bool _waitingForNext = false;
 
   /// Where a finger scrubbing the index is, in this widget; null otherwise.
   final _touchAt = ValueNotifier<double?>(null);
   bool _touching = false;
+  bool _scrubbing = false;
+
+  /// On a phone, as of the last build: the index lies over the list, and
+  /// [_reveal] says whether it shows.
+  bool _overlaid = false;
+  late final _reveal = ScrollReveal(vsync: this);
 
   @override
   void initState() {
     super.initState();
-    widget.controller.addListener(_scheduleSync);
+    widget.controller.addListener(_onScroll);
     FocusManager.instance.addHighlightModeListener(_highlightModeChanged);
     _scheduleSync();
   }
 
   void _highlightModeChanged(FocusHighlightMode _) {
-    if (mounted && _rail.hasFocus) setState(() {});
+    if (!mounted || !_rail.hasFocus) return;
+    setState(() {});
+    _showWhileDriven();
+  }
+
+  void _onScroll() {
+    _scheduleSync();
+    if (_overlaid) {
+      _reveal.show();
+      _restSoon();
+    }
+  }
+
+  void _restSoon() => _reveal.restSoon(() => _scrubbing || _driven);
+
+  /// On a phone the index stays up while a remote or keyboard is on it.
+  void _showWhileDriven() {
+    if (!_overlaid) return;
+    if (_driven) {
+      _reveal.show();
+    } else {
+      _restSoon();
+    }
   }
 
   /// A remote, keyboard or mouse is moving through the index, which then
@@ -103,26 +153,31 @@ class _AlphabeticalListState extends State<AlphabeticalList> {
   void didUpdateWidget(AlphabeticalList old) {
     super.didUpdateWidget(old);
     if (widget.controller != old.controller) {
-      old.controller.removeListener(_scheduleSync);
-      widget.controller.addListener(_scheduleSync);
+      old.controller.removeListener(_onScroll);
+      widget.controller.addListener(_onScroll);
+    }
+    // Reloaded: the item that had focus has gone with the old items.
+    if (widget.sections.firstOrNull != old.sections.firstOrNull) {
+      _focusedItem = null;
     }
     _scheduleSync();
   }
 
   @override
   void dispose() {
-    widget.controller.removeListener(_scheduleSync);
+    widget.controller.removeListener(_onScroll);
     FocusManager.instance.removeHighlightModeListener(_highlightModeChanged);
     _rail.dispose();
     _current.dispose();
     _touchAt.dispose();
+    _reveal.dispose();
     super.dispose();
   }
 
   // Use measured section offsets, including variable-height rows, grid
   // wrapping and the collapsed header. There is no average row height.
   double? _offset(AlphabetSection section) {
-    final render = section.heading.currentContext?.findRenderObject();
+    final render = section.anchor.currentContext?.findRenderObject();
     if (render is! RenderBox || !render.attached || !render.hasSize) {
       return null;
     }
@@ -134,6 +189,21 @@ class _AlphabeticalListState extends State<AlphabeticalList> {
   int get _first =>
       widget.sections.first.label == null && widget.sections.length > 1 ? 1 : 0;
   int get _selected => _current.value.clamp(_first, widget.sections.length - 1);
+
+  /// The section holding the item at [index].
+  int _sectionOf(int index) {
+    var low = 0;
+    var high = widget.sections.length - 1;
+    while (low < high) {
+      final middle = (low + high + 1) ~/ 2;
+      if (widget.sections[middle].start <= index) {
+        low = middle;
+      } else {
+        high = middle - 1;
+      }
+    }
+    return low;
+  }
 
   void _scheduleSync() {
     if (_syncScheduled) return;
@@ -155,8 +225,8 @@ class _AlphabeticalListState extends State<AlphabeticalList> {
       }
       // At the very bottom several short sections can share a screen. An
       // arrow move still selects the initial of the item that actually has focus.
-      if (!_pointerScrolling && _focusedSection != null) {
-        final focused = widget.sections.indexOf(_focusedSection!);
+      if (!_pointerScrolling && _focusedItem != null) {
+        final focused = _sectionOf(_focusedItem!);
         if (focused >= _first) {
           _current.value = focused;
           return;
@@ -209,7 +279,7 @@ class _AlphabeticalListState extends State<AlphabeticalList> {
     _jump(_selected);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted || !_rail.hasFocus) return;
-      final context = section.firstRow.currentContext;
+      final context = section.firstItem.currentContext;
       if (context == null) return;
       final row = Focus.of(context);
       final nodes = row.traversalDescendants.where((n) => n is! FocusScopeNode);
@@ -251,22 +321,52 @@ class _AlphabeticalListState extends State<AlphabeticalList> {
     return KeyEventResult.handled;
   }
 
+  /// Lets the index follow focus through the list, and find each letter's
+  /// first item to take focus into.
+  Widget _item(int index, Widget child) {
+    final section = widget.sections[_sectionOf(index)];
+    return Focus(
+      canRequestFocus: false,
+      includeSemantics: false,
+      onFocusChange: (focused) {
+        if (focused) {
+          _focusedItem = index;
+          _pointerScrolling = false;
+          if (mounted) _current.value = _sectionOf(index);
+        } else if (_focusedItem == index) {
+          _focusedItem = null;
+        }
+      },
+      child: section.start == index
+          ? Builder(key: section.firstItem, builder: (_) => child)
+          : child,
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
+    _reveal.reduceMotion = MediaQuery.disableAnimationsOf(context);
+    _overlaid = AlphabeticalList._narrow(context);
     final sections = widget.sections;
+    final columns = widget.columns;
+    // A grid runs on through the letters: a heading would leave each
+    // letter's last row short.
+    final headed = columns == 1;
+    final rows = (widget.count / columns).ceil();
     final slivers = <Widget>[
       if (widget.header != null) SliverToBoxAdapter(child: widget.header),
     ];
     for (var i = 0; i < sections.length; i++) {
       final section = sections[i];
-      final end = i + 1 < sections.length
-          ? sections[i + 1].start
-          : widget.count;
-      if (section.label case final label?) {
+      if (!headed) {
+        slivers.add(
+          SliverToBoxAdapter(child: SizedBox.shrink(key: section.anchor)),
+        );
+      } else if (section.label case final label?) {
         slivers.add(
           SliverToBoxAdapter(
             child: Padding(
-              key: section.heading,
+              key: section.anchor,
               padding: const EdgeInsets.fromLTRB(16, 12, 16, 6),
               child: Semantics(
                 header: true,
@@ -276,72 +376,86 @@ class _AlphabeticalListState extends State<AlphabeticalList> {
           ),
         );
       }
-      final sectionIndex = i;
+      // A row holding where the next letter starts goes with that letter.
+      final from = section.start ~/ columns;
+      final to = i + 1 < sections.length
+          ? sections[i + 1].start ~/ columns
+          : rows;
+      if (to <= from) continue;
       slivers.add(
-        Focus(
-          canRequestFocus: false,
-          includeSemantics: false,
-          onFocusChange: (focused) {
-            if (focused && mounted) {
-              _focusedSection = section;
-              _pointerScrolling = false;
-              _current.value = sectionIndex;
-            } else if (_focusedSection == section) {
-              _focusedSection = null;
-            }
+        SliverList.builder(
+          itemCount: to - from,
+          itemBuilder: (context, row) {
+            final first = (from + row) * columns;
+            return widget.buildRow(
+              context,
+              first,
+              math.min(widget.count, first + columns),
+              headed ? row == 0 : from + row == 0,
+              _item,
+            );
           },
-          child: SliverList.builder(
-            itemCount: ((end - section.start) / widget.columns).ceil(),
-            itemBuilder: (context, row) {
-              final first = section.start + row * widget.columns;
-              final child = widget.buildRow(
-                context,
-                first,
-                math.min(end, first + widget.columns),
-                row == 0,
-              );
-              if (row != 0) return child;
-              return Focus(
-                canRequestFocus: false,
-                child: Builder(key: section.firstRow, builder: (_) => child),
-              );
-            },
-          ),
         ),
       );
     }
     if (widget.footer != null) {
       slivers.add(SliverToBoxAdapter(child: widget.footer));
     }
-    final list = Row(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        Expanded(
-          child: Listener(
-            onPointerDown: (_) => _pointerScrolling = true,
-            onPointerSignal: (_) => _pointerScrolling = true,
-            child: widget.buildScroll(SliverMainAxisGroup(slivers: slivers)),
-          ),
-        ),
-        Padding(
-          padding: widget.railPadding,
-          child: Focus(
-            focusNode: _rail,
-            onKeyEvent: _handleKey,
-            onFocusChange: (focused) {
-              _pointerScrolling = false;
-              _waitingForNext = false;
-              widget.loadIndex(focused);
-              if (mounted) setState(() {});
-            },
-            child: ValueListenableBuilder<int>(
-              valueListenable: _current,
-              builder: (context, _, _) => _buildRail(context),
-            ),
-          ),
-        ),
-      ],
+    final scroll = Listener(
+      onPointerDown: (_) => _pointerScrolling = true,
+      onPointerSignal: (_) => _pointerScrolling = true,
+      child: widget.buildScroll(SliverMainAxisGroup(slivers: slivers)),
     );
+    final rail = Focus(
+      focusNode: _rail,
+      onKeyEvent: _handleKey,
+      onFocusChange: (focused) {
+        _pointerScrolling = false;
+        _waitingForNext = false;
+        widget.loadIndex(focused);
+        if (!mounted) return;
+        setState(() {});
+        _showWhileDriven();
+      },
+      child: ValueListenableBuilder<int>(
+        valueListenable: _current,
+        builder: (context, _, _) => _buildRail(context),
+      ),
+    );
+    final list = _overlaid
+        ? Stack(
+            fit: StackFit.expand,
+            children: [
+              Actions(
+                actions: {DirectionalFocusIntent: _rightToIndex},
+                child: scroll,
+              ),
+              Positioned(
+                top: widget.railPadding.top,
+                bottom: widget.railPadding.bottom,
+                right: widget.railPadding.right,
+                child: ListenableBuilder(
+                  listenable: _reveal.opacity,
+                  child: rail,
+                  builder: (context, rail) => IgnorePointer(
+                    ignoring: _reveal.hidden,
+                    child: Opacity(
+                      opacity: _reveal.opacity.value,
+                      alwaysIncludeSemantics: true,
+                      child: rail,
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          )
+        : Row(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Expanded(child: scroll),
+              Padding(padding: widget.railPadding, child: rail),
+            ],
+          );
     return LayoutBuilder(
       builder: (context, bounds) => Stack(
         fit: StackFit.expand,
@@ -360,7 +474,8 @@ class _AlphabeticalListState extends State<AlphabeticalList> {
     final y = _touchAt.value;
     if (y == null || widget.sections.isEmpty) return const SizedBox.shrink();
     return Positioned(
-      right: widget.railPadding.right + AlphabeticalList.railWidth(context) + 8,
+      right:
+          widget.railPadding.right + AlphabeticalList._railWidth(context) + 8,
       top: (y - ScrubBubble.size / 2).clamp(
         0.0,
         math.max(0.0, height - ScrubBubble.size),
@@ -400,7 +515,7 @@ class _AlphabeticalListState extends State<AlphabeticalList> {
           ? widget.sections[selected - 1].label
           : null,
       child: SizedBox(
-        width: AlphabeticalList.railWidth(context),
+        width: AlphabeticalList._railWidth(context),
         child: LayoutBuilder(
           builder: (context, bounds) {
             final more =
@@ -513,15 +628,50 @@ class _AlphabeticalListState extends State<AlphabeticalList> {
               }
             }
 
-            void lift() => _touchAt.value = null;
+            void lift() {
+              _touchAt.value = null;
+              _scrubbing = false;
+              if (narrow) _restSoon();
+            }
+
+            final letters = Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                for (final stop in stops)
+                  SizedBox(
+                    height: stop.height,
+                    width: double.infinity,
+                    child: _railLetter(first + stop.label, sizes[stop.label]),
+                  ),
+                if (more)
+                  Semantics(
+                    button: true,
+                    onTap: _rail.requestFocus,
+                    child: SizedBox(
+                      height: slot,
+                      child: const FittedBox(
+                        fit: BoxFit.scaleDown,
+                        child: Text(
+                          '…',
+                          semanticsLabel: 'More letters',
+                          style: TextStyle(color: KalinkaColors.textSecondary),
+                        ),
+                      ),
+                    ),
+                  ),
+              ],
+            );
 
             // Keep the detector fixed on the whole gutter. Loading another
             // page can move or expand the strip during the same gesture.
             return GestureDetector(
               behavior: HitTestBehavior.opaque,
               excludeFromSemantics: true,
-              onVerticalDragDown: (d) =>
-                  scrub(d.localPosition.dy, starting: true),
+              onVerticalDragDown: (d) {
+                _scrubbing = true;
+                if (narrow) _reveal.show();
+                scrub(d.localPosition.dy, starting: true);
+              },
               onVerticalDragStart: (d) => scrub(d.localPosition.dy),
               onVerticalDragUpdate: (d) => scrub(d.localPosition.dy),
               onVerticalDragEnd: (_) => lift(),
@@ -535,37 +685,24 @@ class _AlphabeticalListState extends State<AlphabeticalList> {
                   PointerDeviceKind.invertedStylus => true,
                   _ => false,
                 },
-                child: Column(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  children: [
-                    for (final stop in stops)
-                      SizedBox(
-                        height: stop.height,
-                        width: double.infinity,
-                        child: _railLetter(
-                          first + stop.label,
-                          sizes[stop.label],
-                        ),
-                      ),
-                    if (more)
-                      Semantics(
-                        button: true,
-                        onTap: _rail.requestFocus,
-                        child: SizedBox(
-                          height: slot,
-                          child: const FittedBox(
-                            fit: BoxFit.scaleDown,
-                            child: Text(
-                              '…',
-                              semanticsLabel: 'More letters',
-                              style: TextStyle(
-                                color: KalinkaColors.textSecondary,
-                              ),
+                child: Align(
+                  alignment: Alignment.centerRight,
+                  // Over the list, a backing keeps the letters readable.
+                  child: narrow
+                      ? Container(
+                          width: driven
+                              ? null
+                              : math.max(24.0, scaler.scale(restSize) * 2),
+                          margin: EdgeInsets.only(right: driven ? 0 : 4),
+                          decoration: BoxDecoration(
+                            color: KalinkaColors.surfaceElevated.withValues(
+                              alpha: 0.9,
                             ),
+                            borderRadius: BorderRadius.circular(12),
                           ),
-                        ),
-                      ),
-                  ],
+                          child: letters,
+                        )
+                      : letters,
                 ),
               ),
             );
@@ -611,5 +748,20 @@ class _AlphabeticalListState extends State<AlphabeticalList> {
         ),
       ),
     );
+  }
+}
+
+/// Arrow right off the list's last column reaches the index lying over the
+/// list's edge, which is not beside the list for traversal to find.
+class _RightToIndex extends Action<DirectionalFocusIntent> {
+  _RightToIndex(this.index);
+  final FocusNode index;
+
+  @override
+  void invoke(DirectionalFocusIntent intent) {
+    final moved = primaryFocus?.focusInDirection(intent.direction) ?? false;
+    if (!moved && intent.direction == TraversalDirection.right) {
+      index.requestFocus();
+    }
   }
 }

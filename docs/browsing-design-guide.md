@@ -140,22 +140,29 @@ to twenty a second. Releasing the button stops it at once, and pressing another
 button ends it. Holding the button that wakes the display only wakes it.
 
 In My Library’s alphabetical Albums, Artists, Tracks and Playlists listings,
-30 or more items get letter headings and a right-hand index in both Grid and
-List. The index takes the place of the list's scrollbar and fast-scroll thumb:
-two controls for the same jump would sit side by side. At rest its initials
-are all one size, 12dp on a phone (shortest side under 600dp) in a 36dp strip
-and 14dp elsewhere in a 48dp one, with the list's current initial in
-`textPrimary` and the rest in `textSecondary`; the current one always keeps a
-place of its own when the strip groups the others. Move Right past the last
-control in a row to focus the index. Up and Down enlarge the selected initial
-to 24dp inside a 2dp `textPrimary` outline and scroll to its section; on small
-screens the two letters on either side also enlarge. Left or OK focuses the
-first item there. A tap or continuous vertical drag in the index jumps to the
-letter under the pointer, and a mouse enlarges it as a remote does. A finger
-covers the letter it is on, so touch enlarges nothing: a 56dp bubble beside
-the finger names the letter instead, as the fast-scroll thumb's does. Past
-either end of the alphabet it waits beside the first or last initial, and it
-goes when the finger lifts. Each section starts with a plain initial and spacing.
+30 or more items get a right-hand index in both Grid and List. List heads each
+letter with a plain initial and spacing. Grid runs on through the letters
+without headings, since a heading would leave each letter's last row short;
+the index jumps to the row holding a letter's first item. The index takes the
+place of the list's scrollbar and fast-scroll thumb: two controls for the same
+jump would sit side by side. On a phone (shortest side under 600dp) it takes
+no width: it lies over the list's right edge as a 24dp strip of 12dp initials
+on a `surfaceElevated` backing at 90%, 4dp in from the edge, with a 36dp touch
+width. It fades in while the list scrolls, stays while a finger or a remote is
+on it, and fades out 1.5 seconds after, ignoring touches while hidden.
+Elsewhere it is always there, in a 48dp strip of 14dp initials. At rest the
+initials are all one size, with the list's current initial in `textPrimary`
+and the rest in `textSecondary`; the current one always keeps a place of its
+own when the strip groups the others. Move Right past the last control in a
+row to focus the index, on a phone too. Up and Down enlarge the selected
+initial to 24dp inside a 2dp `textPrimary` outline and scroll to its section;
+on small screens the two letters on either side also enlarge. Left or OK
+focuses the letter's first item. A tap or continuous vertical drag in the index
+jumps to the letter under the pointer, and a mouse enlarges it as a remote
+does. A finger covers the letter it is on, so touch enlarges nothing: a 56dp
+bubble beside the finger names the letter instead, as the fast-scroll thumb's
+does. Past either end of the alphabet it waits beside the first or last
+initial, and it goes when the finger lifts.
 An ellipsis means more initials may be available on later pages. Focusing the
 index loads those pages. [Phone index preview, scrubbing to M](images/library-alphabet-index.png)
 
