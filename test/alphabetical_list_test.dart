@@ -4,6 +4,7 @@ import 'dart:math' as math;
 import 'package:flutter/foundation.dart' show defaultTargetPlatform;
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/semantics.dart' show SemanticsAction;
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kalinka/data_model/data_model.dart';
@@ -75,29 +76,38 @@ double _railFont(WidgetTester tester, String label) => tester
 const _alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ';
 
 /// [count] items, three to an initial, in a list that indexes once it
-/// reaches [AlphabeticalList.minimumItems]; [buttons] makes them focusable.
+/// reaches [AlphabeticalList.minimumItems]; [buttons] makes them focusable,
+/// noting each one [pressed]. [actions] stand around the list.
 Widget _lettered(
   int count, {
   Key? key,
   int columns = 1,
   bool buttons = false,
+  List<String>? pressed,
+  Map<Type, Action<Intent>> actions = const {},
 }) => MaterialApp(
   home: Scaffold(
-    body: InfiniteListView<String>(
-      key: key,
-      chunkSize: 90,
-      columns: columns,
-      fastScroll: true,
-      alphabetLabel: (name) => name[0],
-      fetchChunk: (_, _) async => ItemChunk(
-        total: count,
-        items: [for (var i = 0; i < count; i++) '${_alphabet[i ~/ 3]} $i'],
-      ),
-      itemBuilder: (_, name, _, _) => SizedBox(
-        height: 80,
-        child: buttons
-            ? TextButton(onPressed: () {}, child: Text(name))
-            : Text(name),
+    body: Actions(
+      actions: actions,
+      child: InfiniteListView<String>(
+        key: key,
+        chunkSize: 90,
+        columns: columns,
+        fastScroll: true,
+        alphabetLabel: (name) => name[0],
+        fetchChunk: (_, _) async => ItemChunk(
+          total: count,
+          items: [for (var i = 0; i < count; i++) '${_alphabet[i ~/ 3]} $i'],
+        ),
+        itemBuilder: (_, name, _, _) => SizedBox(
+          height: 80,
+          child: buttons
+              ? TextButton(
+                  onPressed: () => pressed?.add(name),
+                  child: Text(name),
+                )
+              : Text(name),
+        ),
       ),
     ),
   ),
@@ -634,6 +644,103 @@ void main() {
       expect(focusIsOn(find.widgetWithText(TextButton, 'B 3')), isTrue);
       await _rest(tester);
       expect(_railShown(tester), 0);
+    },
+  );
+
+  testWidgets('on a phone the list keeps the arrows handled around it', (
+    tester,
+  ) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(390, 844);
+    addTearDown(tester.view.reset);
+    final arrows = <TraversalDirection>[];
+    await tester.pumpWidget(
+      _lettered(
+        78,
+        columns: 2,
+        buttons: true,
+        actions: {
+          DirectionalFocusIntent: CallbackAction<DirectionalFocusIntent>(
+            onInvoke: (intent) => arrows.add(intent.direction),
+          ),
+        },
+      ),
+    );
+    await tester.pumpAndSettle();
+    traversableFocusNodesIn(find.widgetWithText(TextButton, 'A 0')).first
+        .requestFocus();
+    await tester.pump();
+
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+    await tester.pumpAndSettle();
+    expect(arrows, [TraversalDirection.down]);
+    expect(focusIsOn(find.widgetWithText(TextButton, 'A 0')), isTrue);
+
+    // Nothing around the list took focus right: the index does.
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
+    await tester.pumpAndSettle();
+    expect(arrows, [TraversalDirection.down, TraversalDirection.right]);
+    expect(FocusManager.instance.primaryFocus?.debugLabel, 'Alphabet index');
+  });
+
+  testWidgets('with a screen reader on a phone the index stays shown', (
+    tester,
+  ) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(390, 844);
+    addTearDown(tester.view.reset);
+    tester.platformDispatcher.accessibilityFeaturesTestValue =
+        const FakeAccessibilityFeatures(accessibleNavigation: true);
+    addTearDown(tester.platformDispatcher.clearAccessibilityFeaturesTestValue);
+    final semantics = tester.ensureSemantics();
+    await tester.pumpWidget(_lettered(78));
+    await tester.pumpAndSettle();
+    await _rest(tester);
+    expect(_railShown(tester), 1);
+    expect(
+      tester
+          .getSemantics(_railSlot('M'))
+          .getSemanticsData()
+          .hasAction(SemanticsAction.tap),
+      isTrue,
+    );
+    semantics.dispose();
+  });
+
+  testWidgets(
+    "on a phone a touch beside the index's letters reaches the list",
+    (tester) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(390, 844);
+      addTearDown(tester.view.reset);
+      final pressed = <String>[];
+      await tester.pumpWidget(_lettered(30, buttons: true, pressed: pressed));
+      await tester.pumpAndSettle();
+      await _scrollBy(tester, 200);
+      expect(_railShown(tester), 1);
+      final position = tester
+          .state<ScrollableState>(find.byType(Scrollable).first)
+          .position;
+      final scrolled = position.pixels;
+      final above = Offset(386, tester.getTopLeft(_railSlot('A')).dy - 40);
+      expect(above.dy, greaterThan(0));
+
+      await tester.tapAt(above, kind: PointerDeviceKind.touch);
+      await tester.pumpAndSettle();
+      expect(position.pixels, scrolled);
+      expect(pressed, hasLength(1));
+    },
+  );
+
+  testWidgets(
+    "a letter whose items share the next one's first row is current",
+    (tester) async {
+      double top(String name) => tester.getTopLeft(find.text(name)).dy;
+      // Four to a row: A's three and B's first fill the first.
+      await tester.pumpWidget(_lettered(78, columns: 4));
+      await tester.pumpAndSettle();
+      expect(top('A 0'), top('B 3'));
+      expect(_selectedLetter(tester), 'A');
     },
   );
 

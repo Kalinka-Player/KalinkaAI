@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/gestures.dart' show PointerDeviceKind;
@@ -92,7 +93,7 @@ class AlphabeticalList extends StatefulWidget {
 class _AlphabeticalListState extends State<AlphabeticalList>
     with SingleTickerProviderStateMixin {
   final _rail = FocusNode(debugLabel: 'Alphabet index');
-  late final _rightToIndex = _RightToIndex(_rail);
+  late final _rightToIndex = _RightToIndex(_rail, () => context);
   final _current = ValueNotifier(0);
   bool _syncScheduled = false;
   int? _focusedItem;
@@ -244,6 +245,14 @@ class _AlphabeticalListState extends State<AlphabeticalList>
           last = middle - 1;
         }
       }
+      // Letters starting in the same grid row share its anchor; the first
+      // of them names the row.
+      final at = _offset(widget.sections[first]);
+      while (at != null && first > _first) {
+        final before = _offset(widget.sections[first - 1]);
+        if (before == null || (at - before).abs() > 1) break;
+        first--;
+      }
       _current.value = first;
     });
   }
@@ -347,6 +356,8 @@ class _AlphabeticalListState extends State<AlphabeticalList>
   Widget build(BuildContext context) {
     _reveal.reduceMotion = MediaQuery.disableAnimationsOf(context);
     _overlaid = AlphabeticalList._narrow(context);
+    // A screen reader finds the index by touch, and acts on it, at rest.
+    final assisted = MediaQuery.accessibleNavigationOf(context);
     final sections = widget.sections;
     final columns = widget.columns;
     // A grid runs on through the letters: a heading would leave each
@@ -437,14 +448,17 @@ class _AlphabeticalListState extends State<AlphabeticalList>
                 child: ListenableBuilder(
                   listenable: _reveal.opacity,
                   child: rail,
-                  builder: (context, rail) => IgnorePointer(
-                    ignoring: _reveal.hidden,
-                    child: Opacity(
-                      opacity: _reveal.opacity.value,
-                      alwaysIncludeSemantics: true,
-                      child: rail,
-                    ),
-                  ),
+                  builder: (context, rail) {
+                    final shown = assisted ? 1.0 : _reveal.opacity.value;
+                    return IgnorePointer(
+                      ignoring: shown == 0,
+                      child: Opacity(
+                        opacity: shown,
+                        alwaysIncludeSemantics: true,
+                        child: rail,
+                      ),
+                    );
+                  },
                 ),
               ),
             ],
@@ -662,10 +676,26 @@ class _AlphabeticalListState extends State<AlphabeticalList>
               ],
             );
 
+            // Inside the detector, so it learns the kind before onDown.
+            Widget kindOf(Widget child) => Listener(
+              behavior: HitTestBehavior.opaque,
+              onPointerDown: (event) => _touching = switch (event.kind) {
+                PointerDeviceKind.touch ||
+                PointerDeviceKind.stylus ||
+                PointerDeviceKind.invertedStylus => true,
+                _ => false,
+              },
+              child: child,
+            );
+
             // Keep the detector fixed on the whole gutter. Loading another
             // page can move or expand the strip during the same gesture.
             return GestureDetector(
-              behavior: HitTestBehavior.opaque,
+              // Over a phone's list only the band holding the letters takes
+              // a touch: the rows above and below it keep theirs.
+              behavior: narrow
+                  ? HitTestBehavior.deferToChild
+                  : HitTestBehavior.opaque,
               excludeFromSemantics: true,
               onVerticalDragDown: (d) {
                 _scrubbing = true;
@@ -676,35 +706,36 @@ class _AlphabeticalListState extends State<AlphabeticalList>
               onVerticalDragUpdate: (d) => scrub(d.localPosition.dy),
               onVerticalDragEnd: (_) => lift(),
               onVerticalDragCancel: lift,
-              // Inside the detector, so it learns the kind before onDown.
-              child: Listener(
-                behavior: HitTestBehavior.opaque,
-                onPointerDown: (event) => _touching = switch (event.kind) {
-                  PointerDeviceKind.touch ||
-                  PointerDeviceKind.stylus ||
-                  PointerDeviceKind.invertedStylus => true,
-                  _ => false,
-                },
-                child: Align(
-                  alignment: Alignment.centerRight,
-                  // Over the list, a backing keeps the letters readable.
-                  child: narrow
-                      ? Container(
-                          width: driven
-                              ? null
-                              : math.max(24.0, scaler.scale(restSize) * 2),
-                          margin: EdgeInsets.only(right: driven ? 0 : 4),
-                          decoration: BoxDecoration(
-                            color: KalinkaColors.surfaceElevated.withValues(
-                              alpha: 0.9,
+              child: narrow
+                  ? Align(
+                      alignment: Alignment.centerRight,
+                      child: kindOf(
+                        SizedBox(
+                          width: double.infinity,
+                          child: Align(
+                            alignment: Alignment.centerRight,
+                            heightFactor: 1,
+                            // Over the list, a backing keeps them readable.
+                            child: Container(
+                              width: driven
+                                  ? null
+                                  : math.max(24.0, scaler.scale(restSize) * 2),
+                              margin: EdgeInsets.only(right: driven ? 0 : 4),
+                              decoration: BoxDecoration(
+                                color: KalinkaColors.surfaceElevated.withValues(
+                                  alpha: 0.9,
+                                ),
+                                borderRadius: BorderRadius.circular(12),
+                              ),
+                              child: letters,
                             ),
-                            borderRadius: BorderRadius.circular(12),
                           ),
-                          child: letters,
-                        )
-                      : letters,
-                ),
-              ),
+                        ),
+                      ),
+                    )
+                  : kindOf(
+                      Align(alignment: Alignment.centerRight, child: letters),
+                    ),
             );
           },
         ),
@@ -751,17 +782,24 @@ class _AlphabeticalListState extends State<AlphabeticalList>
   }
 }
 
-/// Arrow right off the list's last column reaches the index lying over the
-/// list's edge, which is not beside the list for traversal to find.
+/// The list's arrows keep the handling around it. Right that leaves focus
+/// where it was then reaches the index lying over the list's edge, which is
+/// not beside the list for traversal to find.
 class _RightToIndex extends Action<DirectionalFocusIntent> {
-  _RightToIndex(this.index);
+  _RightToIndex(this.index, this.around);
   final FocusNode index;
+
+  /// A context outside this action, where the list's own handling is found.
+  final BuildContext Function() around;
 
   @override
   void invoke(DirectionalFocusIntent intent) {
-    final moved = primaryFocus?.focusInDirection(intent.direction) ?? false;
-    if (!moved && intent.direction == TraversalDirection.right) {
-      index.requestFocus();
-    }
+    final from = primaryFocus;
+    Actions.maybeInvoke(around(), intent);
+    if (from == null || intent.direction != TraversalDirection.right) return;
+    // A focus request applies in a microtask, queued before this one.
+    scheduleMicrotask(() {
+      if (from.hasPrimaryFocus) index.requestFocus();
+    });
   }
 }
