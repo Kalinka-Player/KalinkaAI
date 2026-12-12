@@ -1,0 +1,2 @@
+- My Library's long lists have a letter index: tap or drag it to jump to a letter
+- Bottom sheets open and close more smoothly

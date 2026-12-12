@@ -8,6 +8,18 @@ Do not hard-wrap the notes: GitHub renders a newline inside a release body as
 a line break, so a wrapped sentence arrives broken. One line per bullet or
 paragraph, however long; blank lines separate paragraphs.
 
+## 0.32.0
+
+The streamer's display can show VU meters and a spectrum in place of the cover, and My Library's long lists get a letter index. Works with server 5.19.0 or later. The meters need server 5.25.0 and renderer 0.21.0.
+
+### Added
+- On the streamer's display, Now Playing can show meters in place of the cover: Classic and Night VU pairs, three deck dials (Silver, Amber and Green), an LED peak ladder, and a 31-band spectrum, over the cover's blurred colours. A tap on the cover or the meters, or the meters button beside the output pill, steps to the next style and from the last back to the cover. A TV remote reaches the button, and Display settings has a matching Now Playing shows setting. The meters need server 5.25.0 and renderer 0.21.0.
+- My Library's Albums, Artists, Tracks and Playlists get a letter index once they hold 30 items. Tap or drag it to jump to a letter, or with a TV remote move Right into it, Up and Down between letters, and Left or OK back into the list. On a phone it lies over the list's edge and shows while the list scrolls. List view heads each letter, and Grid runs on through the letters without gaps.
+
+### Changed
+- Bottom sheets rise in 220 ms and slide away in 160 ms on an eased curve, instead of sliding at one speed, and a sheet let go mid-drag carries on from where it was.
+- A list with a letter index has no scrollbar of its own.
+
 ## 0.31.1
 
 Every settings switch is the same size, and the streamer display's own settings appear only on that display. Works with server 5.19.0 or later.
