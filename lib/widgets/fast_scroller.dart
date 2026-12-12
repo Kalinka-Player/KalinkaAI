@@ -1,9 +1,9 @@
-import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 
 import '../theme/app_theme.dart';
+import 'scroll_reveal.dart';
 import 'scrub_bubble.dart';
 
 /// A scroll controller whose list can be told to hold off loading images, as
@@ -93,16 +93,9 @@ class _FastScrollerState extends State<FastScroller>
     with SingleTickerProviderStateMixin {
   static const _thumbHeight = 48.0;
   static const _touchWidth = 48.0;
-  static const _restAfter = Duration(milliseconds: 1500);
 
-  late final _shown = AnimationController(
-    vsync: this,
-    duration: const Duration(milliseconds: 150),
-    reverseDuration: const Duration(milliseconds: 300),
-  );
-  Timer? _rest;
+  late final _reveal = ScrollReveal(vsync: this);
   bool _held = false;
-  bool _reduceMotion = false;
 
   /// Where on the thumb it was taken, from its top.
   double _grab = 0;
@@ -136,8 +129,7 @@ class _FastScrollerState extends State<FastScroller>
   void dispose() {
     widget.controller.removeListener(_onScroll);
     widget.controller.deferLoading = false;
-    _rest?.cancel();
-    _shown.dispose();
+    _reveal.dispose();
     super.dispose();
   }
 
@@ -174,30 +166,11 @@ class _FastScrollerState extends State<FastScroller>
   void _onScroll() {
     final position = _position;
     if (position == null || !_long(position)) return;
-    _show();
+    _reveal.show();
     if (!_held) _restSoon();
   }
 
-  void _show() {
-    _rest?.cancel();
-    if (_reduceMotion) {
-      _shown.value = 1;
-    } else {
-      _shown.forward();
-    }
-  }
-
-  void _restSoon() {
-    _rest?.cancel();
-    _rest = Timer(_restAfter, () {
-      if (!mounted || _held) return;
-      if (_reduceMotion) {
-        _shown.value = 0;
-      } else {
-        _shown.reverse();
-      }
-    });
-  }
+  void _restSoon() => _reveal.restSoon(() => _held);
 
   void _hold(DragStartDetails details) {
     final position = _position;
@@ -208,7 +181,7 @@ class _FastScrollerState extends State<FastScroller>
       _held = true;
       _fraction = _fractionOf(position);
     });
-    _show();
+    _reveal.show();
   }
 
   void _drag(DragUpdateDetails details, double travel) {
@@ -265,7 +238,7 @@ class _FastScrollerState extends State<FastScroller>
 
   @override
   Widget build(BuildContext context) {
-    _reduceMotion = MediaQuery.disableAnimationsOf(context);
+    _reveal.reduceMotion = MediaQuery.disableAnimationsOf(context);
     return NotificationListener<ScrollStartNotification>(
       // Scrolled by hand, the list no longer heads where the thumb was left.
       onNotification: (notification) {
@@ -287,7 +260,10 @@ class _FastScrollerState extends State<FastScroller>
               padding: widget.padding,
               child: LayoutBuilder(
                 builder: (context, constraints) => ListenableBuilder(
-                  listenable: Listenable.merge([widget.controller, _shown]),
+                  listenable: Listenable.merge([
+                    widget.controller,
+                    _reveal.opacity,
+                  ]),
                   // The handle changes only when held, not as the list moves.
                   child: _handle(constraints.maxHeight),
                   builder: (context, handle) =>
@@ -331,8 +307,7 @@ class _FastScrollerState extends State<FastScroller>
   Widget _thumb(double trackHeight, Widget handle) {
     final position = _position;
     // Kept while held, so the drag is never dropped under the finger.
-    if (position == null ||
-        (!_held && (_shown.value == 0 || !_long(position)))) {
+    if (position == null || (!_held && (_reveal.hidden || !_long(position)))) {
       return const SizedBox.shrink();
     }
     final travel = math.max(0.0, trackHeight - _thumbHeight);
@@ -341,7 +316,7 @@ class _FastScrollerState extends State<FastScroller>
     final label = _held ? _label(position, fraction) : null;
     return ExcludeSemantics(
       child: Opacity(
-        opacity: _shown.value,
+        opacity: _reveal.opacity.value,
         child: Stack(
           children: [
             Positioned(

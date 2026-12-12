@@ -14,6 +14,7 @@ import 'package:kalinka/widgets/alphabetical_list.dart';
 import 'package:kalinka/widgets/fast_scroller.dart';
 import 'package:kalinka/widgets/infinite_list_view.dart';
 import 'package:kalinka/widgets/keyboard/app_keyboard_navigation.dart';
+import 'package:kalinka/widgets/scroll_reveal.dart';
 import 'package:kalinka/widgets/scrub_bubble.dart';
 import 'package:kalinka/widgets/search_cards/artwork_grid_card.dart';
 import 'package:kalinka/widgets/shelf_heading.dart';
@@ -74,22 +75,58 @@ double _railFont(WidgetTester tester, String label) => tester
 const _alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ';
 
 /// [count] items, three to an initial, in a list that indexes once it
-/// reaches [AlphabeticalList.minimumItems].
-Widget _lettered(int count, {Key? key}) => MaterialApp(
+/// reaches [AlphabeticalList.minimumItems]; [buttons] makes them focusable.
+Widget _lettered(
+  int count, {
+  Key? key,
+  int columns = 1,
+  bool buttons = false,
+}) => MaterialApp(
   home: Scaffold(
     body: InfiniteListView<String>(
       key: key,
       chunkSize: 90,
+      columns: columns,
       fastScroll: true,
       alphabetLabel: (name) => name[0],
       fetchChunk: (_, _) async => ItemChunk(
         total: count,
         items: [for (var i = 0; i < count; i++) '${_alphabet[i ~/ 3]} $i'],
       ),
-      itemBuilder: (_, name, _, _) => SizedBox(height: 80, child: Text(name)),
+      itemBuilder: (_, name, _, _) => SizedBox(
+        height: 80,
+        child: buttons
+            ? TextButton(onPressed: () {}, child: Text(name))
+            : Text(name),
+      ),
     ),
   ),
 );
+
+/// How far shown the index lying over a phone's list is.
+double _railShown(WidgetTester tester) => tester
+    .widget<Opacity>(
+      find
+          .ancestor(
+            of: find.bySemanticsLabel('Alphabet index'),
+            matching: find.byType(Opacity),
+          )
+          .first,
+    )
+    .opacity;
+
+/// Scrolls the list, and lets the index over a phone's list fade in.
+Future<void> _scrollBy(WidgetTester tester, double by) async {
+  await tester.drag(find.byType(CustomScrollView), Offset(0, -by));
+  await tester.pump();
+  await tester.pump(const Duration(milliseconds: 200));
+}
+
+/// Settles past the moment an index over a phone's list rests after.
+Future<void> _rest(WidgetTester tester) async {
+  await tester.pump(ScrollReveal.restAfter);
+  await tester.pumpAndSettle();
+}
 
 void main() {
   test(
@@ -412,9 +449,17 @@ void main() {
         await press(LogicalKeyboardKey.arrowDown);
         secondPage.complete();
         await tester.pumpAndSettle();
-        for (final label in ['M', 'Z']) {
-          final heading = find.widgetWithText(ShelfHeading, label);
-          expect(tester.getTopLeft(heading).dy, closeTo(68, 1));
+        // A list heads each letter. A grid runs on, so a letter can start
+        // mid-row: its row comes to the top, under the gap above it.
+        for (final (label, first) in [('M', 'M 65'), ('Z', 'Z 94')]) {
+          if (columns == 1) {
+            final heading = find.widgetWithText(ShelfHeading, label);
+            expect(tester.getTopLeft(heading).dy, closeTo(68, 1));
+          } else {
+            expect(find.byType(ShelfHeading), findsNothing);
+            final item = find.widgetWithText(TextButton, first);
+            expect(tester.getTopLeft(item).dy, closeTo(56 + 16, 1));
+          }
           if (label == 'M') await press(LogicalKeyboardKey.arrowDown);
         }
         await press(LogicalKeyboardKey.enter);
@@ -456,6 +501,7 @@ void main() {
     addTearDown(tester.view.reset);
     await tester.pumpWidget(_lettered(78));
     await tester.pumpAndSettle();
+    await _scrollBy(tester, 200);
     final bubble = find.byType(ScrubBubble);
     final finger = await tester.startGesture(
       tester.getCenter(_railSlot('M')),
@@ -505,6 +551,8 @@ void main() {
       for (final label in ['A', 'B', 'C']) {
         expect(_railFont(tester, label), 12);
       }
+      await _rest(tester);
+      expect(_railShown(tester), 0);
     },
   );
 
@@ -525,6 +573,87 @@ void main() {
       expect(_railFont(tester, 'A'), 12);
       expect(await railOn(const Size(1280, 720)), 48);
       expect(_railFont(tester, 'A'), 14);
+      expect(tester.getSize(find.byType(CustomScrollView)).width, 1280 - 48);
     },
   );
+
+  testWidgets('on a phone the index lies over the list, shown while it moves', (
+    tester,
+  ) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(390, 844);
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(_lettered(78));
+    await tester.pumpAndSettle();
+    expect(tester.getSize(find.byType(CustomScrollView)).width, 390);
+    expect(_railShown(tester), 0);
+    expect(_railSlot('M').hitTestable(), findsNothing);
+
+    await _scrollBy(tester, 200);
+    expect(_railShown(tester), 1);
+    expect(_railSlot('M').hitTestable(), findsOneWidget);
+
+    final finger = await tester.startGesture(
+      tester.getCenter(_railSlot('M')),
+      kind: PointerDeviceKind.touch,
+    );
+    await _rest(tester);
+    expect(_railShown(tester), 1);
+    await finger.up();
+    await _rest(tester);
+    expect(_railShown(tester), 0);
+    expect(_railSlot('M').hitTestable(), findsNothing);
+  });
+
+  testWidgets(
+    'on a phone the arrow right off the last column reaches the index',
+    (tester) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(390, 844);
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(_lettered(78, columns: 2, buttons: true));
+      await tester.pumpAndSettle();
+      Future<void> press(LogicalKeyboardKey key) async {
+        await tester.sendKeyEvent(key);
+        await tester.pumpAndSettle();
+      }
+
+      traversableFocusNodesIn(find.widgetWithText(TextButton, 'A 0')).first
+          .requestFocus();
+      await tester.pump();
+      await press(LogicalKeyboardKey.arrowRight);
+      expect(focusIsOn(find.widgetWithText(TextButton, 'A 1')), isTrue);
+      await press(LogicalKeyboardKey.arrowRight);
+      expect(FocusManager.instance.primaryFocus?.debugLabel, 'Alphabet index');
+      await _rest(tester);
+      expect(_railShown(tester), 1);
+
+      await press(LogicalKeyboardKey.arrowDown);
+      await press(LogicalKeyboardKey.arrowLeft);
+      // B starts beside A's last, and focus goes to it, not to the row.
+      expect(focusIsOn(find.widgetWithText(TextButton, 'B 3')), isTrue);
+      await _rest(tester);
+      expect(_railShown(tester), 0);
+    },
+  );
+
+  testWidgets('a grid runs on through the letters, a list heads each', (
+    tester,
+  ) async {
+    await tester.pumpWidget(_lettered(78, columns: 2, key: const Key('grid')));
+    await tester.pumpAndSettle();
+    double top(String name) => tester.getTopLeft(find.text(name)).dy;
+    expect(find.byType(ShelfHeading), findsNothing);
+    expect(top('B 3'), top('A 2'));
+
+    await tester.tap(_railSlot('N'));
+    await tester.pumpAndSettle();
+    expect(_selectedLetter(tester), 'N');
+    expect(top('N 39'), closeTo(16, 1));
+    expect(top('M 38'), top('N 39'));
+
+    await tester.pumpWidget(_lettered(78, key: const Key('list')));
+    await tester.pumpAndSettle();
+    expect(find.widgetWithText(ShelfHeading, 'A'), findsOneWidget);
+  });
 }

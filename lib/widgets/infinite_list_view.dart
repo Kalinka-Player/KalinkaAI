@@ -722,7 +722,8 @@ class _InfiniteListViewState<T> extends State<InfiniteListView<T>> {
     final columns = widget.columns.clamp(1, 12);
     final rows = (_items.length / columns).ceil();
     final dependsOn = widget.rowsDependOn;
-    final depends = dependsOn?.call(_items);
+    // A row built for the index carries its hooks, a plain row doesn't.
+    final depends = (dependsOn?.call(_items), _indexed);
     if (dependsOn == null || depends != _keptFor) {
       _kept.clear();
       _keptFor = depends;
@@ -749,12 +750,13 @@ class _InfiniteListViewState<T> extends State<InfiniteListView<T>> {
       BuildContext context,
       int first,
       int end,
-      bool sectionStart,
+      bool leading,
+      Widget Function(int index, Widget child) item,
     ) {
       if (columns > 1) {
         Widget line() => Padding(
           padding: widget.rowPadding.copyWith(
-            top: widget.rowPadding.top + (sectionStart ? 0 : widget.rowGap),
+            top: widget.rowPadding.top + (leading ? 0 : widget.rowGap),
           ),
           child: Row(
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -763,11 +765,14 @@ class _InfiniteListViewState<T> extends State<InfiniteListView<T>> {
                 if (c > 0) SizedBox(width: widget.columnGap),
                 Expanded(
                   child: first + c < end
-                      ? widget.itemBuilder(
-                          context,
-                          _items[first + c],
+                      ? item(
                           first + c,
-                          _items,
+                          widget.itemBuilder(
+                            context,
+                            _items[first + c],
+                            first + c,
+                            _items,
+                          ),
                         )
                       : const SizedBox.shrink(),
                 ),
@@ -779,20 +784,23 @@ class _InfiniteListViewState<T> extends State<InfiniteListView<T>> {
       }
 
       Widget row() {
-        final item = widget.itemBuilder(context, _items[first], first, _items);
-        if (!sectionStart && widget.separatorBuilder != null) {
+        final built = item(
+          first,
+          widget.itemBuilder(context, _items[first], first, _items),
+        );
+        if (!leading && widget.separatorBuilder != null) {
           return Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               widget.separatorBuilder!(context, first - 1, _items[first - 1]),
-              item,
+              built,
             ],
           );
         }
-        return item;
+        return built;
       }
 
-      return kept(first, sectionStart ? first : first - 1, end, row);
+      return kept(first, leading ? first : first - 1, end, row);
     }
 
     Widget footer() {
@@ -831,6 +839,7 @@ class _InfiniteListViewState<T> extends State<InfiniteListView<T>> {
         first,
         math.min(first + columns, _items.length),
         first == 0,
+        (_, child) => child,
       );
     }
 
