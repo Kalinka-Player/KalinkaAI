@@ -37,7 +37,8 @@ class LevelMeters extends ConsumerStatefulWidget {
   ConsumerState<LevelMeters> createState() => _LevelMetersState();
 }
 
-class _LevelMetersState extends ConsumerState<LevelMeters> {
+class _LevelMetersState extends ConsumerState<LevelMeters>
+    with WidgetsBindingObserver {
   final _playout = LevelPlayout();
   late MeterSkin _skin;
   late MeterReadings _readings;
@@ -53,6 +54,7 @@ class _LevelMetersState extends ConsumerState<LevelMeters> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _skin = MeterSkin.of(widget.style);
     _readings = _skin.readings();
     _lifecycle = AppLifecycleListener(
@@ -67,6 +69,10 @@ class _LevelMetersState extends ConsumerState<LevelMeters> {
     _pace();
     _showChanged();
   }
+
+  /// A display's refresh rate arrives as a metrics change.
+  @override
+  void didChangeMetrics() => _pace();
 
   void _pace() => _pacer.pace(
     hertz: View.maybeOf(context)?.display.refreshRate ?? 0,
@@ -139,6 +145,7 @@ class _LevelMetersState extends ConsumerState<LevelMeters> {
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _pacer.stop();
     _unlisten?.call();
     _subscription?.close();

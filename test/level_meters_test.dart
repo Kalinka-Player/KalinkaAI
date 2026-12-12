@@ -121,18 +121,14 @@ void main() {
     expect(needles(tester).every((needle) => needle.atRest), isTrue);
   });
 
-  /// Which of [frames] refreshes of a screen at [hertz] the needles move at,
-  /// stepping at most [maxFrameRate] times a second, fed as the renderer
-  /// feeds them: 40 ms batches, loud and quiet in turn, so they never settle.
-  Future<List<int>> movesAt(
+  /// Which of [frames] refreshes of a screen at [hertz] the needles already
+  /// up move at, fed as the renderer feeds them: 40 ms batches, loud and
+  /// quiet in turn, so they never settle.
+  Future<List<int>> movesOver(
     WidgetTester tester, {
     required double hertz,
-    required int maxFrameRate,
     int frames = 12,
   }) async {
-    tester.view.display.refreshRate = hertz;
-    addTearDown(tester.view.display.resetRefreshRate);
-    await pump(tester, MeterStyle.classic, maxFrameRate: maxFrameRate);
     final readings =
         (tester.widget<CustomPaint>(readingsPainter).painter!
                 as MeterReadingsPainter)
@@ -160,6 +156,20 @@ void main() {
     return moves;
   }
 
+  /// Which of [frames] refreshes of a screen at [hertz] the needles move at,
+  /// stepping at most [maxFrameRate] times a second.
+  Future<List<int>> movesAt(
+    WidgetTester tester, {
+    required double hertz,
+    required int maxFrameRate,
+    int frames = 12,
+  }) async {
+    tester.view.display.refreshRate = hertz;
+    addTearDown(tester.view.display.resetRefreshRate);
+    await pump(tester, MeterStyle.classic, maxFrameRate: maxFrameRate);
+    return movesOver(tester, hertz: hertz, frames: frames);
+  }
+
   testWidgets('the needles move at each refresh of a 30 Hz screen', (
     tester,
   ) async {
@@ -170,14 +180,26 @@ void main() {
     await tester.pump(const Duration(seconds: 3));
   });
 
-  testWidgets('past their cap the needles move at every other refresh', (
-    tester,
-  ) async {
-    final moves = await movesAt(tester, hertz: 60, maxFrameRate: 30);
+  void expectEveryOther(List<int> moves) {
     expect(moves, hasLength(6));
     for (var i = 1; i < moves.length; i++) {
       expect(moves[i] - moves[i - 1], 2);
     }
+  }
+
+  testWidgets('past their cap the needles move at every other refresh', (
+    tester,
+  ) async {
+    expectEveryOther(await movesAt(tester, hertz: 60, maxFrameRate: 30));
+    await tester.pump(const Duration(seconds: 3));
+  });
+
+  testWidgets('the needles follow the screen to a new refresh rate', (
+    tester,
+  ) async {
+    await movesAt(tester, hertz: 30, maxFrameRate: 30);
+    tester.view.display.refreshRate = 60;
+    expectEveryOther(await movesOver(tester, hertz: 60));
     await tester.pump(const Duration(seconds: 3));
   });
 
