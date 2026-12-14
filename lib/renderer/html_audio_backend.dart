@@ -23,6 +23,7 @@ const _containerProbes = <String, Map<String, String>>{
     'aac': 'audio/mp4; codecs="mp4a.40.2"',
     'flac': 'audio/mp4; codecs="flac"',
     'alac': 'audio/mp4; codecs="alac"',
+    'opus': 'audio/mp4; codecs="opus"',
   },
   'audio/aac': {'': 'audio/aac'},
 };
