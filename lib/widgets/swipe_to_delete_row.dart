@@ -19,12 +19,20 @@ class SwipeToDeleteRow extends StatefulWidget {
   final FutureOr<void> Function()? onPlayNext;
   final bool enabled;
 
+  /// What a screen reader offers for [onDelete].
+  final String deleteLabel;
+
+  /// The surface the row sits on, which slides with it.
+  final Color color;
+
   const SwipeToDeleteRow({
     super.key,
     required this.child,
     required this.onDelete,
     this.onPlayNext,
     this.enabled = true,
+    this.deleteLabel = 'Remove from queue',
+    this.color = KalinkaColors.background,
   });
 
   @override
@@ -307,7 +315,7 @@ class _SwipeToDeleteRowState extends State<SwipeToDeleteRow>
             Transform.translate(
               offset: Offset(_dragOffset, 0),
               child: ColoredBox(
-                color: KalinkaColors.background,
+                color: widget.color,
                 child: IgnorePointer(
                   ignoring: _actionPending,
                   child: widget.child,
@@ -327,7 +335,7 @@ class _SwipeToDeleteRowState extends State<SwipeToDeleteRow>
       child: Semantics(
         customSemanticsActions: canSwipe
             ? {
-                const CustomSemanticsAction(label: 'Remove from queue'):
+                CustomSemanticsAction(label: widget.deleteLabel):
                     _animateDeleteExit,
                 if (widget.onPlayNext != null)
                   const CustomSemanticsAction(label: 'Play next'): _playNext,

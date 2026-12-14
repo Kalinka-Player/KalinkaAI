@@ -9,7 +9,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 // Regression test: the discovery overlay is hosted above the phone/tablet
 // layout switch in MusicPlayerScreen, so resizing across the breakpoint
-// while a scan is showing must not remove (or re-add) it.
+// while the server picker is showing must not remove (or re-add) it.
 
 void main() {
   testWidgets('discovery overlay survives resizes across the breakpoint', (
@@ -34,10 +34,6 @@ void main() {
     await tester.pump(); // post-frame callback flips _discoveryOpen
     await tester.pump(const Duration(milliseconds: 300)); // fade-in
     expect(find.byType(DiscoveryScreen), findsOneWidget);
-
-    // Let the scan's min-duration and timeout timers elapse so none are
-    // pending at teardown.
-    await tester.pump(const Duration(seconds: 6));
 
     await tester.binding.setSurfaceSize(const Size(880, 800));
     await tester.pump();
