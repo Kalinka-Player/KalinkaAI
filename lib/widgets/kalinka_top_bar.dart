@@ -195,16 +195,21 @@ class KalinkaTopBar extends ConsumerWidget {
 class KalinkaWordmark extends StatelessWidget {
   const KalinkaWordmark({super.key});
 
-  /// Its width at that size, from the artwork's proportions.
+  /// Keep the original lettering's proportions for the search fit calculation.
   static const double width = kKalinkaWordmarkHeight * 18.378336 / 8.1929674;
 
   @override
   Widget build(BuildContext context) {
-    return SvgPicture.asset(
-      'assets/images/kalinka_logo.svg',
-      height: kKalinkaWordmarkHeight,
+    // Anchor the underline as before. The hat fits in the 11dp above the logo.
+    return SizedBox(
       width: width,
-      fit: BoxFit.contain,
+      height: kKalinkaWordmarkHeight,
+      child: SvgPicture.asset(
+        'assets/images/kalinka_logo.svg',
+        fit: BoxFit.fitWidth,
+        alignment: Alignment.bottomCenter,
+        clipBehavior: Clip.none,
+      ),
     );
   }
 }
