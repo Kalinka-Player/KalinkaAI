@@ -30,6 +30,9 @@ class FakeBackend implements RendererAudioBackend {
   final calls = <String>[];
 
   @override
+  List<PlayableContainer> formats = const [];
+
+  @override
   int positionMs = 0;
 
   @override
@@ -219,6 +222,29 @@ void main() {
     expect(hello.kind, pb.RendererKind.RENDERER_KIND_WEB);
     expect(hello.platform.os, 'web');
     expect(hello.activeSessionId, isEmpty);
+  });
+
+  test('hello lists the containers the backend decodes', () {
+    final backend = FakeBackend()
+      ..formats = const [
+        PlayableContainer('audio/flac'),
+        PlayableContainer('audio/mp4', ['aac', 'flac']),
+      ];
+    final sent = <pb.Envelope>[];
+    RendererConnection(
+      incoming: const Stream<dynamic>.empty(),
+      send: (frame) => sent.add(pb.Envelope.fromBuffer(frame)),
+      engine: RendererEngine(backend),
+      identity: identity,
+    );
+    final capabilities = sent.single.hello.capabilities;
+    expect(capabilities.formats.map((f) => '${f.mediaType} ${f.codecs}'), [
+      'audio/flac []',
+      'audio/mp4 [aac, flac]',
+    ]);
+    expect(capabilities.dsd, isFalse);
+    expect(capabilities.livePcm, 0);
+    expect(capabilities.levels, isFalse);
   });
 
   test('message ids are monotonic per connection', () {

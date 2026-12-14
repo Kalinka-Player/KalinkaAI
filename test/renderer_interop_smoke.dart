@@ -23,6 +23,8 @@ import 'package:web_socket_channel/web_socket_channel.dart';
 class SilentBackend implements RendererAudioBackend {
   final _events = StreamController<BackendEvent>.broadcast();
   @override
+  List<PlayableContainer> get formats => const [];
+  @override
   Stream<BackendEvent> get events => _events.stream;
   @override
   int get positionMs => 0;

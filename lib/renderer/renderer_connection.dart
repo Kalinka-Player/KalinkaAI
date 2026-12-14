@@ -62,6 +62,7 @@ class RendererConnection {
           ..softwareVersion = identity.softwareVersion
           ..kind = pb.RendererKind.RENDERER_KIND_WEB
           ..platform = (pb.Platform()..os = identity.os)
+          ..capabilities = engine.capabilities
           ..activeSessionId = engine.activeSessionId
           ..sessionOwnerServerId = engine.sessionOwnerServerId),
     );
