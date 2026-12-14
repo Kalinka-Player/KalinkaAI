@@ -6,6 +6,7 @@ import '../../providers/favorites_provider.dart';
 import '../../providers/source_modules_provider.dart';
 import '../../theme/app_theme.dart';
 import '../source_badge.dart';
+import '../track_format_badge.dart';
 import 'row_enqueue_button.dart';
 
 /// The columns a listing row adds as it widens, each taking over what the
@@ -60,6 +61,10 @@ class RowColumns {
   /// Wide enough for a track's Album column; a track row then has room for
   /// its own enqueue button, where it otherwise relies on a swipe.
   bool get wide => width >= 576 * textScale;
+
+  /// Wide enough for a track's title to share its line with its format's
+  /// badge. A narrower row, or larger text, keeps the line for the title.
+  bool get format => width >= TrackFormatBadge.minRowWidth * textScale;
 
   /// A track's heart: the +'s square beside it on a wide row, and at a
   /// narrow row's end, where there is no +, a whole touch target.
@@ -139,6 +144,10 @@ class RowColumnsListing extends InheritedWidget {
   /// listing where none can gives up no width for it.
   final bool favorites;
 
+  /// False where the listing's heading already says the one format all its
+  /// tracks share, an album's as a rule, so no row repeats it.
+  final bool formats;
+
   /// False where the rows are of more than one kind: a column would hold an
   /// album under one row and an artist's count under the next, so each row
   /// says what it is on its own second line and no header names columns.
@@ -151,6 +160,7 @@ class RowColumnsListing extends InheritedWidget {
     this.tracks = false,
     this.hideTrackType = false,
     this.favorites = false,
+    this.formats = true,
     this.table = true,
     required super.child,
   });
@@ -191,6 +201,12 @@ class RowColumnsListing extends InheritedWidget {
           ?.favorites ??
       false;
 
+  static bool formatsOf(BuildContext context) =>
+      context
+          .dependOnInheritedWidgetOfExactType<RowColumnsListing>()
+          ?.formats ??
+      true;
+
   /// Whether any of [items] would fill the Details column. Only albums are
   /// known to come without; any other row is taken to have some.
   static bool anyDetails(Iterable<BrowseItem> items) => items.any((item) {
@@ -226,6 +242,7 @@ class RowColumnsListing extends InheritedWidget {
       tracks != oldWidget.tracks ||
       hideTrackType != oldWidget.hideTrackType ||
       favorites != oldWidget.favorites ||
+      formats != oldWidget.formats ||
       table != oldWidget.table;
 }
 
@@ -243,9 +260,13 @@ class RowColumnCells extends ConsumerWidget {
   /// In place of [sourceOf]'s, where a row draws its sources itself.
   final Widget? sourceCell;
 
-  /// The file's format — FLAC, MP3 — said after the source where the source
-  /// gives one, so a listing without formats keeps no empty column.
+  /// The track's format in figures — FLAC 24/96, MP3 — said after the source
+  /// where the source gives one, so a listing without formats keeps no empty
+  /// column.
   final String? format;
+
+  /// [format] in words, for a screen reader.
+  final String? formatSpoken;
 
   const RowColumnCells({
     super.key,
@@ -255,6 +276,7 @@ class RowColumnCells extends ConsumerWidget {
     this.sourceOf,
     this.sourceCell,
     this.format,
+    this.formatSpoken,
   });
 
   @override
@@ -285,7 +307,11 @@ class RowColumnCells extends ConsumerWidget {
                 sourceCell ??
                 (sourceOf == null
                     ? null
-                    : _SourceCell(entityId: sourceOf!, format: format)),
+                    : _SourceCell(
+                        entityId: sourceOf!,
+                        format: format,
+                        formatSpoken: formatSpoken,
+                      )),
           ),
         ],
       ],
@@ -296,8 +322,9 @@ class RowColumnCells extends ConsumerWidget {
 class _SourceCell extends ConsumerWidget {
   final String entityId;
   final String? format;
+  final String? formatSpoken;
 
-  const _SourceCell({required this.entityId, this.format});
+  const _SourceCell({required this.entityId, this.format, this.formatSpoken});
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -320,12 +347,16 @@ class _SourceCell extends ConsumerWidget {
           ),
         ),
         // A long source name gives way; the format is never cut.
-        if (format != null && format!.isNotEmpty)
+        if (format != null && format!.isNotEmpty) ...[
+          if (title != null && title.isNotEmpty) const SizedBox(width: 8),
           Text(
-            title == null || title.isEmpty ? format! : ' · ${format!}',
-            style: KalinkaTextStyles.trackRowSubtitle,
+            format!,
+            semanticsLabel: formatSpoken,
+            style: KalinkaTextStyles.trackFormatFigures,
             maxLines: 1,
+            softWrap: false,
           ),
+        ],
       ],
     );
   }

@@ -24,6 +24,7 @@ import 'package:kalinka/widgets/search_cards/search_track_row.dart';
 import 'package:kalinka/widgets/shelf_heading.dart';
 import 'package:kalinka/widgets/server_chip.dart';
 import 'package:kalinka/widgets/top_bar_content_fade.dart';
+import 'package:kalinka/widgets/track_format_badge.dart';
 import 'package:kalinka/widgets/search_cards/action_pill_button.dart';
 
 import 'support/queue_api.dart';
@@ -53,6 +54,8 @@ BrowseItem _track(
   int? disc,
   String? artist,
   int? year,
+  int? bits,
+  int rate = 96000,
 }) {
   final id = 'kalinka:demo:track:$index';
   return BrowseItem(
@@ -68,6 +71,9 @@ BrowseItem _track(
       discNumber: disc,
       performer: Artist(id: 'artist', name: artist ?? 'The Beatles'),
       album: Album(id: _page.id!, title: 'Abbey Road', year: year),
+      mimeType: bits == null ? null : 'audio/flac',
+      sampleRate: bits == null ? null : rate,
+      bitsPerSample: bits,
     ),
   );
 }
@@ -1038,6 +1044,92 @@ void main() {
   ) async {
     await pumpPage(tester, _AlbumApi([_track(1), _track(2), _track(3)]));
     expect(find.text('3 tracks · 9 min'), findsOneWidget);
+  });
+
+  testWidgets('an album in one format says it once, in its summary', (
+    tester,
+  ) async {
+    await pumpPage(
+      tester,
+      _AlbumApi([for (var i = 1; i <= 3; i++) _track(i, bits: 24)]),
+    );
+    expect(find.text('3 tracks · 9 min · FLAC 24/96'), findsOneWidget);
+    expect(find.byType(TrackFormatBadge), findsNothing);
+  });
+
+  testWidgets('an album of one grade in several resolutions says the grade', (
+    tester,
+  ) async {
+    await pumpPage(
+      tester,
+      _AlbumApi([
+        _track(1, bits: 24),
+        _track(2, bits: 24, rate: 192000),
+        _track(3, bits: 24),
+      ]),
+    );
+    // Every row would repeat the same word, so the summary says it once.
+    expect(find.text('3 tracks · 9 min · HI-RES'), findsOneWidget);
+    expect(find.byType(TrackFormatBadge), findsNothing);
+  });
+
+  testWidgets('an album of several grades leaves each to its track', (
+    tester,
+  ) async {
+    await pumpPage(
+      tester,
+      _AlbumApi([
+        _track(1, bits: 24),
+        _track(2, bits: 16, rate: 44100),
+        _track(3),
+      ]),
+    );
+    expect(find.text('3 tracks · 9 min'), findsOneWidget);
+    expect(find.byType(TrackFormatBadge), findsNWidgets(2));
+    // After the title, on its line.
+    final title = tester.getRect(find.text('Song 1'));
+    final badge = tester.getRect(find.byType(TrackFormatBadge).first);
+    expect(badge.left, title.right + TrackFormatBadge.gap);
+    expect(badge.center.dy, closeTo(title.center.dy, 1.5));
+    expect(find.text('HI-RES'), findsOneWidget);
+    expect(find.text('CD'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('a later page of another grade hands it back to the rows', (
+    tester,
+  ) async {
+    final api = _AlbumApi([
+      for (var i = 1; i <= 35; i++)
+        i <= 30 ? _track(i, bits: 24) : _track(i, bits: 16, rate: 44100),
+    ]);
+    await pumpPage(tester, api);
+    // The first page is all one format, which the summary says.
+    expect(api.offsets, [0]);
+    expect(find.text('35 tracks · FLAC 24/96'), findsOneWidget);
+    expect(find.byType(TrackFormatBadge), findsNothing);
+
+    await tester.scrollUntilVisible(find.text('Song 31'), 400);
+    await tester.pumpAndSettle();
+    expect(find.byType(TrackFormatBadge), findsWidgets);
+    expect(
+      find.descendant(
+        of: find.ancestor(
+          of: find.text('Song 31'),
+          matching: find.byType(SearchTrackRow),
+        ),
+        matching: find.text('CD'),
+      ),
+      findsOneWidget,
+    );
+    tester
+        .state<ScrollableState>(find.byType(Scrollable).first)
+        .position
+        .jumpTo(0);
+    await tester.pumpAndSettle();
+    expect(find.textContaining('FLAC 24/96'), findsNothing);
+    expect(find.text('HI-RES'), findsWidgets);
+    expect(tester.takeException(), isNull);
   });
 
   testWidgets('the album\'s year leads its summary', (tester) async {

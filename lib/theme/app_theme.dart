@@ -607,6 +607,24 @@ class KalinkaTextStyles {
     color: KalinkaColors.textSecondary,
   );
 
+  /// A track's format in figures, after its source on the widest rows: the
+  /// mono of the row's time, a step under the name before it and quieter.
+  static TextStyle trackFormatFigures = KalinkaFonts.mono(
+    fontSize: KalinkaTypography.baseSize - 1,
+    fontWeight: FontWeight.w500,
+    color: KalinkaColors.textMuted,
+  );
+
+  /// The word a track's row marks its format's grade with: the mono
+  /// capitals of the app's other badges, small enough for the line under a
+  /// title. The grade gives it its colour.
+  static TextStyle trackFormatBadge = KalinkaFonts.mono(
+    fontSize: KalinkaTypography.baseSize - 2,
+    fontWeight: FontWeight.w600,
+    letterSpacing: 0.5,
+    height: 1,
+  );
+
   /// Library-pipeline progress caption (search banner, empty-queue state).
   static TextStyle pipelineCaption = KalinkaFonts.sans(
     fontSize: KalinkaTypography.baseSize - 2,

@@ -14,7 +14,8 @@ void main() {
       ('audio/mp4', 'mp4a.40.999', 'MP4A.40.999'),
       ('audio/mp4', 'alac', 'ALAC'),
       ('audio/ogg', 'opus', 'OPUS'),
-      ('audio/ogg', 'vorbis', 'VORBIS'),
+      ('audio/ogg', 'vorbis', 'OGG'),
+      (null, 'Vorbis', 'OGG'),
       ('application/dash+xml', '  fLaC  ', 'FLAC'),
       ('application/dash+xml', 'ec-3', 'EC-3'),
       ('application/vnd.kalinka.pcm', 'pcm', 'PCM'),
@@ -30,6 +31,8 @@ void main() {
       for (final (mime, label) in [
         ('audio/flac', 'FLAC'),
         ('audio/mpeg', 'MP3'),
+        ('audio/ogg', 'OGG'),
+        ('audio/vorbis', 'OGG'),
         ('audio/mp4', 'MP4'),
         ('application/dash+xml', 'DASH+XML'),
         ('application/vnd.kalinka.pcm', 'PCM'),

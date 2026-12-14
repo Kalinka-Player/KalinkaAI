@@ -16,6 +16,7 @@ import 'package:kalinka/widgets/queue_columns.dart';
 import 'package:kalinka/widgets/queue_item_row.dart';
 import 'package:kalinka/widgets/queue_section_header.dart';
 import 'package:kalinka/widgets/queue_zone.dart';
+import 'package:kalinka/widgets/track_format_badge.dart';
 
 import 'support/home_shell.dart';
 
@@ -28,26 +29,31 @@ class _Api extends KalinkaWsApi {
       sent.add(command);
 }
 
-PlayQueueState _queue({bool albums = true}) => PlayQueueState(
-  trackList: [
-    for (var i = 0; i < 16; i++)
-      Track(
-        id: 'track-$i',
-        title: 'Evening track $i',
-        duration: 200,
-        performer: Artist(id: 'artist', name: 'Northern Lights'),
-        album: albums && i != 3
-            ? Album(
-                id: 'album-$i',
-                title: 'Evening sessions $i — live at the old concert hall',
-              )
-            : null,
-      ),
-  ],
-  playbackState: PlaybackState(index: 1, state: PlayerStateType.playing),
-  playbackMode: PlaybackMode.empty,
-  seq: 1,
-);
+PlayQueueState _queue({bool albums = true, bool formats = false}) =>
+    PlayQueueState(
+      trackList: [
+        for (var i = 0; i < 16; i++)
+          Track(
+            id: 'track-$i',
+            title: 'Evening track $i',
+            duration: 200,
+            performer: Artist(id: 'artist', name: 'Northern Lights'),
+            album: albums && i != 3
+                ? Album(
+                    id: 'album-$i',
+                    title: 'Evening sessions $i — live at the old concert hall',
+                  )
+                : null,
+            // Track 5 comes from a source that says nothing of its format.
+            mimeType: formats && i != 5 ? 'audio/flac' : null,
+            sampleRate: formats && i != 5 ? 96000 : null,
+            bitsPerSample: formats && i != 5 ? 24 : null,
+          ),
+      ],
+      playbackState: PlaybackState(index: 1, state: PlayerStateType.playing),
+      playbackMode: PlaybackMode.empty,
+      seq: 1,
+    );
 
 Finder _header(String title) => find.widgetWithText(QueueSectionHeader, title);
 Finder _cell(Finder parent, String text) =>
@@ -248,6 +254,91 @@ void main() {
       expect(tester.takeException(), isNull);
     },
   );
+
+  testWidgets('queued rows follow their title with their grade', (
+    tester,
+  ) async {
+    final container = await _pump(
+      tester,
+      width: 432,
+      queue: SettableQueue(_queue(formats: true)),
+    );
+
+    Finder row(String title) => find.ancestor(
+      of: find.text(title),
+      matching: find.byType(QueueItemRow),
+    );
+    Finder badgeIn(String title) => find.descendant(
+      of: row(title),
+      matching: find.byType(TrackFormatBadge),
+    );
+    Color word(String title) =>
+        tester.widget<Text>(_cell(row(title), 'HI-RES')).style!.color!;
+
+    expect(_cell(row('Evening track 2'), 'HI-RES'), findsOneWidget);
+    expect(word('Evening track 2'), KalinkaColors.textPrimary);
+    // The playing row's format is live in the heading over it.
+    expect(badgeIn('Evening track 1'), findsNothing);
+    // A source that says nothing leaves no badge, and no room for one.
+    expect(badgeIn('Evening track 5'), findsNothing);
+
+    // Right after the title, on its line; the artist's line is as it was.
+    final title = tester.getRect(find.text('Evening track 2'));
+    final badge = tester.getRect(badgeIn('Evening track 2'));
+    final artist = tester.getRect(
+      _cell(row('Evening track 2'), 'Northern Lights'),
+    );
+    expect(badge.left, title.right + TrackFormatBadge.gap);
+    expect(badge.center.dy, closeTo(title.center.dy, 1.5));
+    expect(artist.left, title.left);
+
+    // A tap on it explains the format, and plays nothing.
+    await tester.tap(badgeIn('Evening track 2'));
+    await tester.pumpAndSettle();
+    expect(find.text('AUDIO FORMAT'), findsOneWidget);
+    expect(find.text('Hi-res audio'), findsOneWidget);
+    expect(find.text('24-bit'), findsOneWidget);
+    expect((container.read(kalinkaWsApiProvider) as _Api).sent, isEmpty);
+    await tester.tapAt(const Offset(20, 20));
+    await tester.pumpAndSettle();
+    expect(find.text('AUDIO FORMAT'), findsNothing);
+
+    // A played row keeps its badge, dimmed as its words are.
+    await tester.scrollUntilVisible(
+      find.text('Evening track 0'),
+      300,
+      scrollable: find
+          .descendant(
+            of: find.byType(QueueZone),
+            matching: find.byType(Scrollable),
+          )
+          .first,
+    );
+    expect(badgeIn('Evening track 0'), findsOneWidget);
+    expect(word('Evening track 0'), KalinkaColors.textMuted);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('a wide queue keeps the grade, and a cramped one drops it', (
+    tester,
+  ) async {
+    await _pump(
+      tester,
+      width: 800,
+      queue: SettableQueue(_queue(formats: true)),
+    );
+    expect(find.text('HI-RES'), findsWidgets);
+    expect(find.textContaining('24/96'), findsNothing);
+
+    await _pump(
+      tester,
+      width: 432,
+      scale: 2,
+      queue: SettableQueue(_queue(formats: true)),
+    );
+    expect(find.byType(TrackFormatBadge), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
 
   testWidgets('no empty Album column when the queue has no album metadata', (
     tester,
