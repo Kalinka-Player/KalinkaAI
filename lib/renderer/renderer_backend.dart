@@ -17,10 +17,12 @@ abstract interface class RendererAudioBackend {
   List<PlayableContainer> get formats;
 
   /// Load [uri] and start playing it, replacing whatever was loaded.
-  /// [startOffsetMs] begins the source partway in; positions reported stay
-  /// absolute in the stream.
+  /// [mimeType] is the type the source was declared as, which picks how it
+  /// is decoded. [startOffsetMs] begins the source partway in; positions
+  /// reported stay absolute in the stream.
   void play({
     required String uri,
+    required String mimeType,
     required int startOffsetMs,
     required int generation,
   });

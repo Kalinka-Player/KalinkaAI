@@ -37,13 +37,23 @@ void main() {
   }
 
   test('stopping mid-load is not a playback failure', () async {
-    backend.play(uri: _silence, startOffsetMs: 0, generation: 1);
+    backend.play(
+      uri: _silence,
+      mimeType: 'audio/wav',
+      startOffsetMs: 0,
+      generation: 1,
+    );
     backend.stop();
     expect(await failuresAfterSettling(), isEmpty);
   });
 
   test('pausing a pending start offset does not restart or fail', () async {
-    backend.play(uri: _finiteSilence, startOffsetMs: 5, generation: 1);
+    backend.play(
+      uri: _finiteSilence,
+      mimeType: 'audio/wav',
+      startOffsetMs: 5,
+      generation: 1,
+    );
     backend.pause();
     expect(await failuresAfterSettling(), isEmpty);
     expect(backend.isPaused, isTrue);
@@ -51,15 +61,30 @@ void main() {
   });
 
   test('a replaced source reports only for the source that stands', () async {
-    backend.play(uri: _silence, startOffsetMs: 0, generation: 1);
-    backend.play(uri: _silence, startOffsetMs: 0, generation: 2);
+    backend.play(
+      uri: _silence,
+      mimeType: 'audio/wav',
+      startOffsetMs: 0,
+      generation: 1,
+    );
+    backend.play(
+      uri: _silence,
+      mimeType: 'audio/wav',
+      startOffsetMs: 0,
+      generation: 2,
+    );
     final failures = await failuresAfterSettling();
     expect(failures, hasLength(lessThanOrEqualTo(1)));
     expect(failures.every((event) => event.generation == 2), isTrue);
   });
 
   test('loaded metadata reports the browser output and the length', () async {
-    backend.play(uri: _finiteSilence, startOffsetMs: 0, generation: 7);
+    backend.play(
+      uri: _finiteSilence,
+      mimeType: 'audio/wav',
+      startOffsetMs: 0,
+      generation: 7,
+    );
     await Future<void>.delayed(const Duration(milliseconds: 400));
 
     final device = events.whereType<BackendDeviceFormat>().single;
@@ -73,9 +98,31 @@ void main() {
     expect(duration.durationMs, greaterThanOrEqualTo(0));
   });
 
+  test('a DSD source the converter cannot open says why', () async {
+    if (!backend.formats.any((format) => format.mediaType == 'audio/dsd')) {
+      markTestSkipped('this browser cannot convert DSD');
+      return;
+    }
+    backend.play(
+      uri: 'missing.dsf',
+      mimeType: 'audio/x-dsf',
+      startOffsetMs: 0,
+      generation: 3,
+    );
+    await Future<void>.delayed(const Duration(seconds: 2));
+    final failure = events.whereType<BackendFailed>().first;
+    expect(failure.generation, 3);
+    expect(failure.message, isNotEmpty);
+  });
+
   // Headless Chrome denies play before user interaction.
   test('an undisturbed refusal is still reported', () async {
-    backend.play(uri: _silence, startOffsetMs: 0, generation: 1);
+    backend.play(
+      uri: _silence,
+      mimeType: 'audio/wav',
+      startOffsetMs: 0,
+      generation: 1,
+    );
     expect(await failuresAfterSettling(), isNotEmpty);
   });
 }
