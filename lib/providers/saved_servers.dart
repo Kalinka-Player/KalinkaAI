@@ -240,8 +240,13 @@ class ListedServer {
 }) {
   final servers = [...saved];
   if (current != null) {
-    var index = servers.indexWhere((s) => s.address == current.address);
     final id = current.serverId;
+    // A server saved at this address with another id has left it.
+    var index = servers.indexWhere(
+      (s) =>
+          s.address == current.address &&
+          (id == null || s.serverId == null || s.serverId == id),
+    );
     if (index < 0 && id != null) {
       index = servers.indexWhere((s) => s.serverId == id);
     }

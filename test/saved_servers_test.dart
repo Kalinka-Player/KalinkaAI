@@ -356,5 +356,19 @@ void main() {
       expect(unsaved.yours.first.announced?.host, '10.0.0.20');
       expect(unsaved.fresh, isEmpty);
     });
+
+    test('a server saved at the connection\'s address with another id is '
+        'not taken for it', () {
+      final listing = listServers(
+        saved: [living, study],
+        found: const [],
+        current: _saved('Kalinka Server', _living, id: 'box-8'),
+      );
+      expect(listing.yours.map((r) => (r.saved.serverId, r.current)), [
+        ('box-8', true),
+        ('box-1', false),
+        ('box-2', false),
+      ]);
+    });
   });
 }
