@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'package:fake_async/fake_async.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kalinka/providers/discovery_notifier_bonjour.dart';
@@ -163,6 +164,27 @@ void main() {
       expect(container.read(provider).isScanning, isTrue);
     },
   );
+
+  test('a browse looks past a scan\'s seven seconds until it is stopped', () {
+    fakeAsync((async) {
+      final browsing = ProviderContainer();
+      final notifier = browsing.read(provider.notifier);
+      notifier.browse();
+      async.elapse(const Duration(seconds: 30));
+      expect(browsing.read(provider).isScanning, isTrue);
+      expect(stopped, isEmpty);
+
+      discoveries.single.add(_service('Box', ['192.0.2.1']));
+      async.flushMicrotasks();
+      expect(browsing.read(provider).servers.single.host, '192.0.2.1');
+
+      notifier.stopScan();
+      async.flushMicrotasks();
+      expect(browsing.read(provider).isScanning, isFalse);
+      expect(stopped, [discoveries.single]);
+      browsing.dispose();
+    });
+  });
 
   test('probe failure keeps the endpoint available for manual retry', () async {
     probe = (_, _) async => throw StateError('unreachable');

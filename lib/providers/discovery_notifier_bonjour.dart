@@ -51,7 +51,12 @@ class BonjourDiscoveryNotifier extends DiscoveryNotifier {
   }
 
   @override
-  Future<void> startScan() async {
+  Future<void> startScan() => _start(timeout: const Duration(seconds: 7));
+
+  @override
+  Future<void> browse() => _start();
+
+  Future<void> _start({Duration? timeout}) async {
     final generation = ++_generation;
     final previous = _detach();
     state = const DiscoveryState(isScanning: true);
@@ -72,7 +77,7 @@ class BonjourDiscoveryNotifier extends DiscoveryNotifier {
       _listener = () => unawaited(_update(discovery, generation));
       discovery.addListener(_listener!);
       unawaited(_update(discovery, generation));
-      _timer = Timer(const Duration(seconds: 7), stopScan);
+      if (timeout != null) _timer = Timer(timeout, stopScan);
     } catch (_) {
       if (_current(generation)) {
         state = const DiscoveryState(
