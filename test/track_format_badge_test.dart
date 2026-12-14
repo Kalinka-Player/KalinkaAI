@@ -194,6 +194,21 @@ void main() {
       expect(plain.detail, 'PCM 44.1 kHz');
     });
 
+    test('figures with no format to name mark a row only where they grade', () {
+      // A source may leave out whichever fields it does not know.
+      for (final track in [_format(rate: 44100), _format(bits: 16)]) {
+        expect(trackFormatMark(track), isNull);
+        expect(trackFormatLabel(track), isEmpty);
+        expect(trackFormatSpoken(track), isEmpty);
+      }
+      final fine = _mark(_format(bits: 24));
+      expect(fine.label, 'HI-RES');
+      expect(fine.detail, '24-bit');
+      final cd = _mark(_format(rate: 44100, bits: 16));
+      expect(cd.label, 'CD');
+      expect(cd.detail, '16/44.1');
+    });
+
     test('a rate grades nothing in a container that names no codec', () {
       final mark = _mark(_format(mime: 'audio/mp4', rate: 96000));
       expect(mark.label, 'MP4');

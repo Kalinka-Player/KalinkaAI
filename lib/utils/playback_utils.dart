@@ -257,6 +257,9 @@ String _trackFormat(Track? track, {required bool spoken}) {
   if (bits == 1 || _dsdCodecs.contains(codec)) {
     return rate > 0 && rate % 44100 == 0 ? 'DSD${rate ~/ 44100}' : 'DSD';
   }
+  // Figures with no format to name and no grade to give are no word for a
+  // row: a rate alone, or a CD's depth with no rate, says nothing to show.
+  if (_grade(codec, bits, rate).$1.isEmpty) return '';
   // A lossy track has a rate and no depth, and its codec says enough. Any
   // other source may give a depth or a rate alone, and that much is said.
   final resolution = switch ((bits, rate)) {
