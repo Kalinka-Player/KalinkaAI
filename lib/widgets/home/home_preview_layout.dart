@@ -133,7 +133,10 @@ double homeFolderCover(
 );
 
 final _captionMetrics =
-    HomeLayoutMemo<(TextScaler, TextStyle, TextStyle), double>();
+    HomeLayoutMemo<
+      (TextScaler, TextStyle),
+      ({StrutStyle strut, double height})
+    >();
 final _labelWidths =
     HomeLayoutMemo<(String, TextStyle, TextScaler, TextDirection), double>(
       capacity: 256,
@@ -156,29 +159,40 @@ double homeLabelWidth(BuildContext context, String text, TextStyle style) {
   });
 }
 
-/// Frame padding, cover-to-title gap and both caption lines. A featured cover
-/// needs this whole extent between its two cover heights to meet the second row.
-double homeAlbumCaptionExtent(BuildContext context) {
-  final base = DefaultTextStyle.of(context).style;
-  final title = base.merge(KalinkaTextStyles.trackRowTitle);
-  final subtitle = base.merge(KalinkaTextStyles.trackRowSubtitle);
+/// Keep each caption on the measured baseline even when a name mixes fonts
+/// with different ascents and descents, such as IBM Plex and a CJK fallback.
+({StrutStyle strut, double height}) homeAlbumCaptionLine(
+  BuildContext context,
+  TextStyle style,
+) {
   final scaler = MediaQuery.textScalerOf(context);
-  return _captionMetrics.resolve((scaler, title, subtitle), () {
-    double line(TextStyle style) {
-      final painter = TextPainter(
-        text: TextSpan(text: 'Ag', style: style),
-        textDirection: TextDirection.ltr,
-        textScaler: scaler,
-        maxLines: 1,
-      )..layout();
-      final height = painter.height;
-      painter.dispose();
-      return height;
-    }
-
-    return 2 * homeAlbumInset + homeAlbumArtGap + line(title) + line(subtitle);
+  final effective = DefaultTextStyle.of(context).style
+      .merge(style)
+      .copyWith(
+        height: MediaQuery.maybeLineHeightScaleFactorOverrideOf(context),
+        fontWeight: MediaQuery.boldTextOf(context) ? FontWeight.bold : null,
+      );
+  return _captionMetrics.resolve((scaler, effective), () {
+    final strut = StrutStyle.fromTextStyle(effective, forceStrutHeight: true);
+    final painter = TextPainter(
+      text: TextSpan(style: effective),
+      strutStyle: strut,
+      textDirection: TextDirection.ltr,
+      textScaler: scaler,
+    );
+    final height = painter.preferredLineHeight;
+    painter.dispose();
+    return (strut: strut, height: height);
   });
 }
+
+/// Frame padding, cover-to-title gap and both caption lines. A featured cover
+/// needs this whole extent between its two cover heights to meet the second row.
+double homeAlbumCaptionExtent(BuildContext context) =>
+    2 * homeAlbumInset +
+    homeAlbumArtGap +
+    homeAlbumCaptionLine(context, KalinkaTextStyles.trackRowTitle).height +
+    homeAlbumCaptionLine(context, KalinkaTextStyles.trackRowSubtitle).height;
 
 enum HomeAlbumArrangement { single, row, collage, rail }
 
