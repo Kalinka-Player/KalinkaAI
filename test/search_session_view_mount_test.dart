@@ -15,11 +15,13 @@ import 'package:kalinka/data_model/data_model.dart';
 import 'package:kalinka/data_model/browse_filters.dart';
 import 'package:kalinka/providers/pinned_catalogs_provider.dart';
 import 'package:kalinka/providers/app_state_provider.dart';
+import 'package:kalinka/providers/app_update_provider.dart';
 import 'package:kalinka/providers/connection_settings_provider.dart';
 import 'package:kalinka/providers/connection_state_provider.dart';
 import 'package:kalinka/providers/indexer_status_provider.dart';
 import 'package:kalinka/providers/kalinka_player_api_provider.dart';
 import 'package:kalinka/providers/search_session_provider.dart';
+import 'package:kalinka/providers/settings_updates_provider.dart';
 import 'package:kalinka/providers/source_modules_provider.dart';
 import 'package:kalinka/theme/app_theme.dart';
 import 'package:kalinka/widgets/browse_filters/search_filter_button.dart';
@@ -207,6 +209,9 @@ void main() {
     final container = ProviderContainer(
       overrides: [
         noReceivers,
+        // Keep header captures independent of platform and server update checks.
+        appUpdateProvider.overrideWithBuild((ref, _) => null),
+        settingsUpdateDescriptionProvider.overrideWithValue(null),
         sharedPrefsProvider.overrideWithValue(prefs),
         kalinkaProxyProvider.overrideWithValue(
           _FakeApi(withHomeContent: withHomeContent, suggestions: suggestions),
@@ -525,6 +530,15 @@ void main() {
         // From a little above the top, so the bloom never meets an edge.
         expect(backdropRect.top, lessThan(0));
         expect(headerRect.height, kKalinkaTopBarHeight + topInset);
+        final wordmark = tester.getRect(find.byType(KalinkaWordmark));
+        expect(
+          wordmark.size,
+          const Size(KalinkaWordmark.width, kKalinkaWordmarkHeight),
+        );
+        expect(
+          wordmark.center.dy,
+          headerRect.bottom - kKalinkaTopBarHeight / 2,
+        );
         // The viewport reaches the screen edge, with the header reserving its
         // initial space in the scroll; content can pass behind the opacity mask.
         expect(tester.getRect(rootList).top, headerRect.top);
