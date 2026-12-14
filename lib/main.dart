@@ -16,6 +16,7 @@ import 'providers/renderer_host_provider.dart';
 import 'providers/media_notification_provider.dart';
 import 'providers/network_setup_api.dart';
 import 'providers/pinned_server.dart';
+import 'providers/saved_servers.dart';
 import 'providers/update_preview.dart';
 import 'utils/local_platform.dart';
 import 'widgets/clock_format_host.dart';
@@ -122,6 +123,7 @@ class KalinkaApp extends ConsumerWidget {
     ref.watch(rendererHostProvider);
     ref.watch(mediaNotificationProvider);
     ref.watch(rememberServerIdentityProvider);
+    ref.watch(rememberUsedServerProvider);
     final localDisplay = ref.watch(localDisplayKioskProvider);
     return MaterialApp(
       title: 'Kalinka',
