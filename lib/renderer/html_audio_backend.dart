@@ -8,6 +8,25 @@ import 'package:web/web.dart' as web;
 
 import 'renderer_backend.dart';
 
+/// What canPlayType is asked for each protocol container: one type for a
+/// container that names its codec, one per codec for one that holds several.
+const _containerProbes = <String, Map<String, String>>{
+  'audio/flac': {'': 'audio/flac'},
+  'audio/mpeg': {'': 'audio/mpeg'},
+  'audio/wav': {'': 'audio/wav'},
+  'audio/ogg': {
+    'vorbis': 'audio/ogg; codecs="vorbis"',
+    'opus': 'audio/ogg; codecs="opus"',
+    'flac': 'audio/ogg; codecs="flac"',
+  },
+  'audio/mp4': {
+    'aac': 'audio/mp4; codecs="mp4a.40.2"',
+    'flac': 'audio/mp4; codecs="flac"',
+    'alac': 'audio/mp4; codecs="alac"',
+  },
+  'audio/aac': {'': 'audio/aac'},
+};
+
 class HtmlAudioBackend implements RendererAudioBackend {
   late web.HTMLAudioElement _element;
   web.AudioContext? _formatContext;
@@ -36,6 +55,22 @@ class HtmlAudioBackend implements RendererAudioBackend {
     _element = web.HTMLAudioElement();
     _configureElement(0);
   }
+
+  @override
+  late final List<PlayableContainer> formats = [
+    for (final MapEntry(key: container, value: probes)
+        in _containerProbes.entries)
+      if (_playedCodecs(probes) case final codecs when codecs.isNotEmpty)
+        PlayableContainer(container, [
+          for (final codec in codecs)
+            if (codec.isNotEmpty) codec,
+        ]),
+  ];
+
+  List<String> _playedCodecs(Map<String, String> probes) => [
+    for (final MapEntry(key: codec, value: type) in probes.entries)
+      if (_element.canPlayType(type).isNotEmpty) codec,
+  ];
 
   void _configureElement(int generation) {
     final element = _element;

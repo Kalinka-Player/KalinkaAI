@@ -2079,6 +2079,7 @@ class Capabilities extends $pb.GeneratedMessage {
     DspCapabilities? dsp,
     $core.bool? levels,
     $core.bool? spectrum,
+    $core.Iterable<MediaFormat>? formats,
   }) {
     final result = create();
     if (dsd != null) result.dsd = dsd;
@@ -2086,6 +2087,7 @@ class Capabilities extends $pb.GeneratedMessage {
     if (dsp != null) result.dsp = dsp;
     if (levels != null) result.levels = levels;
     if (spectrum != null) result.spectrum = spectrum;
+    if (formats != null) result.formats.addAll(formats);
     return result;
   }
 
@@ -2109,6 +2111,8 @@ class Capabilities extends $pb.GeneratedMessage {
         subBuilder: DspCapabilities.create)
     ..aOB(4, _omitFieldNames ? '' : 'levels')
     ..aOB(5, _omitFieldNames ? '' : 'spectrum')
+    ..pPM<MediaFormat>(6, _omitFieldNames ? '' : 'formats',
+        subBuilder: MediaFormat.create)
     ..hasRequiredFields = false;
 
   @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
@@ -2182,6 +2186,82 @@ class Capabilities extends $pb.GeneratedMessage {
   $core.bool hasSpectrum() => $_has(4);
   @$pb.TagNumber(5)
   void clearSpectrum() => $_clearField(5);
+
+  /// What it decodes, a container at a time. Empty from a renderer that
+  /// predates the list, which a Core sends what it always has. Live PCM is
+  /// `live_pcm` alone, and DSD is listed only while `dsd` is set.
+  @$pb.TagNumber(6)
+  $pb.PbList<MediaFormat> get formats => $_getList(5);
+}
+
+/// One container a renderer plays. A Core that holds a source in another one
+/// may repackage it into one of these, and refuses what it cannot.
+class MediaFormat extends $pb.GeneratedMessage {
+  factory MediaFormat({
+    $core.String? mediaType,
+    $core.Iterable<$core.String>? codecs,
+  }) {
+    final result = create();
+    if (mediaType != null) result.mediaType = mediaType;
+    if (codecs != null) result.codecs.addAll(codecs);
+    return result;
+  }
+
+  MediaFormat._();
+
+  factory MediaFormat.fromBuffer($core.List<$core.int> data,
+          [$pb.ExtensionRegistry registry = $pb.ExtensionRegistry.EMPTY]) =>
+      create()..mergeFromBuffer(data, registry);
+  factory MediaFormat.fromJson($core.String json,
+          [$pb.ExtensionRegistry registry = $pb.ExtensionRegistry.EMPTY]) =>
+      create()..mergeFromJson(json, registry);
+
+  static final $pb.BuilderInfo _i = $pb.BuilderInfo(
+      _omitMessageNames ? '' : 'MediaFormat',
+      package:
+          const $pb.PackageName(_omitMessageNames ? '' : 'kalinka.renderer.v1'),
+      createEmptyInstance: create)
+    ..aOS(1, _omitFieldNames ? '' : 'mediaType')
+    ..pPS(2, _omitFieldNames ? '' : 'codecs')
+    ..hasRequiredFields = false;
+
+  @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
+  MediaFormat clone() => deepCopy();
+  @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
+  MediaFormat copyWith(void Function(MediaFormat) updates) =>
+      super.copyWith((message) => updates(message as MediaFormat))
+          as MediaFormat;
+
+  @$core.override
+  $pb.BuilderInfo get info_ => _i;
+
+  @$core.pragma('dart2js:noInline')
+  static MediaFormat create() => MediaFormat._();
+  @$core.override
+  MediaFormat createEmptyInstance() => create();
+  @$core.pragma('dart2js:noInline')
+  static MediaFormat getDefault() => _defaultInstance ??=
+      $pb.GeneratedMessage.$_defaultFor<MediaFormat>(create);
+  static MediaFormat? _defaultInstance;
+
+  /// Lower case, without parameters, and one name per container:
+  /// "audio/flac", "audio/mpeg", "audio/wav", "audio/ogg", "audio/mp4",
+  /// "audio/aac" (ADTS), "audio/dsd" (DSF and DFF), "audio/x-musepack",
+  /// "application/dash+xml".
+  @$pb.TagNumber(1)
+  $core.String get mediaType => $_getSZ(0);
+  @$pb.TagNumber(1)
+  set mediaType($core.String value) => $_setString(0, value);
+  @$pb.TagNumber(1)
+  $core.bool hasMediaType() => $_has(0);
+  @$pb.TagNumber(1)
+  void clearMediaType() => $_clearField(1);
+
+  /// The codecs it decodes inside, for a container that holds more than one:
+  /// "aac", "flac", "alac", "vorbis", "opus". Empty where the container names
+  /// the codec.
+  @$pb.TagNumber(2)
+  $pb.PbList<$core.String> get codecs => $_getList(1);
 }
 
 class DspCapabilities extends $pb.GeneratedMessage {

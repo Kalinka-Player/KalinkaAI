@@ -3,7 +3,19 @@ library;
 
 import 'dart:async';
 
+/// One container a backend decodes, under its renderer-protocol name, with
+/// the codecs it decodes inside where the container holds several.
+class PlayableContainer {
+  final String mediaType;
+  final List<String> codecs;
+
+  const PlayableContainer(this.mediaType, [this.codecs = const []]);
+}
+
 abstract interface class RendererAudioBackend {
+  /// Every container this backend decodes; empty when it cannot tell.
+  List<PlayableContainer> get formats;
+
   /// Load [uri] and start playing it, replacing whatever was loaded.
   /// [startOffsetMs] begins the source partway in; positions reported stay
   /// absolute in the stream.

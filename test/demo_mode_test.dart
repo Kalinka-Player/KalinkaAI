@@ -117,6 +117,9 @@ Future<void> _moveToAnotherServer(ProviderContainer container) => container
 
 class _SilentBackend implements RendererAudioBackend {
   @override
+  List<PlayableContainer> get formats => const [];
+
+  @override
   Stream<BackendEvent> get events => const Stream.empty();
 
   @override

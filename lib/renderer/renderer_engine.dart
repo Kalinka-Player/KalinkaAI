@@ -63,6 +63,14 @@ class RendererEngine {
   /// Targeted protocol messages without a per-connection message_id.
   Stream<RendererOutbound> get messages => _messages.stream;
 
+  /// For Hello: what the backend decodes. No DSD, live PCM, DSP or levels.
+  pb.Capabilities get capabilities => pb.Capabilities(
+    formats: [
+      for (final format in _backend.formats)
+        pb.MediaFormat(mediaType: format.mediaType, codecs: format.codecs),
+    ],
+  );
+
   /// For Hello: the session this renderer is running, if any.
   String get activeSessionId => _session?.id ?? '';
   String get sessionOwnerServerId => _session?.ownerServerId ?? '';
