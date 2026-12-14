@@ -363,6 +363,17 @@ void main() {
     expect(connection(tester).host, '10.0.0.40');
   });
 
+  testWidgets('fits a 320dp phone at twice the text size', (tester) async {
+    tester.platformDispatcher.textScaleFactorTestValue = 2;
+    addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+    await pumpPage(tester);
+    await tester.binding.setSurfaceSize(const Size(320, 640));
+    browse.announce(_announced('Kitchen', '10.0.0.8', 'box-3'));
+    await tester.pump(const Duration(seconds: 2));
+    expect(_row('Kitchen'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('the browse runs while the page is open and stops when it '
       'closes', (tester) async {
     await pumpPage(tester);
