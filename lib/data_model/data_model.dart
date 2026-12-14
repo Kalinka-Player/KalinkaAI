@@ -478,6 +478,13 @@ class Track {
   /// playback — `audio/flac`.
   final String? mimeType;
 
+  /// The codec inside that container, and the resolution the audio is kept
+  /// at, where the source knows them before playback too. A lossy track has
+  /// no bit depth; DSD has one bit.
+  final String? audioCodec;
+  final int? sampleRate;
+  final int? bitsPerSample;
+
   /// The track's own cover, where it can differ from its album's. Older
   /// servers and sources that do not tell them apart omit it.
   final AlbumImage? image;
@@ -509,6 +516,9 @@ class Track {
     this.unavailable = false,
     this.unavailableReason,
     this.mimeType,
+    this.audioCodec,
+    this.sampleRate,
+    this.bitsPerSample,
     this.image,
   });
 
@@ -521,10 +531,13 @@ class Track {
         : Artist.fromJson(json["performer"]),
     album: json["album"] == null ? null : Album.fromJson(json["album"]),
     playlistTrackId: json["playlist_track_id"],
-    trackNumber: _positivePosition(json["track_number"]),
-    discNumber: _positivePosition(json["disc_number"]),
+    trackNumber: _positiveInt(json["track_number"]),
+    discNumber: _positiveInt(json["disc_number"]),
     unavailable: json["unavailable"] as bool? ?? false,
     mimeType: json["mime_type"] as String?,
+    audioCodec: json["audio_codec"] as String?,
+    sampleRate: _positiveInt(json["sample_rate"]),
+    bitsPerSample: _positiveInt(json["bits_per_sample"]),
     image: json["image"] == null ? null : AlbumImage.fromJson(json["image"]),
   );
 
@@ -539,6 +552,9 @@ class Track {
     if (discNumber != null) "disc_number": discNumber,
     "unavailable": unavailable,
     if (mimeType != null) "mime_type": mimeType,
+    if (audioCodec != null) "audio_codec": audioCodec,
+    if (sampleRate != null) "sample_rate": sampleRate,
+    if (bitsPerSample != null) "bits_per_sample": bitsPerSample,
     if (image != null) "image": image!.toJson(),
   };
 
@@ -558,10 +574,15 @@ class Track {
         ? this.unavailableReason
         : unavailableReason,
     mimeType: mimeType,
+    audioCodec: audioCodec,
+    sampleRate: sampleRate,
+    bitsPerSample: bitsPerSample,
     image: image,
   );
 
-  static int? _positivePosition(Object? value) {
+  /// A count or position a source sends: null where it is absent, not a
+  /// number, or not above zero.
+  static int? _positiveInt(Object? value) {
     final number = value is num ? value.toInt() : int.tryParse('$value');
     return number != null && number > 0 ? number : null;
   }

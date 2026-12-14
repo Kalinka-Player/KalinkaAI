@@ -18,6 +18,7 @@ import 'column_separator.dart';
 import 'queue_columns.dart';
 import 'source_badge.dart';
 import 'swipe_to_delete_row.dart';
+import 'track_format_badge.dart';
 import 'track_tile_layout.dart';
 import 'keyboard/keyboard_activation.dart';
 
@@ -201,6 +202,14 @@ class QueueItemRow extends ConsumerWidget {
         : kTrackTilePadding;
     final columns = this.columns;
     final showAlbum = columns?.showAlbum ?? false;
+    // The playing row's format is live in the heading over it; any other
+    // row follows its title with the grade its source gives it.
+    final mark =
+        isNowPlaying ||
+            columns != null &&
+                columns.width < TrackFormatBadge.minRowWidth * columns.textScale
+        ? null
+        : trackFormatMark(track);
     final time = isNowPlaying
         ? _NowPlayingTimer(durationSec: track.duration)
         : Text(
@@ -236,147 +245,156 @@ class QueueItemRow extends ConsumerWidget {
       onTap: () {
         api.sendQueueCommand(QueueCommand.play(index: index));
       },
-      child: Stack(
-        children: [
-          Container(
-            decoration: BoxDecoration(color: rowBg),
-            child: TrackTileLayout(
-              leading: artwork,
-              artworkSize: rowArtworkSize,
-              padding: rowPadding,
-              content: withAlbum(
-                Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Row(
-                      crossAxisAlignment: CrossAxisAlignment.center,
-                      children: [
-                        if (track.unavailable || playbackFailed) ...[
-                          Tooltip(
-                            message: track.unavailable
-                                ? (track.unavailableReason ??
-                                      'Unavailable — could not load this track')
-                                : 'Playback failed — press play to try again',
-                            child: const Icon(
-                              Icons.error_outline,
-                              size: 16,
-                              color: KalinkaColors.actionDelete,
-                            ),
-                          ),
-                          const SizedBox(width: 4),
-                        ],
-                        Expanded(
-                          child: Text(
-                            track.title,
-                            style: titleStyle,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            softWrap: false,
-                          ),
-                        ),
-                      ],
-                    ),
-                    SizedBox(height: isNowPlaying ? 4 : 2),
-                    Row(
-                      crossAxisAlignment: CrossAxisAlignment.center,
-                      children: [
-                        if (sourceBadgeVisible(ref, track.id)) ...[
-                          SourceBadge(
-                            entityId: track.id,
-                            size: SourceBadgeSize.small,
-                          ),
-                          const SizedBox(width: 4),
-                        ],
-                        Expanded(
-                          child: Text(
-                            track.performer?.name ?? 'Unknown Artist',
-                            style: KalinkaTextStyles.queueItemArtist.copyWith(
-                              color: artistColor,
-                            ),
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            softWrap: false,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ],
-                ),
-              ),
-              trailing: showAlbum
-                  ? SizedBox(
-                      width: columns!.trailingWidth,
-                      child: Row(
+      child: TrackFormatBadgeReach(
+        child: Stack(
+          children: [
+            Container(
+              decoration: BoxDecoration(color: rowBg),
+              child: TrackTileLayout(
+                leading: artwork,
+                artworkSize: rowArtworkSize,
+                padding: rowPadding,
+                content: withAlbum(
+                  Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Row(
+                        crossAxisAlignment: CrossAxisAlignment.center,
                         children: [
-                          SizedBox(
-                            width: columns.timeWidth,
-                            child: Align(
-                              alignment: Alignment.centerRight,
-                              child: time,
+                          if (track.unavailable || playbackFailed) ...[
+                            Tooltip(
+                              message: track.unavailable
+                                  ? (track.unavailableReason ??
+                                        'Unavailable — could not load this track')
+                                  : 'Playback failed — press play to try again',
+                              child: const Icon(
+                                Icons.error_outline,
+                                size: 16,
+                                color: KalinkaColors.actionDelete,
+                              ),
+                            ),
+                            const SizedBox(width: 4),
+                          ],
+                          Flexible(
+                            // Without a badge to follow it, the title has the
+                            // whole line.
+                            fit: mark == null ? FlexFit.tight : FlexFit.loose,
+                            child: Text(
+                              track.title,
+                              style: titleStyle,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              softWrap: false,
                             ),
                           ),
-                          SizedBox(
-                            width: QueueColumns.handleWidth,
-                            child: showDragHandle && !isHistory
-                                ? Padding(
-                                    padding: const EdgeInsets.only(left: 7),
-                                    child: _DragHandle(index: displayIndex),
-                                  )
-                                : null,
+                          if (mark != null) ...[
+                            const SizedBox(width: TrackFormatBadge.gap),
+                            TrackFormatBadge(mark: mark, dimmed: isHistory),
+                          ],
+                        ],
+                      ),
+                      SizedBox(height: isNowPlaying ? 4 : 2),
+                      Row(
+                        crossAxisAlignment: CrossAxisAlignment.center,
+                        children: [
+                          if (sourceBadgeVisible(ref, track.id)) ...[
+                            SourceBadge(
+                              entityId: track.id,
+                              size: SourceBadgeSize.small,
+                            ),
+                            const SizedBox(width: 4),
+                          ],
+                          Expanded(
+                            child: Text(
+                              track.performer?.name ?? 'Unknown Artist',
+                              style: KalinkaTextStyles.queueItemArtist.copyWith(
+                                color: artistColor,
+                              ),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              softWrap: false,
+                            ),
                           ),
                         ],
                       ),
-                    )
-                  : isHistory
-                  ? Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 8),
-                      child: time,
-                    )
-                  : Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        time,
-                        if (showDragHandle) ...[
-                          const SizedBox(width: 7),
-                          _DragHandle(index: displayIndex),
-                        ] else
-                          const SizedBox(width: 8),
-                      ],
-                    ),
-            ),
-          ),
-          if (showNowPlayingBar)
-            const Positioned(
-              left: 0,
-              top: 0,
-              bottom: 0,
-              child: IgnorePointer(
-                child: SizedBox(
-                  width: 4,
-                  child: ColoredBox(color: KalinkaColors.accentBorder),
+                    ],
+                  ),
                 ),
+                trailing: showAlbum
+                    ? SizedBox(
+                        width: columns!.trailingWidth,
+                        child: Row(
+                          children: [
+                            SizedBox(
+                              width: columns.timeWidth,
+                              child: Align(
+                                alignment: Alignment.centerRight,
+                                child: time,
+                              ),
+                            ),
+                            SizedBox(
+                              width: QueueColumns.handleWidth,
+                              child: showDragHandle && !isHistory
+                                  ? Padding(
+                                      padding: const EdgeInsets.only(left: 7),
+                                      child: _DragHandle(index: displayIndex),
+                                    )
+                                  : null,
+                            ),
+                          ],
+                        ),
+                      )
+                    : isHistory
+                    ? Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 8),
+                        child: time,
+                      )
+                    : Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          time,
+                          if (showDragHandle) ...[
+                            const SizedBox(width: 7),
+                            _DragHandle(index: displayIndex),
+                          ] else
+                            const SizedBox(width: 8),
+                        ],
+                      ),
               ),
-            )
-          else if (!isHistory && !isCurrentTrack)
-            () {
-              final fadeRows = upNextCount >= 2 ? 2 : upNextCount;
-              if (fadeRows == 0 || displayIndex >= fadeRows) {
-                return const SizedBox.shrink();
-              }
-              return Positioned(
+            ),
+            if (showNowPlayingBar)
+              const Positioned(
                 left: 0,
                 top: 0,
                 bottom: 0,
                 child: IgnorePointer(
-                  child: _UpNextFadeBar(
-                    rowIndex: displayIndex,
-                    fadeRows: fadeRows,
+                  child: SizedBox(
+                    width: 4,
+                    child: ColoredBox(color: KalinkaColors.accentBorder),
                   ),
                 ),
-              );
-            }(),
-        ],
+              )
+            else if (!isHistory && !isCurrentTrack)
+              () {
+                final fadeRows = upNextCount >= 2 ? 2 : upNextCount;
+                if (fadeRows == 0 || displayIndex >= fadeRows) {
+                  return const SizedBox.shrink();
+                }
+                return Positioned(
+                  left: 0,
+                  top: 0,
+                  bottom: 0,
+                  child: IgnorePointer(
+                    child: _UpNextFadeBar(
+                      rowIndex: displayIndex,
+                      fadeRows: fadeRows,
+                    ),
+                  ),
+                );
+              }(),
+          ],
+        ),
       ),
     );
 
