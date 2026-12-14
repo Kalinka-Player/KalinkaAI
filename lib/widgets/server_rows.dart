@@ -37,13 +37,14 @@ class ServerCard extends StatelessWidget {
 
 /// One server: its tile, its name over [details], and [trailing]. A tap
 /// connects; [onForget], where a server can be forgotten, answers a swipe, a
-/// long press and a secondary click.
+/// long press and a secondary click once [confirmForget] agrees.
 class ServerRow extends StatefulWidget {
   final String name;
   final List<Widget> details;
   final Widget? trailing;
   final VoidCallback? onTap;
-  final Future<void> Function()? onForget;
+  final VoidCallback? onForget;
+  final Future<bool> Function()? confirmForget;
 
   const ServerRow({
     super.key,
@@ -52,6 +53,7 @@ class ServerRow extends StatefulWidget {
     this.trailing,
     this.onTap,
     this.onForget,
+    this.confirmForget,
   });
 
   /// A line under the name, in the row's quieter type.
@@ -76,10 +78,17 @@ class _ServerRowState extends State<ServerRow> {
     if (value != _hovered) setState(() => _hovered = value);
   }
 
+  Future<void> _forget() async {
+    final confirm = widget.confirmForget;
+    if (confirm != null && !await confirm()) return;
+    if (mounted) widget.onForget?.call();
+  }
+
   @override
   Widget build(BuildContext context) {
     final onTap = widget.onTap;
-    final onForget = widget.onForget;
+    final forget = widget.onForget;
+    final onForget = forget == null ? null : _forget;
     final row = MouseRegion(
       cursor: clickCursor(interactive: onTap != null),
       onEnter: (_) => _setHover(true),
@@ -144,9 +153,10 @@ class _ServerRowState extends State<ServerRow> {
         ),
       ),
     );
-    if (onForget == null) return row;
+    if (forget == null) return row;
     return SwipeToDeleteRow(
-      onDelete: onForget,
+      confirmDelete: widget.confirmForget,
+      onDelete: forget,
       deleteLabel: 'Forget server',
       color: KalinkaColors.surfaceRaised,
       child: row,

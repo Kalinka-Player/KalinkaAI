@@ -211,6 +211,26 @@ void main() {
         expect(container.read(savedServersProvider).single.name, 'Study');
       },
     );
+
+    test(
+      'forgetting a server keeps one without an id at its address',
+      () async {
+        final container = await _container(
+          stored: {
+            SavedServersNotifier.key: _stored([
+              _saved('Older box', _living, usedAt: 2),
+              _saved('Living room', _living, id: 'box-1', usedAt: 1),
+            ]),
+          },
+        );
+
+        container
+            .read(savedServersProvider.notifier)
+            .forget(container.read(savedServersProvider).last);
+
+        expect(container.read(savedServersProvider).single.name, 'Older box');
+      },
+    );
   });
 
   group('rememberUsedServerProvider', () {
@@ -273,6 +293,30 @@ void main() {
       final display = await connected('10.0.0.5', canSelect: false);
       expect(display.read(savedServersProvider), isEmpty);
     });
+  });
+
+  test('the connection carries the id last confirmed at its address, and '
+      'none once a server without one has answered there', () async {
+    final container = await _container(
+      stored: {
+        ConnectionSettingsNotifier.sharedPrefName: 'Living room',
+        ConnectionSettingsNotifier.sharedPrefHost: '10.0.0.5',
+        ConnectionSettingsNotifier.sharedPrefPort: 8000,
+        ConnectionSettingsNotifier.sharedPrefScheme: 'http',
+        serverIdAtKey('10.0.0.5', 8000): 'box-1',
+      },
+    );
+    Future<String?> listedId() async {
+      final page = container.listen(connectionAsSavedProvider, (_, _) {});
+      final id = page.read()?.serverId;
+      page.close();
+      await Future<void>.delayed(Duration.zero);
+      return id;
+    }
+
+    expect(await listedId(), 'box-1');
+    container.read(serverEndpointStoreProvider).unidentifiedAt(_living);
+    expect(await listedId(), isNull);
   });
 
   group('listServers', () {

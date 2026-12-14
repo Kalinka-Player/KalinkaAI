@@ -5,10 +5,13 @@ import 'package:fake_async/fake_async.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kalinka/providers/discovery_notifier_io.dart';
+import 'package:kalinka/providers/discovery_probe.dart';
 import 'package:kalinka/providers/discovery_provider.dart';
 import 'package:multicast_dns/multicast_dns.dart';
 
 const _type = '_kalinkaplayer._tcp.local';
+
+int _fast(String _) => 5;
 
 /// The servers on the network, by instance name, and every client the
 /// notifier asked through.
@@ -101,18 +104,20 @@ class _Client extends MDnsClient {
 }
 
 void main() {
-  /// Runs [body] against IO discovery on [network], inside fake time.
+  /// Runs [body] against IO discovery on [network], inside fake time, each
+  /// address answering a probe in [latencyMs].
   void withDiscovery(
     _Network network,
-    void Function(FakeAsync async, ProviderContainer container) body,
-  ) {
+    void Function(FakeAsync async, ProviderContainer container) body, {
+    int Function(String host) latencyMs = _fast,
+  }) {
     fakeAsync((async) {
       final container = ProviderContainer(
         overrides: [
           discoveryProvider.overrideWith(
             () => IoDiscoveryNotifier(
               newClient: network.newClient,
-              probe: (_, _) async => 5,
+              probe: (host, _) async => latencyMs(host),
             ),
           ),
         ],
@@ -192,6 +197,85 @@ void main() {
       async.flushMicrotasks();
       expect(container.read(discoveryProvider).servers.single.name, 'kitchen');
     });
+  });
+
+  test('a server that did not answer, or moved, is listed as it is by the '
+      'next round', () {
+    final network = _Network()
+      ..hosts['kitchen'] = '192.0.2.10'
+      ..hosts['study'] = '192.0.2.11';
+    var kitchenUp = false;
+    withDiscovery(
+      network,
+      latencyMs: (host) => switch (host) {
+        '192.0.2.10' => kitchenUp ? 5 : unreachableLatencyMs,
+        _ => 7,
+      },
+      (async, container) {
+        container.read(discoveryProvider.notifier).browse();
+        async.flushMicrotasks();
+        network.clients.single
+          ..announce('kitchen')
+          ..announce('study');
+        async.elapse(const Duration(seconds: 4));
+        List<(String, String, int)> listed() => [
+          for (final s in container.read(discoveryProvider).servers)
+            (s.name, s.host, s.latencyMs),
+        ];
+        expect(listed(), [
+          ('study', '192.0.2.11', 7),
+          ('kitchen', '192.0.2.10', unreachableLatencyMs),
+        ]);
+
+        kitchenUp = true;
+        network.hosts['study'] = '192.0.2.12';
+        network.clients.last
+          ..announce('kitchen')
+          ..announce('study');
+        async.flushMicrotasks();
+        expect(listed(), [
+          ('kitchen', '192.0.2.10', 5),
+          ('study', '192.0.2.12', 7),
+        ]);
+      },
+    );
+  });
+
+  test('a new latency alone leaves a listed server as it was', () {
+    final network = _Network()
+      ..hosts['kitchen'] = '192.0.2.10'
+      ..hosts['study'] = '192.0.2.11';
+    var round = 0;
+    withDiscovery(
+      network,
+      latencyMs: (host) => switch ((host, round)) {
+        ('192.0.2.10', 0) => 3,
+        ('192.0.2.11', 0) => 4,
+        ('192.0.2.10', _) => 6,
+        _ => 2,
+      },
+      (async, container) {
+        container.read(discoveryProvider.notifier).browse();
+        async.flushMicrotasks();
+        network.clients.single
+          ..announce('kitchen')
+          ..announce('study');
+        async.elapse(const Duration(seconds: 4));
+
+        round = 1;
+        network.clients.last
+          ..announce('kitchen')
+          ..announce('study');
+        async.flushMicrotasks();
+        expect(
+          [
+            for (final s in container.read(discoveryProvider).servers)
+              (s.name, s.latencyMs),
+          ],
+          [('kitchen', 3), ('study', 4)],
+        );
+      },
+    );
   });
 
   test('stopping a browse stops its client, keeps what it found and asks '

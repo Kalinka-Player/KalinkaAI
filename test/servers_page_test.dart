@@ -245,6 +245,49 @@ void main() {
     expect(connection(tester).host, '10.0.0.6');
   });
 
+  testWidgets('scanning again asks the saved servers again', (tester) async {
+    await pumpPage(tester);
+    await tester.pump(savedServerProbeTimeout);
+    expect(
+      _inRow('Study', find.textContaining('Not answering')),
+      findsOneWidget,
+    );
+
+    await browse.stopScan();
+    await tester.pump();
+    await tester.tap(find.byTooltip('Scan again'));
+    await tester.pump();
+    expect(probed, ['10.0.0.6', '10.0.0.6']);
+    expect(browse.browses, 2);
+    expect(_inRow('Study', find.textContaining('Checking…')), findsOneWidget);
+
+    answers['10.0.0.6']!.complete('box-2');
+    await tester.pump();
+    expect(_inRow('Study', find.textContaining('Online')), findsOneWidget);
+  });
+
+  testWidgets('old servers sharing a host are listed apart', (tester) async {
+    await pumpPage(tester);
+    for (final port in [8000, 8001]) {
+      browse.announce(
+        DiscoveredServer(
+          name: 'Old $port',
+          host: '10.0.0.9',
+          port: port,
+          latencyMs: 12,
+          endpoints: [
+            ServerEndpoint(host: '10.0.0.9', port: port, latencyMs: 12),
+          ],
+        ),
+      );
+    }
+    await tester.pump();
+    expect(tester.takeException(), isNull);
+    expect(_row('Old 8000'), findsOneWidget);
+    expect(_row('Old 8001'), findsOneWidget);
+    await tester.pump(savedServerProbeTimeout);
+  });
+
   testWidgets('another server answering at a saved address is not taken for '
       'it', (tester) async {
     await pumpPage(tester);
@@ -333,22 +376,45 @@ void main() {
     );
   });
 
-  testWidgets('a swipe forgets a server too', (tester) async {
+  testWidgets('a swipe forgets a server too, its row staying until that is '
+      'confirmed', (tester) async {
     HapticRecorder.install();
     await pumpPage(tester);
-    final gesture = await tester.startGesture(tester.getCenter(_row('Study')));
-    for (final dx in [-20.0, -20.0, -160.0]) {
-      await gesture.moveBy(Offset(dx, 0));
-      await tester.pump(const Duration(milliseconds: 16));
+    final height = tester.getSize(_row('Study')).height;
+    final left = tester.getTopLeft(find.text('Study')).dx;
+    Future<void> swipe() async {
+      final gesture = await tester.startGesture(
+        tester.getCenter(_row('Study')),
+      );
+      for (final dx in [-20.0, -20.0, -160.0]) {
+        await gesture.moveBy(Offset(dx, 0));
+        await tester.pump(const Duration(milliseconds: 16));
+      }
+      await gesture.up();
+      for (var i = 0; i < 3; i++) {
+        await tester.pump(const Duration(milliseconds: 300));
+      }
     }
-    await gesture.up();
-    await tester.pump(const Duration(milliseconds: 300));
-    await tester.pump(const Duration(milliseconds: 300));
-    await tester.pump(const Duration(milliseconds: 300));
-    expect(find.text('Forget Study?'), findsOneWidget);
 
+    await swipe();
+    expect(find.text('Forget Study?'), findsOneWidget);
+    expect(tester.getSize(_row('Study')).height, height);
+
+    await tester.tap(find.text('Cancel').last);
+    for (var i = 0; i < 3; i++) {
+      await tester.pump(const Duration(milliseconds: 300));
+    }
+    expect(tester.getSize(_row('Study')).height, height);
+    expect(
+      tester.getTopLeft(find.text('Study')).dx,
+      moreOrLessEquals(left, epsilon: 1),
+    );
+
+    await swipe();
     await tester.tap(find.text('Forget'));
-    await tester.pump(const Duration(milliseconds: 300));
+    for (var i = 0; i < 3; i++) {
+      await tester.pump(const Duration(milliseconds: 300));
+    }
     expect(_row('Study'), findsNothing);
   });
 

@@ -4,6 +4,16 @@ typedef ServerAddress = ({String scheme, String host, int port});
 
 const _schemes = {'http', 'https'};
 
+/// [address] as the user would type it: `host:port` on a local network, the
+/// bare host for a server on the default HTTPS port.
+String displayServerAddress(ServerAddress address) => address.scheme == 'http'
+    ? '${address.host}:${address.port}'
+    : Uri(
+        scheme: address.scheme,
+        host: address.host,
+        port: address.port,
+      ).authority;
+
 /// `host:port` (plain HTTP), `scheme://host` or `scheme://host:port`, for
 /// http and https only; null for anything else.
 ServerAddress? parseServerAddress(String value) {

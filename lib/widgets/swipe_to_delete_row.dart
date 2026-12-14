@@ -19,6 +19,10 @@ class SwipeToDeleteRow extends StatefulWidget {
   final FutureOr<void> Function()? onPlayNext;
   final bool enabled;
 
+  /// Asked before the row slides away, which it does only on true; until
+  /// then it stays where the swipe left it.
+  final Future<bool> Function()? confirmDelete;
+
   /// What a screen reader offers for [onDelete].
   final String deleteLabel;
 
@@ -31,6 +35,7 @@ class SwipeToDeleteRow extends StatefulWidget {
     required this.onDelete,
     this.onPlayNext,
     this.enabled = true,
+    this.confirmDelete,
     this.deleteLabel = 'Remove from queue',
     this.color = KalinkaColors.background,
   });
@@ -234,6 +239,16 @@ class _SwipeToDeleteRowState extends State<SwipeToDeleteRow>
   Future<void> _animateDeleteExit() async {
     if (!widget.enabled || _actionPending) return;
     setState(() => _actionPending = true);
+    final confirm = widget.confirmDelete;
+    if (confirm != null) {
+      final confirmed = await confirm();
+      if (!mounted) return;
+      if (!confirmed) {
+        setState(() => _actionPending = false);
+        _animateSpringSnap(0.0);
+        return;
+      }
+    }
     final reducedMotion = MediaQuery.disableAnimationsOf(context);
     // Phase 1: slide the ENTIRE row (background + icon + content) off-screen
     // to the left using _exitController so no ghost icons linger during collapse.

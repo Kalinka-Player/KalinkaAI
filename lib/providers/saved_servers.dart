@@ -141,9 +141,10 @@ class SavedServersNotifier extends Notifier<List<SavedServer>> {
 
   /// Takes [server] off the list, with everything the app keeps for it.
   void forget(SavedServer server) {
+    // Both ways: an id-less server saved at the same address is another one.
     _save([
       for (final saved in state)
-        if (!saved.isSameAs(server)) saved,
+        if (!saved.isSameAs(server) || !server.isSameAs(saved)) saved,
     ]);
     forgetServerState(_prefs, server.storageKey);
     final id = server.serverId;
@@ -193,15 +194,16 @@ final rememberUsedServerProvider = Provider<void>((ref) {
   });
 });
 
-/// The connection as Your servers lists it, with the id last recorded at its
-/// address: it may not have answered yet, or not since it was saved.
-final connectionAsSavedProvider = Provider<SavedServer?>((ref) {
+/// The connection as Your servers lists it, with the id of the server to
+/// follow from its address: it may not have answered yet, or not since it was
+/// saved. Read afresh each time the page opens, as an answer moves the record.
+final connectionAsSavedProvider = Provider.autoDispose<SavedServer?>((ref) {
   final settings = ref.watch(connectionSettingsProvider);
   if (!settings.isSet) return null;
   return SavedServer(
     serverId: ref
-        .watch(sharedPrefsProvider)
-        .getString(serverIdAtKey(settings.host, settings.port)),
+        .watch(serverEndpointStoreProvider)
+        .serverIdAt(settings.address),
     name: settings.name,
     address: settings.address,
     lastUsed: DateTime.fromMillisecondsSinceEpoch(0),

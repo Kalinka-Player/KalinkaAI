@@ -86,6 +86,10 @@ class _DiscoveryScreenState extends ConsumerState<DiscoveryScreen>
   final _answered = <String, bool?>{};
   final _probeTimers = <Timer>{};
 
+  /// Whether this is the page of saved and announced servers. The web build
+  /// cannot browse, so it keeps the scan.
+  bool get _listsServers => !widget.scanFirst && !kIsWeb;
+
   @override
   void initState() {
     super.initState();
@@ -96,7 +100,7 @@ class _DiscoveryScreenState extends ConsumerState<DiscoveryScreen>
     )..forward();
 
     _discovery = ref.read(discoveryProvider.notifier);
-    if (!widget.scanFirst) _probeSaved();
+    if (_listsServers) _probeSaved();
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
       widget.scanFirst ? _discovery.startScan() : _discovery.browse();
@@ -120,6 +124,11 @@ class _DiscoveryScreenState extends ConsumerState<DiscoveryScreen>
   /// Asks each saved server but the one in use whether it is at its saved
   /// address, giving up after [savedServerProbeTimeout].
   void _probeSaved() {
+    for (final timer in _probeTimers) {
+      timer.cancel();
+    }
+    _probeTimers.clear();
+    _answered.clear();
     final probe = ref.read(savedServerProbeProvider);
     final listing = listServers(
       saved: ref.read(savedServersProvider),
@@ -134,8 +143,8 @@ class _DiscoveryScreenState extends ConsumerState<DiscoveryScreen>
       late final Timer timer;
       void settle(bool answers) {
         timer.cancel();
-        _probeTimers.remove(timer);
-        if (!mounted || _answered[key] != null) return;
+        // Settled already, or asked again since.
+        if (!_probeTimers.remove(timer) || !mounted) return;
         setState(() => _answered[key] = answers);
       }
 
@@ -221,6 +230,7 @@ class _DiscoveryScreenState extends ConsumerState<DiscoveryScreen>
 
   void _rescan() {
     if (!widget.scanFirst) {
+      if (_listsServers) setState(_probeSaved);
       _discovery.browse();
       return;
     }
@@ -264,7 +274,7 @@ class _DiscoveryScreenState extends ConsumerState<DiscoveryScreen>
                   Expanded(
                     child: _isConnecting
                         ? _buildConnectingOverlay()
-                        : !widget.scanFirst && !kIsWeb
+                        : _listsServers
                         ? _buildServersPage(discoveryState)
                         : discoveryState.isScanning
                         ? _buildScanningState()
@@ -588,7 +598,7 @@ class _DiscoveryScreenState extends ConsumerState<DiscoveryScreen>
         name: server.name,
         details: [
           ServerReachLine(
-            address: _displayAddress(server.address),
+            address: displayServerAddress(server.address),
             reach: connected ? ServerReach.online : ServerReach.offline,
             onlineLabel: 'Connected',
           ),
@@ -601,7 +611,10 @@ class _DiscoveryScreenState extends ConsumerState<DiscoveryScreen>
       key: ValueKey(server.storageKey.scope),
       name: server.name,
       details: [
-        ServerReachLine(address: _displayAddress(address), reach: _reach(row)),
+        ServerReachLine(
+          address: displayServerAddress(address),
+          reach: _reach(row),
+        ),
       ],
       onTap: () => _connectToServer(
         server.name,
@@ -610,14 +623,17 @@ class _DiscoveryScreenState extends ConsumerState<DiscoveryScreen>
         scheme: address.scheme,
         found: row.announced,
       ),
-      onForget: () => _forget(server),
+      confirmForget: () => _confirmForget(server),
+      onForget: () => ref.read(savedServersProvider.notifier).forget(server),
     );
   }
 
   Widget _buildFoundRow(DiscoveredServer server) {
     final version = server.version;
     return ServerRow(
-      key: ValueKey('found:${server.serverId ?? server.host}'),
+      key: ValueKey(
+        'found:${server.serverId ?? '${server.host}:${server.port}'}',
+      ),
       name: server.name,
       details: [
         ServerRow.detail(
@@ -640,15 +656,6 @@ class _DiscoveryScreenState extends ConsumerState<DiscoveryScreen>
       ),
     );
   }
-
-  static String _displayAddress(ServerAddress address) =>
-      address.scheme == 'http'
-      ? '${address.host}:${address.port}'
-      : Uri(
-          scheme: address.scheme,
-          host: address.host,
-          port: address.port,
-        ).authority;
 
   /// Whether the probe of its saved address or this network's announcement
   /// heard from the server.
@@ -679,7 +686,7 @@ class _DiscoveryScreenState extends ConsumerState<DiscoveryScreen>
     return (scheme: 'http', host: announced.host, port: announced.port);
   }
 
-  Future<void> _forget(SavedServer server) async {
+  Future<bool> _confirmForget(SavedServer server) async {
     final forget = await showKalinkaDialog<bool>(
       context: context,
       builder: (dialog) => KalinkaDialog(
@@ -705,8 +712,7 @@ class _DiscoveryScreenState extends ConsumerState<DiscoveryScreen>
         ],
       ),
     );
-    if (forget != true || !mounted) return;
-    ref.read(savedServersProvider.notifier).forget(server);
+    return forget == true;
   }
 
   /// Any of the server's endpoints may be the connected address — grouping

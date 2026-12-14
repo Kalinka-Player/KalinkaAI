@@ -107,7 +107,8 @@ MDnsClient _platformClient() => MDnsClient(
       },
 );
 
-DiscoveryNotifier createDiscoveryNotifier() => Platform.isIOS || Platform.isMacOS
+DiscoveryNotifier createDiscoveryNotifier() =>
+    Platform.isIOS || Platform.isMacOS
     ? BonjourDiscoveryNotifier()
     : IoDiscoveryNotifier();
 
@@ -150,9 +151,6 @@ class IoDiscoveryNotifier extends DiscoveryNotifier {
 
     // Instances resolve one at a time and are grouped per Core as they do.
     final foundInstances = <ResolvedInstance>[];
-    // Instances resolved or resolving — re-announcements would otherwise
-    // list the same instance repeatedly.
-    final resolving = <String>{};
 
     void publish() {
       if (generation != _generation) return;
@@ -176,7 +174,6 @@ class IoDiscoveryNotifier extends DiscoveryNotifier {
           _round(
             generation,
             foundInstances,
-            resolving,
             window: window,
             onResolved: publish,
             onSettled: () =>
@@ -211,7 +208,6 @@ class IoDiscoveryNotifier extends DiscoveryNotifier {
     await _round(
       generation,
       foundInstances,
-      resolving,
       window: _announcementWindow,
       onResolved: publish,
       onSettled: () {
@@ -227,15 +223,19 @@ class IoDiscoveryNotifier extends DiscoveryNotifier {
   /// was announced to it has resolved: resolutions run concurrently, and a
   /// slow one (an unreachable address costs a full probe timeout) must not be
   /// cut off by a faster neighbour, nor by the window closing around it.
+  /// Each round resolves afresh, so a server that came up or moved since the
+  /// last is listed as it is now.
   Future<void> _round(
     int generation,
-    List<ResolvedInstance> foundInstances,
-    Set<String> resolving, {
+    List<ResolvedInstance> foundInstances, {
     required Duration window,
     required void Function() onResolved,
     required void Function() onSettled,
     required void Function(Object) onError,
   }) async {
+    // Re-announcements within the round would otherwise resolve an instance
+    // repeatedly.
+    final resolving = <String>{};
     final client = newClient();
     try {
       await client.start(interfacesFactory: _multicastCapableInterfaces);
@@ -282,8 +282,8 @@ class IoDiscoveryNotifier extends DiscoveryNotifier {
               }
             } finally {
               pendingResolutions--;
+              settleWhenDone();
             }
-            settleWhenDone();
           },
           onError: (Object e) {
             _logger.e('mDNS discovery error', error: e);
@@ -295,15 +295,17 @@ class IoDiscoveryNotifier extends DiscoveryNotifier {
         );
   }
 
-  /// Whether [ptr]'s instance resolved, and joined [foundInstances].
+  /// Whether [ptr]'s instance resolved, and joined [foundInstances] or changed
+  /// what an earlier round found for it.
   Future<bool> _resolveService(
     MDnsClient client,
     PtrResourceRecord ptr,
     List<ResolvedInstance> foundInstances,
     Set<String> resolving,
   ) async {
-    // One resolution per instance; a new-style Core's other interfaces are
-    // separate instances and must each keep their address for grouping.
+    // One resolution per instance a round; a new-style Core's other
+    // interfaces are separate instances and must each keep their address for
+    // grouping.
     if (!resolving.add(ptr.domainName)) return false;
 
     // Service name from the PTR domain (strip the service type suffix)
@@ -373,7 +375,7 @@ class IoDiscoveryNotifier extends DiscoveryNotifier {
     }
 
     if (candidates.isEmpty || port <= 0) {
-      // A browse's next round asks again.
+      // Asked again if announced again.
       resolving.remove(ptr.domainName);
       return false;
     }
@@ -384,24 +386,44 @@ class IoDiscoveryNotifier extends DiscoveryNotifier {
       for (final candidate in candidates) probe(candidate, port),
     ]);
 
-    foundInstances.add(
-      ResolvedInstance(
-        instanceName: ptr.domainName,
-        label: name,
-        endpoints: [
-          for (var i = 0; i < candidates.length; i++)
-            ServerEndpoint(
-              host: candidates[i],
-              port: port,
-              latencyMs: probes[i],
-            ),
-        ],
-        version: version,
-        serverId: serverId,
-        displayName: displayName,
-      ),
+    final instance = ResolvedInstance(
+      instanceName: ptr.domainName,
+      label: name,
+      endpoints: [
+        for (var i = 0; i < candidates.length; i++)
+          ServerEndpoint(host: candidates[i], port: port, latencyMs: probes[i]),
+      ],
+      version: version,
+      serverId: serverId,
+      displayName: displayName,
     );
+    final at = foundInstances.indexWhere(
+      (i) => i.instanceName == ptr.domainName,
+    );
+    if (at < 0) {
+      foundInstances.add(instance);
+    } else if (_listsAlike(foundInstances[at], instance)) {
+      // A new latency alone would reorder the list under the user's finger.
+      return false;
+    } else {
+      foundInstances[at] = instance;
+    }
     return true;
+  }
+
+  /// Whether [a] and [b] would be listed alike but for their latencies.
+  static bool _listsAlike(ResolvedInstance a, ResolvedInstance b) {
+    Set<String> reach(ResolvedInstance instance) => {
+      for (final e in instance.endpoints)
+        '${e.host}:${e.port} ${e.latencyMs < unreachableLatencyMs}',
+    };
+    final reachA = reach(a);
+    final reachB = reach(b);
+    return reachA.length == reachB.length &&
+        reachA.containsAll(reachB) &&
+        a.version == b.version &&
+        a.serverId == b.serverId &&
+        a.displayName == b.displayName;
   }
 
   /// Ends the scan or browse under way, keeping what it found.
