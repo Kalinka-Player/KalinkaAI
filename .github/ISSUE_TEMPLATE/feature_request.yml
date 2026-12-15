@@ -1,0 +1,44 @@
+name: 💡 Feature request
+description: An idea for something new in the Kalinka app, or a change to how it works
+labels: [enhancement]
+body:
+  - type: markdown
+    attributes:
+      value: >-
+        Ideas about what you see and do in the app go here. Ideas about the sound itself
+        (playback, DSP, DAC output), library indexing, tag repair, AI mood search results or a new
+        streaming service belong to the server: file those on
+        [KalinkaPlayer](https://github.com/Kalinka-Player/KalinkaPlayer/issues/new/choose).
+        Not sure which? File it here.
+  - type: textarea
+    attributes:
+      label: What are you trying to do?
+      description: The situation and what gets in the way today. A real example helps more than a general description.
+    validations:
+      required: true
+  - type: textarea
+    attributes:
+      label: What would you like the app to do?
+      description: How it could work. Sketches, mock-ups or screenshots from other apps are welcome.
+    validations:
+      required: true
+  - type: textarea
+    attributes:
+      label: How do you get by now?
+      description: Any workaround you use, or another app that does this well.
+    validations:
+      required: false
+  - type: dropdown
+    attributes:
+      label: Where would you use it?
+      multiple: true
+      options:
+        - Android
+        - Windows
+        - macOS
+        - Linux desktop
+        - Web browser
+        - On-device display (flutter-pi)
+        - Other (describe above)
+    validations:
+      required: false
