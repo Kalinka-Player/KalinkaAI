@@ -41,10 +41,36 @@ class ShelfHeading extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     // Large type leaves no room for the rule; the title takes it, wrapping.
-    final roomy = !hasLargeType(context);
+    final rule = showDivider && !hasLargeType(context);
     final heading = Text(
       title,
       style: KalinkaTextStyles.sectionLabel.copyWith(color: titleColor),
+    );
+    final label = Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Flexible(fit: rule ? FlexFit.loose : FlexFit.tight, child: heading),
+        if (count != null) ...[const SizedBox(width: 8), ShelfTally(count!)],
+      ],
+    );
+    // Reserve View All first. A long editorial title can wrap into the
+    // entire remaining width, leaving no room for the rule.
+    final titleAndRule = LayoutBuilder(
+      builder: (context, space) => Row(
+        children: [
+          ConstrainedBox(constraints: space.loosen(), child: label),
+          const Expanded(
+            child: Padding(
+              padding: EdgeInsetsDirectional.only(start: 12),
+              child: Divider(
+                color: KalinkaColors.borderSubtle,
+                thickness: 1,
+                height: 1,
+              ),
+            ),
+          ),
+        ],
+      ),
     );
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -55,21 +81,7 @@ class ShelfHeading extends StatelessWidget {
               SourceTile(source: source!, size: _tileSize),
               const SizedBox(width: _tileGap),
             ],
-            if (roomy && showDivider) heading else Expanded(child: heading),
-            if (count != null) ...[
-              const SizedBox(width: 8),
-              ShelfTally(count!),
-            ],
-            if (roomy && showDivider) ...[
-              const SizedBox(width: 12),
-              const Expanded(
-                child: Divider(
-                  color: KalinkaColors.borderSubtle,
-                  thickness: 1,
-                  height: 1,
-                ),
-              ),
-            ],
+            Expanded(child: rule ? titleAndRule : label),
             if (onViewAll != null) ...[
               const SizedBox(width: 12),
               ViewAllAction(label: viewAllLabel, onTap: onViewAll!),

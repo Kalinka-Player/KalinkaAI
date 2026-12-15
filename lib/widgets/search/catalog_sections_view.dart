@@ -26,22 +26,31 @@ const _trackPreviewLimit = 5;
 /// the cards in view.
 const _coverPreviewLimit = 12;
 
+/// A catalog supplied by the listing itself can ask for a preview on this
+/// page. Other carousels, such as a source's featured card, stay links.
+bool previewsInPlace(BrowseItem item) =>
+    item.canBrowse &&
+    item.catalog?.previewConfig?.type == PreviewType.carousel &&
+    (item.catalog?.role == CatalogRole.discovery ||
+        item.catalog?.role == CatalogRole.library);
+
 /// Albums, artists and playlists, which a shelf shows as covers.
 bool _coverKind(BrowseType type) =>
     type == BrowseType.album ||
     type == BrowseType.artist ||
     type == BrowseType.playlist;
 
-/// Whether a shelf of [catalog] shows covers on a sideways rail, as a pinned
-/// Cards preview does, rather than rows: by what it holds, whatever layout
-/// its source suggests. Where the catalog does not say, its first item does;
-/// null until that has loaded.
+/// Prefer the declared content type. An untyped carousel can mix kinds.
+/// For other untyped shelves, wait for the first item to decide.
 bool? _coverShelf(Catalog catalog, [List<BrowseItem>? items]) =>
     switch (catalog.previewConfig?.contentType) {
       PreviewContentType.album ||
       PreviewContentType.artist ||
       PreviewContentType.playlist => true,
       PreviewContentType.track || PreviewContentType.catalog => false,
+      // An explicitly mixed carousel keeps the source's order, even when
+      // a track happens to come first.
+      _ when catalog.previewConfig?.type == PreviewType.carousel => true,
       _ =>
         items == null || items.isEmpty
             ? null
@@ -279,9 +288,9 @@ _ShelfPlan? _plan(BrowseItem section, BrowseFilterQuery query, int revision) {
     request: (
       id: section.id,
       filter: query.encoded(capabilities),
-      // Enough for a rail wherever it may be one; rows are trimmed to their
-      // own limit once loaded.
-      limit: _coverShelf(catalog) == false
+      // Respect a discovery preview's limit: going past it may require
+      // fetching the full list. Other cover rails ask for at least a dozen.
+      limit: previewsInPlace(section) || _coverShelf(catalog) == false
           ? _rowLimit(catalog)
           : math.max(_rowLimit(catalog), _coverPreviewLimit),
       revision: revision,
@@ -289,9 +298,8 @@ _ShelfPlan? _plan(BrowseItem section, BrowseFilterQuery query, int revision) {
   );
 }
 
-/// A page's shelves stacked in place, for a page whose own listing follows
-/// them in the same scroll. An empty shelf takes no room; none offers View
-/// all, which would narrow a listing these shelves are not.
+/// Shelves in a page's own scroll. A browsable shelf opens under its own
+/// id, so two shelves of the same kind can each have a View All.
 class SectionShelves extends StatelessWidget {
   final List<BrowseItem> sections;
 
@@ -383,6 +391,9 @@ class _SectionShelf extends ConsumerWidget {
       // and the filters that could undo it, stay usable.
       error: (_, _) => _Shelf(
         title: title,
+        onViewAll: navigation != null && previewsInPlace(section)
+            ? openSection
+            : null,
         child: Text(
           'Could not load',
           style: KalinkaTextStyles.trackRowSubtitle.copyWith(
@@ -392,6 +403,14 @@ class _SectionShelf extends ConsumerWidget {
       ),
       data: (list) {
         if (list.items.isEmpty) {
+          // A shelf in the listing is also its catalog's only link. Keep
+          // it accessible even when the library has no favourites yet.
+          if (previewsInPlace(section)) {
+            return Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 16),
+              child: BrowseItemRows.buildRow(section),
+            );
+          }
           WidgetsBinding.instance.addPostFrameCallback(
             (_) => onEmpty(shelf.request),
           );
@@ -409,7 +428,14 @@ class _SectionShelf extends ConsumerWidget {
         ];
         return _Shelf(
           title: title,
-          count: list.total,
+          // A partial discovery shelf can advertise one more item simply
+          // to indicate that View All continues on another upstream page.
+          count:
+              catalog.role == CatalogRole.discovery &&
+                  previewsInPlace(section) &&
+                  list.total > list.items.length
+              ? null
+              : list.total,
           onViewAll: navigation != null && section.canBrowse
               ? openSection
               : type == null || onViewAll == null || list.total <= shown.length
