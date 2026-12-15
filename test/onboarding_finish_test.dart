@@ -64,7 +64,7 @@ class _Server extends FakeProxy {
     String? rendererId, {
     String? rendererName,
   }) async {
-    calls.add('pin $rendererId');
+    calls.add(rendererId == null ? 'unpin' : 'pin $rendererId');
     if (refusal case final refusal?) {
       renderers = afterRefusal;
       throw refusal;
@@ -72,7 +72,7 @@ class _Server extends FakeProxy {
     renderers = [
       for (final r in renderers)
         r.copyWith(
-          active: r.rendererId == rendererId,
+          active: rendererId == null ? r.active : r.rendererId == rendererId,
           selected: r.rendererId == rendererId,
         ),
     ];
@@ -86,9 +86,10 @@ class _Server extends FakeProxy {
 }
 
 class _Restart extends RestartNotifier {
-  _Restart(this.calls);
+  _Restart(this.calls, {this.fails = false});
 
   final List<String> calls;
+  final bool fails;
 
   @override
   RestartState build() => const RestartState();
@@ -96,15 +97,23 @@ class _Restart extends RestartNotifier {
   @override
   Future<void> executeRestart() async {
     calls.add('restart');
-    state = const RestartState(isRestarting: true, isDone: true);
+    state = fails
+        ? const RestartState(
+            isRestarting: true,
+            error: 'Server did not come back after restart.',
+          )
+        : const RestartState(isRestarting: true, isDone: true);
   }
 }
 
-/// Opens the wizard on its review step, taps Start and lets it finish.
-Future<void> _finishSetup(
+/// Opens the wizard on its review step and taps Start. [ownId] is the
+/// renderer this app hosts, as on web.
+Future<void> _start(
   WidgetTester tester, {
   required RendererListState shown,
   required _Server server,
+  String? ownId,
+  bool restartFails = false,
 }) async {
   final prefs = await boxPrefs({
     OobeResumeNotifier.sharedPref: jsonEncode({
@@ -121,9 +130,21 @@ Future<void> _finishSetup(
       ...soundcardOverrides(prefs, box: FakeBox(), proxy: server),
       rendererListProvider.overrideWith(() => _Outputs(shown)),
       rendererIdentityProvider.overrideWith(
-        (ref) => Completer<RendererIdentity>().future,
+        (ref) => ownId == null
+            ? Completer<RendererIdentity>().future
+            : Future.value(
+                RendererIdentity(
+                  rendererId: ownId,
+                  instanceId: 'instance',
+                  friendlyName: 'Firefox on Linux',
+                  softwareVersion: '1.0.0',
+                  os: 'web',
+                ),
+              ),
       ),
-      restartProvider.overrideWith(() => _Restart(server.calls)),
+      restartProvider.overrideWith(
+        () => _Restart(server.calls, fails: restartFails),
+      ),
     ],
   );
   addTearDown(container.dispose);
@@ -147,11 +168,36 @@ Future<void> _finishSetup(
 
   await tester.ensureVisible(find.text('Start listening'));
   await tester.tap(find.text('Start listening'));
+  // The overlay spins until a failed restart is dismissed.
+  await tester.pump();
+  await tester.pump();
+}
+
+/// Starts setup and lets it finish: the restart overlay closes itself, and
+/// the wizard with it.
+Future<void> _finishSetup(
+  WidgetTester tester, {
+  required RendererListState shown,
+  required _Server server,
+  String? ownId,
+}) async {
+  await _start(tester, shown: shown, server: server, ownId: ownId);
   await tester.pumpAndSettle();
-  // The restart overlay closes itself, and the wizard with it.
   await tester.pump(const Duration(seconds: 3));
   await tester.pumpAndSettle();
   expect(find.byType(OnboardingScreen), findsNothing);
+}
+
+/// Starts setup with a restart that fails, and dismisses the overlay.
+Future<void> _failSetup(
+  WidgetTester tester, {
+  required RendererListState shown,
+  required _Server server,
+}) async {
+  await _start(tester, shown: shown, server: server, restartFails: true);
+  await tester.tap(find.text('Dismiss'));
+  await tester.pumpAndSettle();
+  expect(find.text('Almost there'), findsOne);
 }
 
 void main() {
@@ -184,11 +230,16 @@ void main() {
     expect(server.volumeTargets, ['r-local']);
   });
 
-  for (final (what, shown) in [
-    ('a server without renderers', const RendererListState(supported: false)),
+  for (final (what, shown, ownId) in [
+    (
+      'a server without renderers',
+      const RendererListState(supported: false),
+      null,
+    ),
     (
       'no output playing',
       const RendererListState(renderers: [_other], loaded: true),
+      null,
     ),
     (
       'an output that dropped',
@@ -203,6 +254,12 @@ void main() {
         ],
         loaded: true,
       ),
+      null,
+    ),
+    (
+      'the browser setup runs in',
+      const RendererListState(renderers: [_local, _other], loaded: true),
+      'r-local',
     ),
   ]) {
     testWidgets('pins nothing for $what, and still restarts', (tester) async {
@@ -210,7 +267,7 @@ void main() {
       // What playback uses once the server is back, for the volume attach.
       final server = _Server([_other.copyWith(active: true)], calls);
 
-      await _finishSetup(tester, shown: shown, server: server);
+      await _finishSetup(tester, shown: shown, server: server, ownId: ownId);
 
       expect(calls, ['restart']);
     });
@@ -231,5 +288,36 @@ void main() {
 
     expect(calls, ['pin r-local', 'restart']);
     expect(server.volumeTargets, ['r-local']);
+  });
+
+  testWidgets('unpins the output again when the restart fails', (tester) async {
+    final calls = <String>[];
+    final server = _Server([_local, _other], calls);
+
+    await _failSetup(
+      tester,
+      shown: const RendererListState(renderers: [_local, _other], loaded: true),
+      server: server,
+    );
+
+    expect(calls, ['pin r-local', 'restart', 'unpin']);
+    expect(server.renderers.where((r) => r.selected), isEmpty);
+    expect(server.volumeTargets, isEmpty);
+  });
+
+  testWidgets('keeps a pin the user made when the restart fails', (
+    tester,
+  ) async {
+    final calls = <String>[];
+    final pinned = _local.copyWith(selected: true);
+    final server = _Server([pinned, _other], calls);
+
+    await _failSetup(
+      tester,
+      shown: RendererListState(renderers: [pinned, _other], loaded: true),
+      server: server,
+    );
+
+    expect(calls, ['restart']);
   });
 }

@@ -14,6 +14,7 @@ import '../providers/network_setup_api.dart' show hotspotAddress;
 import '../providers/networked_boxes_provider.dart';
 import '../providers/onboarding_provider.dart';
 import '../providers/pinned_server.dart';
+import '../providers/renderer_host_provider.dart' show rendererIdentityProvider;
 import '../providers/renderer_provider.dart';
 import '../providers/renderer_settings_provider.dart';
 import '../providers/restart_provider.dart';
@@ -166,6 +167,9 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
   String? _attachModuleId;
   String _attachModuleTitle = '';
   String? _attachRendererId;
+
+  // The output Start pinned, unpinned again if setup does not finish.
+  String? _startPin;
 
   int _setupRead = 0;
 
@@ -419,17 +423,21 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
     if (!mounted || !ready || _step != _stepCount - 1) return;
 
     // Left on automatic, Core plays on whichever renderer reconnects first
-    // after the restart, often one on a machine that did not restart.
+    // after the restart, often one on a machine that did not restart. This
+    // app's own output stays automatic: it is gone once the tab closes.
     final renderers = ref.read(rendererListProvider);
     final shown = renderers.active;
+    final ownId = ref.read(rendererIdentityProvider).value?.rendererId;
     if (renderers.supported &&
         shown != null &&
         shown.isConnected &&
-        !shown.selected) {
+        !shown.selected &&
+        shown.rendererId != ownId) {
       try {
         await ref
             .read(rendererListProvider.notifier)
             .select(shown.rendererId, rendererName: shown.friendlyName);
+        _startPin = shown.rendererId;
       } catch (e) {
         debugPrint('Onboarding: could not pin the output: $e');
       }
@@ -501,12 +509,31 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
   Future<void> _onRestartDismissed() async {
     setState(() => _restartOverlayOpen = false);
     final commit = _commitFuture;
-    if (commit == null) return; // Restart failed — stay in the wizard.
+    if (commit == null) {
+      // Restart failed — stay in the wizard.
+      await _releaseStartPin();
+      return;
+    }
     // The overlay's auto-dismiss can fire while the prefs writes are still
     // in flight; don't leave the wizard until they've finished.
     await commit;
     if (mounted) {
       Navigator.of(context).pop();
+    }
+  }
+
+  /// Unpins the output Start pinned. Holds Start meanwhile, so another Start
+  /// cannot pin before the unpin lands.
+  Future<void> _releaseStartPin() async {
+    if (_startPin == null) return;
+    _startPin = null;
+    setState(() => _starting = true);
+    try {
+      await ref.read(rendererListProvider.notifier).unpin();
+    } catch (e) {
+      debugPrint('Onboarding: could not unpin the output: $e');
+    } finally {
+      if (mounted) setState(() => _starting = false);
     }
   }
 
