@@ -123,7 +123,8 @@ class _ArtworkGridCardState extends ConsumerState<ArtworkGridCard> {
 
   @override
   Widget build(BuildContext context) {
-    final catalog = item.browseType == BrowseType.catalog;
+    final catalog =
+        item.browseType == BrowseType.catalog && !item.hasPlayableCover;
     final (title, detail) = catalog
         ? (
             item.catalog?.title ?? item.name ?? 'Catalog',

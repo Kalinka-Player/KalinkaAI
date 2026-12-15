@@ -8,11 +8,14 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:kalinka/data_model/browse_filters.dart';
 import 'package:kalinka/data_model/data_model.dart';
+import 'package:kalinka/providers/box_control_provider.dart';
 import 'package:kalinka/providers/collections_provider.dart';
 import 'package:kalinka/providers/connection_settings_provider.dart';
 import 'package:kalinka/providers/kalinka_player_api_provider.dart';
 import 'package:kalinka/providers/listing_presentation_provider.dart';
+import 'package:kalinka/providers/pinned_catalogs_provider.dart';
 import 'package:kalinka/providers/search_session_provider.dart';
+import 'package:kalinka/providers/shelf_preview_provider.dart';
 import 'package:kalinka/widgets/browse_rows_shimmer.dart';
 import 'package:kalinka/widgets/search/catalog_page_view.dart';
 import 'package:kalinka/widgets/search_cards/artwork_grid_card.dart';
@@ -172,6 +175,9 @@ Future<_Harness> _pump(
     overrides: [
       kalinkaProxyProvider.overrideWithValue(api),
       sharedPrefsProvider.overrideWithValue(_prefs),
+      serverStorageKeyProvider.overrideWithValue(
+        ServerStorageKey.ofServer('demo', confirmed: true),
+      ),
     ],
   );
   addTearDown(container.dispose);
@@ -257,6 +263,112 @@ void main() {
         },
       });
     }
+
+    BrowseItem mix(int i) {
+      final id = 'kalinka:demo:catalog:mix-$i';
+      return BrowseItem(
+        id: id,
+        name: 'Mix $i',
+        canBrowse: true,
+        canAdd: true,
+        catalog: Catalog(
+          id: id,
+          title: 'Mix $i',
+          image: AlbumImage(aspectRatio: 1),
+          previewConfig: Preview(
+            type: PreviewType.tile,
+            contentType: PreviewContentType.track,
+          ),
+        ),
+      );
+    }
+
+    testWidgets('mixes preview as covers, and open their own track listing', (
+      tester,
+    ) async {
+      final stations = shelf('Stations', 'catalog', limit: 10);
+      final mixes = List.generate(10, mix);
+      final harness = await _pump(
+        tester,
+        initialPage: page,
+        catalogs: {
+          root: [stations],
+          stations.id: mixes,
+        },
+      );
+      expect(
+        tester.widget<PreviewShelf>(find.byType(PreviewShelf)).items,
+        mixes,
+      );
+      expect(harness.api.calls.map((call) => call.id), [root, stations.id]);
+      await tester.tap(find.text('Mix 1'));
+      await tester.pumpAndSettle();
+      expect(
+        harness.container.read(searchSessionProvider).catalogPage.id,
+        mixes[1].id,
+      );
+      expect(harness.api.calls.last.id, mixes[1].id);
+    });
+
+    testWidgets('the preview picker remembers a shelf independently of pins', (
+      tester,
+    ) async {
+      await tester.binding.setSurfaceSize(const Size(1000, 1100));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      final history = shelf('History', 'catalog', limit: 6);
+      final radio = shelf('Radio', 'catalog', limit: 10);
+      final harness = await _pump(
+        tester,
+        initialPage: page,
+        catalogs: {
+          root: [history, radio],
+          history.id: List.generate(6, mix),
+          radio.id: List.generate(10, mix),
+        },
+      );
+      final container = harness.container;
+      final collage = find.byKey(const ValueKey('home-album-collage'));
+      expect(collage, findsOneWidget);
+      expect(find.byType(PreviewShelf), findsOneWidget);
+
+      Future<void> choose(String title, HomePreviewType size) async {
+        await tester.tap(find.byTooltip('Preview for $title'));
+        await tester.pumpAndSettle();
+        expect(find.text('Shortcut only'), findsNothing);
+        await tester.tap(
+          find.byKey(ValueKey('home-preview-option-${size.name}')),
+        );
+        await tester.pumpAndSettle();
+        await tester.pump(const Duration(seconds: 4));
+        await tester.pumpAndSettle();
+      }
+
+      await choose('History', HomePreviewType.preview);
+      expect(collage, findsNothing);
+      expect(
+        find.byKey(const ValueKey('home-album-bounded-row')),
+        findsOneWidget,
+      );
+      await choose('Radio', HomePreviewType.large);
+      expect(collage, findsOneWidget);
+      container.invalidate(shelfPreviewsProvider);
+      await tester.pumpAndSettle();
+      expect(container.read(shelfPreviewsProvider), {
+        history.id: HomePreviewType.preview,
+        radio.id: HomePreviewType.large,
+      });
+      expect(container.read(pinnedCatalogsProvider), isEmpty);
+      await choose('History', HomePreviewType.automatic);
+      expect(container.read(shelfPreviewsProvider), {
+        radio.id: HomePreviewType.large,
+      });
+      expect(harness.api.calls, hasLength(3));
+      await tester.tap(find.text('View All').first);
+      await tester.pumpAndSettle();
+      final card = tester.getSize(find.byType(ArtworkGridCard).first);
+      expect(card.width, lessThan(240));
+      expect(card.height, greaterThan(card.width));
+    });
 
     testWidgets('the first browse shows named rails and short track lists', (
       tester,

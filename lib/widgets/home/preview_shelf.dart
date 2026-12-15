@@ -522,7 +522,8 @@ class _TileState extends ConsumerState<_Tile> {
   Widget build(BuildContext context) {
     final size = widget.size;
     final catalog =
-        item.browseTypeIn(folder: widget.inFolder) == BrowseType.catalog;
+        item.browseTypeIn(folder: widget.inFolder) == BrowseType.catalog &&
+        !item.hasPlayableCover;
     final path = catalog
         ? null
         : item.image?.large ?? item.image?.small ?? item.image?.thumbnail;
