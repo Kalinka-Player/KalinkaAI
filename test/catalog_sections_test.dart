@@ -61,10 +61,12 @@ BrowseItem _section({
       id: id,
       title: name,
       filters: filters,
+      role: CatalogRole.library,
       previewConfig: Preview(
         type: PreviewType.imageText,
         contentType: contentType,
-        itemsCount: 2,
+        itemsCount: 3,
+        cardSize: CardSize.small,
       ),
     ),
   );
@@ -709,6 +711,94 @@ void main() {
   });
 
   group('sections', () {
+    testWidgets('Recently added offers preview sizes for Albums and Artists', (
+      tester,
+    ) async {
+      await tester.binding.setSurfaceSize(const Size(1040, 1200));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      final albums = _section(
+        id: 'kalinka:localfiles:catalog:recent-albums',
+        name: 'Albums',
+        contentType: PreviewContentType.album,
+      );
+      final tracks = _section(
+        id: 'kalinka:localfiles:catalog:recent-tracks',
+        name: 'Tracks',
+        contentType: PreviewContentType.track,
+      );
+      final artists = _section(
+        id: 'kalinka:localfiles:catalog:recent-artists',
+        name: 'Artists',
+        contentType: PreviewContentType.artist,
+      );
+      final harness = await _pump(
+        tester,
+        initialPage: CatalogPage.category(
+          id: 'kalinka:localfiles:catalog:recent',
+          title: 'Recently added',
+          preview: Preview(
+            type: PreviewType.imageText,
+            cardSize: CardSize.small,
+          ),
+          sections: [albums, tracks, artists],
+        ),
+        catalogs: {
+          artists.id: [
+            BrowseItem(
+              id: 'kalinka:localfiles:artist:1',
+              canBrowse: true,
+              canAdd: false,
+              artist: Artist(id: '1', name: 'Air'),
+            ),
+          ],
+          albums.id: [for (var i = 0; i < 8; i++) _album('a$i', 'Album $i')],
+          tracks.id: [
+            BrowseItem(
+              id: 'kalinka:localfiles:track:1',
+              canBrowse: false,
+              canAdd: true,
+              track: Track(id: '1', title: 'Song', duration: 65),
+            ),
+          ],
+        },
+      );
+      expect(find.byTooltip('Preview for Artists'), findsOneWidget);
+      expect(find.byTooltip('Preview for Tracks'), findsNothing);
+      expect(find.byType(SearchTrackRow), findsOneWidget);
+      expect(find.byType(PreviewShelf), findsNWidgets(2));
+      await tester.tap(find.byTooltip('Preview for Albums'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('home-preview-option-large')));
+      await tester.pumpAndSettle();
+      expect(find.byType(AdaptiveAlbumPreview), findsOneWidget);
+      expect(find.byType(PreviewShelf), findsOneWidget);
+      expect(harness.container.read(shelfPreviewsProvider), {
+        albums.id: HomePreviewType.large,
+      });
+      expect(harness.api.calls, hasLength(3));
+    });
+
+    testWidgets('My Library root cards do not fetch shelf previews', (
+      tester,
+    ) async {
+      const root = 'kalinka:localfiles:catalog:root';
+      final harness = await _pump(
+        tester,
+        initialPage: CatalogPage.category(
+          id: root,
+          title: 'My Library',
+          preview: Preview(
+            type: PreviewType.imageText,
+            contentType: PreviewContentType.catalog,
+          ),
+        ),
+        catalogs: {root: _sections},
+      );
+      expect(find.byType(ArtworkGridCard), findsNWidgets(2));
+      expect(find.byType(PreviewShelf), findsNothing);
+      expect(harness.api.calls.single.id, root);
+    });
+
     testWidgets('each shelf browses its own catalog', (tester) async {
       final harness = await _pump(
         tester,

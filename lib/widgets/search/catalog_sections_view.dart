@@ -31,15 +31,20 @@ const _trackPreviewLimit = 5;
 /// the cards in view.
 const _coverPreviewLimit = 12;
 
+// My Library declares its shelves up front as image previews. Only a
+// shelf discovered among ordinary grid cards needs a carousel hint.
+bool _isBrowsableShelf(BrowseItem item) =>
+    item.canBrowse &&
+    (item.catalog?.role == CatalogRole.discovery ||
+        item.catalog?.role == CatalogRole.library);
+
 /// A catalog supplied by the listing itself can ask for a preview on this
 /// page. Other carousels, such as a source's featured card, stay links.
 bool previewsInPlace(BrowseItem item, {BrowseFilterQuery? query}) {
   final catalog = item.catalog;
-  if (!item.canBrowse ||
-      catalog == null ||
-      catalog.previewConfig?.type != PreviewType.carousel ||
-      (catalog.role != CatalogRole.discovery &&
-          catalog.role != CatalogRole.library)) {
+  if (catalog == null ||
+      !_isBrowsableShelf(item) ||
+      catalog.previewConfig?.type != PreviewType.carousel) {
     return false;
   }
   // A result returned by the parent is still a destination when its own
@@ -378,7 +383,7 @@ class _SectionShelf extends ConsumerWidget {
     final navigation = BrowseNavigationScope.maybeOf(context);
     final visit = visitOf(context, ref);
     final adaptive =
-        previewsInPlace(section) &&
+        _isBrowsableShelf(section) &&
         _coverShelf(catalog) == true &&
         (catalog.previewConfig?.aspectRatio ?? 1) == 1;
     final size = adaptive
