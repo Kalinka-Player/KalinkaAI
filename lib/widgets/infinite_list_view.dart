@@ -115,11 +115,10 @@ class InfiniteListView<T> extends StatefulWidget {
   /// staying up, where a restart would drop them to the placeholder.
   final Object? refreshKey;
 
-  /// Told how many items are loaded once a fetch settles, and whether that
-  /// fetch only added to them, so a page can shape chrome it draws outside
-  /// the list — a header action with nothing to act on. Never called during
-  /// a build.
-  final void Function(int count, bool appended)? onLoadedCount;
+  /// The rows just accepted by the list, after stale fetches are discarded.
+  /// On append only the new rows are supplied. Otherwise these replace the
+  /// entire listing. Never called during a build.
+  final void Function(List<T> rows, bool appended)? onLoaded;
 
   /// What, of the loaded items, a row depends on beyond its own. Given, rows
   /// already built are kept while more items only arrive — a chunk landing
@@ -185,7 +184,7 @@ class InfiniteListView<T> extends StatefulWidget {
     this.prefetchExtent = 600,
     this.reloadKey,
     this.refreshKey,
-    this.onLoadedCount,
+    this.onLoaded,
     this.rowsDependOn,
     this.place,
     this.onLeave,
@@ -310,7 +309,7 @@ class _InfiniteListViewState<T> extends State<InfiniteListView<T>> {
     _controller.deferLoading = place.offset > 0;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _controller.deferLoading = false;
-      if (mounted) widget.onLoadedCount?.call(_items.length, false);
+      if (mounted) widget.onLoaded?.call(_items, false);
     });
     if (place.refreshKey != widget.refreshKey) _refresh();
     _maybeFillViewport();
@@ -414,7 +413,7 @@ class _InfiniteListViewState<T> extends State<InfiniteListView<T>> {
         _initialLoading = false;
       });
       // A listing that failed holds nothing, whatever it held before.
-      widget.onLoadedCount?.call(0, false);
+      widget.onLoaded?.call(_items, false);
     }
   }
 
@@ -471,7 +470,7 @@ class _InfiniteListViewState<T> extends State<InfiniteListView<T>> {
       _loadingMore = false;
       _loadMoreFailed = false;
     });
-    widget.onLoadedCount?.call(_items.length, false);
+    widget.onLoaded?.call(_items, false);
     if (_indexInUse || _items.length < _wanted) _loadMore();
     _maybeFillViewport();
   }
@@ -506,7 +505,7 @@ class _InfiniteListViewState<T> extends State<InfiniteListView<T>> {
       _loadingMore = false;
       _loadMoreFailed = false;
     });
-    widget.onLoadedCount?.call(_items.length, false);
+    widget.onLoaded?.call(_items, false);
     if (_indexInUse) _loadMore();
     _maybeFillViewport();
   }
@@ -536,7 +535,7 @@ class _InfiniteListViewState<T> extends State<InfiniteListView<T>> {
         if (chunk.items.length < widget.chunkSize) _reachedShortChunk = true;
         _loadingMore = false;
       });
-      widget.onLoadedCount?.call(_items.length, true);
+      widget.onLoaded?.call(chunk.items, true);
       // An empty chunk ends the chase, even where the total says otherwise.
       if (chunk.items.isNotEmpty && (_indexInUse || _items.length < _wanted)) {
         _loadMore();

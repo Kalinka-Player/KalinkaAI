@@ -11,9 +11,12 @@ import 'package:kalinka/data_model/data_model.dart';
 import 'package:kalinka/providers/collections_provider.dart';
 import 'package:kalinka/providers/connection_settings_provider.dart';
 import 'package:kalinka/providers/kalinka_player_api_provider.dart';
+import 'package:kalinka/providers/listing_presentation_provider.dart';
 import 'package:kalinka/providers/search_session_provider.dart';
 import 'package:kalinka/widgets/browse_rows_shimmer.dart';
 import 'package:kalinka/widgets/search/catalog_page_view.dart';
+import 'package:kalinka/widgets/search_cards/artwork_grid_card.dart';
+import 'package:kalinka/widgets/search_cards/search_track_row.dart';
 
 const _textField = FilterSpec(
   id: 'q',
@@ -117,8 +120,12 @@ class _ScriptedBrowseApi implements KalinkaPlayerProxy {
     final items = filteredOut && filter != null
         ? const <BrowseItem>[]
         : byCatalog[id] ?? const <BrowseItem>[];
-    // A total beyond the page is what makes a shelf worth opening in full.
-    return BrowseItemsList(offset, limit, items.length * 10, items);
+    return BrowseItemsList(
+      offset,
+      limit,
+      items.length,
+      items.skip(offset).take(limit).toList(),
+    );
   }
 
   @override
@@ -144,15 +151,18 @@ Future<_Harness> _pump(
   Map<String, List<BrowseItem>> catalogs = const {},
   Completer<void>? gate,
   List<BrowseItem>? sections,
+  CatalogPage? initialPage,
   bool filteredOut = false,
   List<FilterSpec> filters = const [_textField, _typeField, _genreField],
 }) async {
-  final page = CatalogPage.category(
-    id: 'kalinka:localfiles:catalog:library',
-    title: 'My Library',
-    filters: filters,
-    sections: sections ?? _sections,
-  );
+  final page =
+      initialPage ??
+      CatalogPage.category(
+        id: 'kalinka:localfiles:catalog:library',
+        title: 'My Library',
+        filters: filters,
+        sections: sections ?? _sections,
+      );
   final api = _ScriptedBrowseApi(
     catalogs,
     gate: gate,
@@ -172,6 +182,7 @@ Future<_Harness> _pump(
         title: page.title!,
         filters: page.filters,
         sections: page.sections,
+        preview: page.preview,
       );
 
   await tester.pumpWidget(
@@ -213,6 +224,175 @@ void main() {
   setUp(() async {
     SharedPreferences.setMockInitialValues({});
     _prefs = await SharedPreferences.getInstance();
+  });
+
+  group('discovery', () {
+    const root = 'kalinka:demo:catalog:jazz';
+    final page = CatalogPage.category(
+      id: root,
+      title: 'Jazz',
+      preview: Preview(type: PreviewType.imageText),
+    );
+    BrowseItem shelf(
+      String title,
+      String? kind, {
+      String role = 'discovery',
+      int limit = 12,
+    }) {
+      final id = 'kalinka:demo:catalog:$title';
+      return BrowseItem.fromJson({
+        'id': id,
+        'name': title,
+        'can_browse': true,
+        'can_add': false,
+        'catalog': {
+          'id': id,
+          'title': title,
+          'role': role,
+          'preview_config': {
+            'type': 'carousel',
+            'content_type': kind,
+            'items_count': limit,
+          },
+        },
+      });
+    }
+
+    testWidgets('the first browse shows named rails and short track lists', (
+      tester,
+    ) async {
+      await tester.binding.setSurfaceSize(const Size(890, 1300));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      final releases = shelf('New Albums', 'album');
+      final tracks = shelf('Top Tracks', 'track', role: 'library');
+      final classics = shelf('Classic Albums', 'album');
+      final later = [for (var i = 0; i < 10; i++) shelf('Later $i', 'album')];
+      final harness = await _pump(
+        tester,
+        initialPage: page,
+        catalogs: {
+          root: [releases, tracks, classics, ...later],
+          releases.id: [_album('new', 'Just released')],
+          tracks.id: [
+            for (var i = 0; i < 9; i++)
+              BrowseItem(
+                id: 'kalinka:demo:track:$i',
+                canBrowse: false,
+                canAdd: true,
+                track: Track(
+                  id: 'kalinka:demo:track:$i',
+                  title: 'Song $i',
+                  duration: 65,
+                ),
+              ),
+          ],
+          classics.id: [_album('classic', 'Old favourite')],
+          for (final child in later) child.id: [_album('later', 'Later')],
+        },
+      );
+      expect(find.text('NEW ALBUMS'), findsOneWidget);
+      expect(find.text('TOP TRACKS'), findsOneWidget);
+      expect(find.text('CLASSIC ALBUMS'), findsOneWidget);
+      expect(find.byType(PreviewShelf), findsAtLeastNWidgets(2));
+      expect(find.byType(SearchTrackRow), findsNWidgets(5));
+      final calls = harness.api.calls;
+      expect(calls.where((call) => call.id == root), hasLength(1));
+      expect(calls.singleWhere((call) => call.id == tracks.id).limit, 5);
+      expect(calls.singleWhere((call) => call.id == releases.id).limit, 12);
+      expect(calls.any((call) => call.id == later.last.id), isFalse);
+      await tester.tap(find.text('View All').at(2));
+      await tester.pumpAndSettle();
+      expect(
+        harness.container.read(searchSessionProvider).catalogPage.id,
+        classics.id,
+      );
+      expect(find.text('Old favourite'), findsOneWidget);
+    });
+
+    testWidgets(
+      'a short mixed preview wraps its heading and reloads in order',
+      (tester) async {
+        await tester.binding.setSurfaceSize(const Size(360, 780));
+        addTearDown(() => tester.binding.setSurfaceSize(null));
+        final mixed = shelf(
+          'Guest Curated: Berghain | Panorama Bar',
+          null,
+          limit: 2,
+        );
+        final track = BrowseItem(
+          id: 'kalinka:demo:track:1',
+          canBrowse: false,
+          canAdd: true,
+          track: Track(id: 'kalinka:demo:track:1', title: 'Song', duration: 65),
+        );
+        final album = _album('album', 'Album');
+        final harness = await _pump(
+          tester,
+          initialPage: page,
+          catalogs: {
+            root: [mixed],
+            mixed.id: [track, album, _album('more', 'Not in preview')],
+          },
+        );
+        expect(harness.api.calls.last.limit, 2);
+        expect(find.text('· 3'), findsNothing);
+        List<BrowseItem> shown() =>
+            tester.widget<PreviewShelf>(find.byType(PreviewShelf)).items;
+        expect(shown(), [track, album]);
+        harness.api.byCatalog[mixed.id] = [album, track];
+        tester
+            .state<RefreshIndicatorState>(find.byType(RefreshIndicator))
+            .show();
+        await tester.pumpAndSettle();
+        expect(shown(), [album, track]);
+        expect(harness.api.calls.where((c) => c.id == root), hasLength(2));
+      },
+    );
+
+    testWidgets('an empty library still offers its catalog links', (
+      tester,
+    ) async {
+      final albums = shelf('Favourite Albums', 'album', role: 'library');
+      final harness = await _pump(
+        tester,
+        initialPage: page,
+        catalogs: {
+          root: [albums],
+        },
+      );
+      expect(find.byType(PreviewShelf), findsNothing);
+      await tester.tap(find.text('Favourite Albums'));
+      await tester.pumpAndSettle();
+      expect(
+        harness.container.read(searchSessionProvider).catalogPage.id,
+        albums.id,
+      );
+    });
+
+    testWidgets('links stay cards and List keeps the catalogs as rows', (
+      tester,
+    ) async {
+      final links = shelf('Decades', 'catalog', role: 'index');
+      final releases = shelf('New Albums', 'album');
+      final harness = await _pump(
+        tester,
+        initialPage: page,
+        catalogs: {
+          root: [links, releases],
+          releases.id: [_album('new', 'Just released')],
+        },
+      );
+      expect(find.byType(ArtworkGridCard), findsOneWidget);
+      expect(find.byType(PreviewShelf), findsOneWidget);
+      expect(harness.api.calls.any((call) => call.id == links.id), isFalse);
+      harness.container
+          .read(listingPresentationProvider.notifier)
+          .set(ListingLayout.of(root, page.preview)!, ListingPresentation.list);
+      await tester.pumpAndSettle();
+      expect(find.byType(PreviewShelf), findsNothing);
+      expect(find.text('New Albums'), findsOneWidget);
+      expect(find.text('Decades'), findsOneWidget);
+    });
   });
 
   group('capabilities', () {
