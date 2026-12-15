@@ -370,7 +370,7 @@ Ranking quality is a separate workstream. Review representative real queries aga
 
 Use the provider's declared categories, subcatalogs and filters. A homogeneous album catalog defaults to an artwork grid; a generic mixed or unknown catalog retains a usable listing. Infer presentation from shared item types, declared sections and preview metadata, never localized category names.
 
-A mixed discovery page can return its named shelves when opened. In Grid, preview browsable child catalogs with a `discovery` or `library` role and a `carousel` preview as they scroll into view. Give each shelf the full pane width. Place consecutive links side by side in the regular catalog grid, wrapping as needed. Keep them navigable without fetching their contents. List shows the same catalogs as compact links.
+A mixed discovery page can return its named shelves when opened. In Grid, preview browsable child catalogs with a `discovery` or `library` role and a `carousel` preview as they scroll into view. Give each shelf the full pane width. If a child cannot apply the active filters, keep its link and skip its preview. Place consecutive links side by side in the regular catalog grid, wrapping as needed. Keep them navigable without fetching their contents. List shows the same catalogs as compact links.
 
 Respect the requested preview count. Show up to five tracks as rows and use a horizontal rail for covers or mixed items, preserving the source's order. Size standard covers to fit two and a half across on phones. In wider panes, follow the album grid's density and leave part of the next cover visible to suggest scrolling.
 
@@ -378,7 +378,7 @@ Playable track catalogs with square artwork, such as mixes and radio stations, u
 
 On square cover shelves, the control beside **View All** offers **Automatic**, **Small preview** and **Large preview**. Remember the choice per server and shelf ID, independently of Home pins. Small shows a compact, scrollable row. Large uses Home's collage on wide panes and larger swipeable covers on narrow panes. Align the first cover with the heading at the 16dp gutter and keep 22dp between covers.
 
-A new shelf starts in Automatic, which chooses between those same two layouts. Follow a declared card size. With no size hint, use Small unless a wide collage can show every previewed mix and the compact row would need scrolling.
+A new shelf starts in Automatic, which chooses between those same two layouts. Follow a declared card size. With no size hint, use Small unless a wide collage can show every previewed mix and the compact row would need scrolling. Keep **View All** available on browsable discovery and library shelves so the full catalog and its actions remain reachable.
 
 Show catalog title, optional description, source attribution, applicable filter controls and Pin when eligible. A paginated listing continues scrolling without an extra View all step. On a sectioned catalog overview, a truncated section's **View All** opens its actual declared catalog and applicable filters. Hide the action when the complete section is already shown.
 

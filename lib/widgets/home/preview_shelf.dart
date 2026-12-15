@@ -500,6 +500,7 @@ class _TileState extends ConsumerState<_Tile> {
       item.artist?.name ??
       item.playlist?.name ??
       item.name ??
+      item.catalog?.title ??
       'Unknown';
 
   /// The kind badge on the art, as the list rows show it. Artists need none:
