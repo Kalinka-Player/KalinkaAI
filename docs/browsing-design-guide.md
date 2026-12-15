@@ -376,7 +376,9 @@ Respect the requested preview count. Show up to five tracks as rows and use a ho
 
 Playable track catalogs with square artwork, such as mixes and radio stations, use cover cards in previews and grids. Opening a cover goes straight to that catalog's track listing. A shelf of mixes can preview its covers without fetching the tracks in each mix.
 
-On square cover shelves, the control beside **View All** offers **Automatic**, **Small preview** and **Large preview**. Remember the choice per server and shelf ID, independently of Home pins. A new shelf starts in Automatic. Follow a declared card size. With no size hint, keep a compact rail unless a wide collage can show every previewed mix and an ordinary Home row would omit some. Small and Large use Home's equal-sized row and collage on wide panes. Narrow panes keep swipeable covers.
+On square cover shelves, the control beside **View All** offers **Automatic**, **Small preview** and **Large preview**. Remember the choice per server and shelf ID, independently of Home pins. Small shows a compact, scrollable row. Large uses Home's collage on wide panes and larger swipeable covers on narrow panes. Align the first cover with the heading at the 16dp gutter and keep 22dp between covers.
+
+A new shelf starts in Automatic, which chooses between those same two layouts. Follow a declared card size. With no size hint, use Small unless a wide collage can show every previewed mix and the compact row would need scrolling.
 
 Show catalog title, optional description, source attribution, applicable filter controls and Pin when eligible. A paginated listing continues scrolling without an extra View all step. On a sectioned catalog overview, a truncated section's **View All** opens its actual declared catalog and applicable filters. Hide the action when the complete section is already shown.
 
