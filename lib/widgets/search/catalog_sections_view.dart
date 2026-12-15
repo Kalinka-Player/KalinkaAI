@@ -5,10 +5,15 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../data_model/browse_filters.dart';
 import '../../data_model/data_model.dart';
+import '../../providers/box_control_provider.dart';
 import '../../providers/catalog_section_provider.dart';
+import '../../providers/pinned_catalogs_provider.dart';
 import '../../providers/search_session_provider.dart';
+import '../../providers/shelf_preview_provider.dart';
 import '../../theme/app_theme.dart';
 import '../browse_rows_shimmer.dart';
+import '../home/home_preview_layout.dart';
+import '../home/home_preview_switch.dart';
 import '../home/preview_shelf.dart';
 import '../pull_to_refresh.dart';
 import '../search_cards/browse_item_rows.dart';
@@ -47,7 +52,9 @@ bool? _coverShelf(Catalog catalog, [List<BrowseItem>? items]) =>
       PreviewContentType.album ||
       PreviewContentType.artist ||
       PreviewContentType.playlist => true,
-      PreviewContentType.track || PreviewContentType.catalog => false,
+      PreviewContentType.track => false,
+      PreviewContentType.catalog =>
+        catalog.previewConfig?.type == PreviewType.carousel,
       // An explicitly mixed carousel keeps the source's order, even when
       // a track happens to come first.
       _ when catalog.previewConfig?.type == PreviewType.carousel => true,
@@ -360,6 +367,23 @@ class _SectionShelf extends ConsumerWidget {
     final type = CatalogPage.typeOf(section);
     final navigation = BrowseNavigationScope.maybeOf(context);
     final visit = visitOf(context, ref);
+    final adaptive =
+        previewsInPlace(section) &&
+        _coverShelf(catalog) == true &&
+        (catalog.previewConfig?.aspectRatio ?? 1) == 1;
+    final size = adaptive
+        ? ref.watch(
+                shelfPreviewsProvider.select((sizes) => sizes[section.id]),
+              ) ??
+              HomePreviewType.automatic
+        : HomePreviewType.automatic;
+    final canChoose =
+        adaptive &&
+        ref.watch(
+          serverStorageKeyProvider.select(
+            (server) => server?.confirmed == true,
+          ),
+        );
     void openSection() {
       final page = CatalogPage.fromItem(
         section,
@@ -372,7 +396,11 @@ class _SectionShelf extends ConsumerWidget {
     Preview covers(int count) => Preview(
       type: PreviewType.imageText,
       itemsCount: count,
-      cardSize: catalog.previewConfig?.cardSize,
+      cardSize: switch (size) {
+        HomePreviewType.preview => CardSize.small,
+        HomePreviewType.large => CardSize.large,
+        _ => catalog.previewConfig?.cardSize,
+      },
       aspectRatio: catalog.previewConfig?.aspectRatio,
     );
 
@@ -428,6 +456,18 @@ class _SectionShelf extends ConsumerWidget {
         ];
         return _Shelf(
           title: title,
+          action: canChoose
+              ? PreviewSizeSwitch(
+                  key: ValueKey(section.id),
+                  id: section.id,
+                  title: title,
+                  selected: size,
+                  choices: shelfPreviewChoices,
+                  onSelected: (next) => ref
+                      .read(shelfPreviewsProvider.notifier)
+                      .set(section.id, next),
+                )
+              : null,
           // A partial discovery shelf can advertise one more item simply
           // to indicate that View All continues on another upstream page.
           count:
@@ -442,11 +482,12 @@ class _SectionShelf extends ConsumerWidget {
               ? null
               : () => onViewAll!(type),
           child: cover
-              ? PreviewShelf(
+              ? _ShelfCovers(
                   items: shown,
+                  sectionId: section.id,
                   preview: covers(shown.length),
-                  storageId: section.id,
-                  onOpenItem: (item) => openBrowsable(context, ref, item),
+                  size: adaptive ? size : null,
+                  onOpen: (item) => openBrowsable(context, ref, item),
                 )
               : BrowseItemRows(
                   items: shown,
@@ -458,15 +499,78 @@ class _SectionShelf extends ConsumerWidget {
   }
 }
 
+/// Keep narrow shelves swipeable. A wide shelf can use the same bounded
+/// row or collage as a Home pin without changing the browse request.
+class _ShelfCovers extends StatelessWidget {
+  final List<BrowseItem> items;
+  final String sectionId;
+  final Preview preview;
+  final HomePreviewType? size;
+  final ValueChanged<BrowseItem> onOpen;
+
+  const _ShelfCovers({
+    required this.items,
+    required this.sectionId,
+    required this.preview,
+    required this.size,
+    required this.onOpen,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final rail = PreviewShelf(
+      items: items,
+      preview: preview,
+      storageId: sectionId,
+      onOpenItem: onOpen,
+    );
+    if (size == null) return rail;
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final width = constraints.maxWidth;
+        final scale = MediaQuery.textScalerOf(context).scale(14) / 14;
+        if (width < 800 * scale) return rail;
+        final large =
+            preview.cardSize == CardSize.large ||
+            (preview.cardSize == null && _fitsMoreMixes(context, width));
+        if (!large && size == HomePreviewType.automatic) return rail;
+        return AdaptiveAlbumPreview(
+          items: items,
+          wide: true,
+          large: large,
+          storageId: sectionId,
+          onOpen: onOpen,
+        );
+      },
+    );
+  }
+
+  // Promote an unhinted mix shelf only when the collage can show every
+  // fetched mix and the ordinary Home row would have to omit some.
+  bool _fitsMoreMixes(BuildContext context, double width) {
+    if (!items.every((item) => item.hasPlayableCover)) return false;
+    int visible(bool large) => homeAlbumLayout(
+      width: width,
+      captionExtent: homeAlbumCaptionExtent(context),
+      count: items.length,
+      wide: true,
+      large: large,
+    ).count;
+    return visible(false) < items.length && visible(true) == items.length;
+  }
+}
+
 /// One shelf: its heading, then whatever stands in for its items.
 class _Shelf extends StatelessWidget {
   final String title;
+  final Widget? action;
   final int? count;
   final VoidCallback? onViewAll;
   final Widget child;
 
   const _Shelf({
     required this.title,
+    this.action,
     required this.child,
     this.count,
     this.onViewAll,
@@ -481,6 +585,7 @@ class _Shelf extends StatelessWidget {
         children: [
           ShelfHeading(
             title: title.toUpperCase(),
+            action: action,
             count: count,
             onViewAll: onViewAll,
           ),

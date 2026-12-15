@@ -19,6 +19,7 @@ class ShelfHeading extends StatelessWidget {
   /// The source the shelf comes from, whose tile stands before the title.
   final String? source;
   final bool showDivider;
+  final Widget? action;
 
   final VoidCallback? onViewAll;
   final String viewAllLabel;
@@ -31,6 +32,7 @@ class ShelfHeading extends StatelessWidget {
     this.subtitle,
     this.source,
     this.showDivider = true,
+    this.action,
     this.onViewAll,
     this.viewAllLabel = 'View All',
   });
@@ -82,6 +84,7 @@ class ShelfHeading extends StatelessWidget {
               const SizedBox(width: _tileGap),
             ],
             Expanded(child: rule ? titleAndRule : label),
+            ?action,
             if (onViewAll != null) ...[
               const SizedBox(width: 12),
               ViewAllAction(label: viewAllLabel, onTap: onViewAll!),

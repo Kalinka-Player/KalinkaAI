@@ -15,7 +15,7 @@ import 'catalog_pin_button.dart';
 import 'home_preview_choices.dart';
 
 /// An anchored visual layout picker; choices save immediately and restart its idle timer.
-class HomePreviewSwitch extends ConsumerStatefulWidget {
+class HomePreviewSwitch extends ConsumerWidget {
   final PinnedCatalog pin;
   final ValueChanged<VoidCallback?> onMenuChanged;
   const HomePreviewSwitch({
@@ -25,10 +25,43 @@ class HomePreviewSwitch extends ConsumerStatefulWidget {
   });
 
   @override
-  ConsumerState<HomePreviewSwitch> createState() => _HomePreviewSwitchState();
+  Widget build(BuildContext context, WidgetRef ref) => PreviewSizeSwitch(
+    id: pin.page.id!,
+    title: pin.title,
+    selected: pin.preview,
+    choices: HomePreviewType.choices,
+    onMenuChanged: onMenuChanged,
+    onSelected: (type) => saveHomeChange(
+      context,
+      ref.read(pinnedCatalogsProvider.notifier).setPreview(pin.key, type),
+    ),
+  );
 }
 
-class _HomePreviewSwitchState extends ConsumerState<HomePreviewSwitch> {
+/// The same anchored picker can change a Home pin or a catalog shelf.
+class PreviewSizeSwitch extends ConsumerStatefulWidget {
+  final String id;
+  final String title;
+  final HomePreviewType selected;
+  final List<HomePreviewType> choices;
+  final ValueChanged<HomePreviewType> onSelected;
+  final ValueChanged<VoidCallback?>? onMenuChanged;
+
+  const PreviewSizeSwitch({
+    super.key,
+    required this.id,
+    required this.title,
+    required this.selected,
+    required this.choices,
+    required this.onSelected,
+    this.onMenuChanged,
+  });
+
+  @override
+  ConsumerState<PreviewSizeSwitch> createState() => _PreviewSizeSwitchState();
+}
+
+class _PreviewSizeSwitchState extends ConsumerState<PreviewSizeSwitch> {
   static final _activationKeys = {
     LogicalKeyboardKey.enter,
     LogicalKeyboardKey.numpadEnter,
@@ -54,7 +87,7 @@ class _HomePreviewSwitchState extends ConsumerState<HomePreviewSwitch> {
 
   void _opened() {
     _openedServer = ref.read(serverStorageKeyProvider);
-    widget.onMenuChanged(_menu.close);
+    widget.onMenuChanged?.call(_menu.close);
     _resetIdle();
     // A remote or keyboard has no other way into the choices than to start
     // on the current one. A tap leaves them unfocused, Shift-click included.
@@ -62,20 +95,20 @@ class _HomePreviewSwitchState extends ConsumerState<HomePreviewSwitch> {
     if (!keys.any(_activationKeys.contains)) return;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted && _menu.isOpen) {
-        _choiceFocus[widget.pin.preview.choice]!.requestFocus();
+        _choiceFocus[widget.selected.choice]!.requestFocus();
       }
     });
   }
 
   void _closed() {
     _idle?.cancel();
-    widget.onMenuChanged(null);
+    widget.onMenuChanged?.call(null);
   }
 
   @override
   void dispose() {
     _idle?.cancel();
-    widget.onMenuChanged(null);
+    widget.onMenuChanged?.call(null);
     _buttonFocus.dispose();
     for (final node in _choiceFocus.values) {
       node.dispose();
@@ -90,12 +123,7 @@ class _HomePreviewSwitchState extends ConsumerState<HomePreviewSwitch> {
       return;
     }
     _resetIdle();
-    saveHomeChange(
-      context,
-      ref
-          .read(pinnedCatalogsProvider.notifier)
-          .setPreview(widget.pin.key, type),
-    );
+    widget.onSelected(type);
   }
 
   @override
@@ -111,9 +139,7 @@ class _HomePreviewSwitchState extends ConsumerState<HomePreviewSwitch> {
                 2 * ConfigurationAppearance.gutter(context))
             .clamp(0.0, 500.0);
     final sourceColor =
-        ref
-            .watch(sourceDisplayInfoProvider)[sourceOfId(widget.pin.page.id!)]
-            ?.color ??
+        ref.watch(sourceDisplayInfoProvider)[sourceOfId(widget.id)]?.color ??
         KalinkaColors.accent;
     return MenuAnchor(
       controller: _menu,
@@ -161,7 +187,8 @@ class _HomePreviewSwitchState extends ConsumerState<HomePreviewSwitch> {
                 width: (menuWidth - 24).clamp(0.0, 476.0),
                 child: HomePreviewGrid(
                   width: (menuWidth - 24).clamp(0.0, 476.0),
-                  selected: widget.pin.preview.choice,
+                  choices: widget.choices,
+                  selected: widget.selected.choice,
                   sourceColor: sourceColor,
                   focusNodes: _choiceFocus,
                   onSelected: _select,
@@ -173,7 +200,7 @@ class _HomePreviewSwitchState extends ConsumerState<HomePreviewSwitch> {
       ],
       builder: (_, controller, _) => IconButton(
         focusNode: _buttonFocus,
-        tooltip: 'Preview for ${widget.pin.title}',
+        tooltip: 'Preview for ${widget.title}',
         style: kalinkaIconButtonStyle.copyWith(
           backgroundColor: const WidgetStatePropertyAll(Colors.transparent),
           // Returning null falls back to IconButton's focused overlay. MenuAnchor
@@ -182,7 +209,7 @@ class _HomePreviewSwitchState extends ConsumerState<HomePreviewSwitch> {
             (states) => kalinkaOverlay.resolve(states) ?? Colors.transparent,
           ),
         ),
-        icon: Icon(homePreviewIcon(widget.pin.preview), size: 22),
+        icon: Icon(homePreviewIcon(widget.selected), size: 22),
         onPressed: () =>
             controller.isOpen ? controller.close() : controller.open(),
       ),

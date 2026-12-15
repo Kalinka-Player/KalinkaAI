@@ -218,9 +218,10 @@ class _CatalogPageViewState extends ConsumerState<CatalogPageView> {
   /// What each listing shown here led with. Where its catalog does not say
   /// what it holds, the first item decides how it lays out a grid and how
   /// it shimmers when it loads again, never the rest of the listing.
-  final _firstKinds = <String, BrowseType>{};
+  final _firstKinds = <String, ({BrowseType type, bool playableCover})>{};
   String? _listingKey;
-  BrowseType? get _firstKind => _firstKinds[_listingKey];
+  ({BrowseType type, bool playableCover})? get _firstKind =>
+      _firstKinds[_listingKey];
 
   // Named shelves the source could only supply once this page was opened.
   String? _discoveryKey;
@@ -485,11 +486,13 @@ class _CatalogPageViewState extends ConsumerState<CatalogPageView> {
       PreviewContentType.playlist => BrowseType.playlist,
       PreviewContentType.catalog => BrowseType.catalog,
       PreviewContentType.track => BrowseType.track,
-      _ => _firstKind,
+      _ => _firstKind?.type,
     };
     // Covers take the shape their shelf declares; a category's card is 3:1.
     final coverShape = layout?.itemAspectRatio ?? 1.0;
-    final cardShape = gridKind == BrowseType.catalog ? 3.0 : coverShape;
+    final banners =
+        gridKind == BrowseType.catalog && _firstKind?.playableCover != true;
+    final cardShape = banners ? 3.0 : coverShape;
     // A folder walked back into opens where it was left, with what it had
     // loaded, which the rows' headings count from.
     final places = ref.read(_folderPlacesProvider);
@@ -763,7 +766,11 @@ class _CatalogPageViewState extends ConsumerState<CatalogPageView> {
         );
         _pollWhileComposing(list.items);
         if (offset == 0 && list.items.isNotEmpty) {
-          _firstKinds[listingKey] = list.items.first.browseType;
+          final first = list.items.first;
+          _firstKinds[listingKey] = (
+            type: first.browseType,
+            playableCover: first.hasPlayableCover,
+          );
         }
         _total = list.total;
         if (isAlbum) _readAlbumDetails(list, offset);
@@ -929,7 +936,7 @@ class _CatalogPageViewState extends ConsumerState<CatalogPageView> {
           : ArtworkGridShimmer(
               columns: columns,
               rows: 3,
-              catalogs: gridKind == BrowseType.catalog,
+              catalogs: banners,
               coverRatio: cardShape,
             ),
       loadMorePlaceholder: !grid || gridKind == BrowseType.track
@@ -940,7 +947,7 @@ class _CatalogPageViewState extends ConsumerState<CatalogPageView> {
           : ArtworkGridShimmer(
               columns: columns,
               rows: 1,
-              catalogs: gridKind == BrowseType.catalog,
+              catalogs: banners,
               coverRatio: cardShape,
             ),
       emptyBuilder: (context) => _emptyState(page, filter, onReset: setQuery),
