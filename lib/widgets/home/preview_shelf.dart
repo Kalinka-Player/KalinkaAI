@@ -10,6 +10,7 @@ import '../../providers/kalinka_player_api_provider.dart';
 import '../../providers/toast_provider.dart';
 import '../../providers/url_resolver.dart';
 import '../../theme/app_theme.dart';
+import '../../utils/compact_pane_layout.dart';
 import '../../utils/web_build_target.dart';
 import '../browse_rows_shimmer.dart';
 import '../catalog_art.dart';
@@ -19,6 +20,7 @@ import '../loading_shimmer.dart';
 import '../procedural_album_art.dart';
 import '../scroll_edge_fade.dart';
 import '../search/search_zero_state.dart' show kHomeSideInset;
+import '../search_cards/artwork_grid.dart';
 import '../search_cards/browse_item_rows.dart';
 import '../search_cards/track_row_support.dart' show CornerGlyph;
 import '../tap_highlight.dart' show kalinkaOverlay;
@@ -312,28 +314,31 @@ class _TileRail extends StatelessWidget {
     this.scrollable = true,
   });
 
-  /// Up to this window width, normal cards are sized for [_across] of them
-  /// to show across it. Above it, they grow at half the proportional rate of
-  /// the window, to [_maxGrowth] times their size there.
-  static const _phoneWidth = 480.0;
-  static const _across = 2.5;
-  static const _widthGrowth = 0.5;
-  static const _maxGrowth = 1.768;
-
   @override
   Widget build(BuildContext context) {
     final columns = (count / rows).ceil();
     return LayoutBuilder(
       builder: (context, constraints) {
         final width = constraints.maxWidth + 2 * kHomeSideInset;
-        // The first card's frame starts this far in; each takes its art and
-        // an inset either side.
-        const lead = kHomeSideInset - _Tile.inset;
-        final phone = math.min(width, _phoneWidth);
-        final fit = ((phone - lead) / _across - 2 * _Tile.inset) / shape;
-        final growth =
-            1 + (math.max(width, _phoneWidth) / _phoneWidth - 1) * _widthGrowth;
-        final size = fit * sizeFactor * math.min(growth, _maxGrowth);
+        // Follow the library grid's density, leaving a sliver of the next
+        // cover to invite scrolling. Phones keep two and a half cards.
+        final scaler = MediaQuery.textScalerOf(context);
+        final scale = scaler.scale(16) / 16;
+        final gridWidth = constraints.maxWidth + 2 * _Tile.inset;
+        final across = artworkGridColumns(
+          gridWidth,
+          scale,
+          wide: shape > 1,
+          compact: compactPaneLayout(width, scaler),
+        );
+        final frame = gridWidth / math.max(2.5, across + 0.25);
+        // The grid stops adding columns on very wide screens.
+        final size =
+            ((frame - 2 * _Tile.inset) / shape).clamp(
+              0.0,
+              homeAlbumOrdinaryCover * scale,
+            ) *
+            sizeFactor;
         final tileHeight = _albumTileHeight(context, size);
         // The height first: an OverflowBox fills what it is offered, and a
         // list offers unbounded height.
