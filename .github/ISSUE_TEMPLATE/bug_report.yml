@@ -6,7 +6,8 @@ body:
     attributes:
       label: Right repo?
       description: >-
-        The app is the remote control — anything rendered on your phone, tablet or desktop screen.
+        The app is the remote control — anything rendered on a screen: your phone, tablet or desktop,
+        the web player in a browser, or a display attached to the streamer.
         If the problem is the sound itself (gapless / bit-perfect playback, DAC output), library
         indexing, tag repair or AI mood search results, that's the server — file it on
         [KalinkaPlayer](https://github.com/Kalinka-Player/KalinkaPlayer/issues/new/choose) instead.
@@ -30,7 +31,8 @@ body:
   - type: input
     attributes:
       label: App version
-      placeholder: e.g. 0.1.0
+      description: Shown at the bottom of the server menu.
+      placeholder: e.g. 0.32.0
     validations:
       required: true
   - type: dropdown
@@ -38,20 +40,25 @@ body:
       label: Platform
       options:
         - Android
+        - Windows
+        - macOS
         - Linux desktop
+        - Web browser
+        - On-device display (flutter-pi)
         - Other (describe below)
     validations:
       required: true
   - type: input
     attributes:
       label: Device & OS version
-      placeholder: e.g. Pixel 8, Android 15 · or · Fedora 44, GNOME 49
+      description: For the web player, name the browser too.
+      placeholder: e.g. Pixel 8, Android 15 · or · Windows 11 · or · Firefox on Fedora 44
     validations:
       required: true
   - type: input
     attributes:
       label: Kalinka server version
-      description: Shown in the app's connection screen, if you can reach it.
+      description: Shown in the server menu, if you can reach the server.
       placeholder: e.g. 3.0.0
     validations:
       required: false
