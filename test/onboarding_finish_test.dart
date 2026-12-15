@@ -53,7 +53,8 @@ class _Server extends FakeProxy {
 
   final List<String> calls;
 
-  /// Thrown by a pin when set, with [afterRefusal] listed from then on.
+  /// Thrown by the next pin or unpin when set, with [afterRefusal] listed
+  /// from then on.
   Object? refusal;
   List<RendererInfo> afterRefusal = const [];
 
@@ -66,6 +67,7 @@ class _Server extends FakeProxy {
   }) async {
     calls.add(rendererId == null ? 'unpin' : 'pin $rendererId');
     if (refusal case final refusal?) {
+      this.refusal = null;
       renderers = afterRefusal;
       throw refusal;
     }
@@ -303,6 +305,51 @@ void main() {
     expect(calls, ['pin r-local', 'restart', 'unpin']);
     expect(server.renderers.where((r) => r.selected), isEmpty);
     expect(server.volumeTargets, isEmpty);
+  });
+
+  testWidgets('unpins a pin that landed but timed out when the restart '
+      'fails', (tester) async {
+    final calls = <String>[];
+    final server = _Server([_local, _other], calls)
+      ..refusal = TimeoutException('pin')
+      ..afterRefusal = [_local.copyWith(selected: true), _other];
+
+    await _failSetup(
+      tester,
+      shown: const RendererListState(renderers: [_local, _other], loaded: true),
+      server: server,
+    );
+
+    expect(calls, ['pin r-local', 'restart', 'unpin']);
+    expect(server.renderers.where((r) => r.selected), isEmpty);
+  });
+
+  testWidgets('tries the unpin again when it failed and the next restart '
+      'fails too', (tester) async {
+    final calls = <String>[];
+    final server = _Server([_local, _other], calls);
+
+    await _start(
+      tester,
+      shown: const RendererListState(renderers: [_local, _other], loaded: true),
+      server: server,
+      restartFails: true,
+    );
+    server
+      ..refusal = TimeoutException('unpin')
+      ..afterRefusal = server.renderers;
+    await tester.tap(find.text('Dismiss'));
+    await tester.pumpAndSettle();
+
+    await tester.ensureVisible(find.text('Start listening'));
+    await tester.tap(find.text('Start listening'));
+    await tester.pump();
+    await tester.pump();
+    await tester.tap(find.text('Dismiss'));
+    await tester.pumpAndSettle();
+
+    expect(calls, ['pin r-local', 'restart', 'unpin', 'restart', 'unpin']);
+    expect(server.renderers.where((r) => r.selected), isEmpty);
   });
 
   testWidgets('keeps a pin the user made when the restart fails', (
