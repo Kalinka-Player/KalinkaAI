@@ -433,11 +433,12 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
         shown.isConnected &&
         !shown.selected &&
         shown.rendererId != ownId) {
+      // Recorded first: a pin that times out may still have landed.
+      _startPin = shown.rendererId;
       try {
         await ref
             .read(rendererListProvider.notifier)
             .select(shown.rendererId, rendererName: shown.friendlyName);
-        _startPin = shown.rendererId;
       } catch (e) {
         debugPrint('Onboarding: could not pin the output: $e');
       }
@@ -526,10 +527,11 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
   /// cannot pin before the unpin lands.
   Future<void> _releaseStartPin() async {
     if (_startPin == null) return;
-    _startPin = null;
     setState(() => _starting = true);
     try {
       await ref.read(rendererListProvider.notifier).unpin();
+      // Kept on failure, so the next unfinished Start tries again.
+      _startPin = null;
     } catch (e) {
       debugPrint('Onboarding: could not unpin the output: $e');
     } finally {
