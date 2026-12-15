@@ -198,6 +198,15 @@ class RendererListNotifier extends Notifier<RendererListState> {
       await refresh();
     }
   }
+
+  /// Drops the pin, handing selection back to the server.
+  Future<void> unpin() async {
+    try {
+      await ref.read(kalinkaProxyProvider).setActiveRenderer(null);
+    } finally {
+      await refresh();
+    }
+  }
 }
 
 final rendererListProvider =
