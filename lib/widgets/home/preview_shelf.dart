@@ -401,8 +401,17 @@ class _TilePlaceholder extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final scaler = MediaQuery.textScalerOf(context);
-    Widget bar(double width, double fontSize) =>
-        ShimmerBlock(width: width, height: scaler.scale(fontSize), radius: 4);
+    Widget bar(TextStyle style, double width, double height) => SizedBox(
+      height: homeAlbumCaptionLine(context, style).height,
+      child: Align(
+        alignment: AlignmentDirectional.centerStart,
+        child: ShimmerBlock(
+          width: width,
+          height: scaler.scale(height),
+          radius: 4,
+        ),
+      ),
+    );
     return Padding(
       padding: const EdgeInsets.all(_Tile.inset),
       child: SizedBox(
@@ -411,10 +420,9 @@ class _TilePlaceholder extends StatelessWidget {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             ShimmerBlock(width: size * shape, height: size, radius: 8),
-            const SizedBox(height: _Tile.artGap + 3),
-            bar(size * 0.75, 11),
-            const SizedBox(height: 6),
-            bar(size * 0.5, 9),
+            const SizedBox(height: _Tile.artGap),
+            bar(_Tile.titleStyle, size * 0.75, 11),
+            bar(_Tile.subtitleStyle, size * 0.5, 9),
           ],
         ),
       ),
@@ -547,6 +555,14 @@ class _TileState extends ConsumerState<_Tile> {
     final subtitle = _subtitle;
     final playable = item.track != null && !item.canBrowse;
 
+    Widget caption(String text, TextStyle style) => Text(
+      text,
+      style: style,
+      strutStyle: homeAlbumCaptionLine(context, style).strut,
+      maxLines: 1,
+      overflow: TextOverflow.ellipsis,
+    );
+
     return Semantics(
       button: true,
       label: [
@@ -619,18 +635,8 @@ class _TileState extends ConsumerState<_Tile> {
                         maxLines: 2,
                         overflow: TextOverflow.ellipsis,
                       ),
-                    Text(
-                      _title,
-                      style: _Tile.titleStyle,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                    Text(
-                      subtitle,
-                      style: _Tile.subtitleStyle,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                    ),
+                    caption(_title, _Tile.titleStyle),
+                    caption(subtitle, _Tile.subtitleStyle),
                   ],
                 ),
               ),

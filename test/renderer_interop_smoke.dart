@@ -33,6 +33,7 @@ class SilentBackend implements RendererAudioBackend {
   @override
   void play({
     required String uri,
+    required String mimeType,
     required int startOffsetMs,
     required int generation,
   }) {}

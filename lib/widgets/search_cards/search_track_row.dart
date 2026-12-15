@@ -17,6 +17,7 @@ import '../modifier_click.dart';
 import '../source_badge.dart';
 import '../swipe_to_act_row.dart';
 import '../tap_highlight.dart';
+import '../track_format_badge.dart';
 import '../track_tile_layout.dart';
 import 'long_press_ring_painter.dart';
 import 'row_columns.dart';
@@ -433,22 +434,39 @@ class _SearchTrackRowState extends ConsumerState<SearchTrackRow>
                 widget.labelled &&
                 !columns.source &&
                 sourceBadgeVisible(ref, widget.item.id);
+            // The format's grade follows the title on its line, which the
+            // title gives way to; the line under it stays the source's and
+            // the artist's.
+            final formats = RowColumnsListing.formatsOf(context);
+            final mark = formats && measured.format
+                ? trackFormatMark(track)
+                : null;
+            final name = Text(
+              title,
+              style: KalinkaTextStyles.trackRowTitle.copyWith(
+                fontSize: inAlbum ? 16 : null,
+                color: selectionMode && isSelected
+                    ? KalinkaColors.accentTint
+                    : null,
+              ),
+              maxLines: inAlbum ? 2 : 1,
+              overflow: TextOverflow.ellipsis,
+            );
             final details = Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               mainAxisSize: MainAxisSize.min,
               children: [
                 ...matchBadge(widget.item),
-                Text(
-                  title,
-                  style: KalinkaTextStyles.trackRowTitle.copyWith(
-                    fontSize: inAlbum ? 16 : null,
-                    color: selectionMode && isSelected
-                        ? KalinkaColors.accentTint
-                        : null,
+                if (mark == null)
+                  name
+                else
+                  Row(
+                    children: [
+                      Flexible(child: name),
+                      const SizedBox(width: TrackFormatBadge.gap),
+                      TrackFormatBadge(mark: mark),
+                    ],
                   ),
-                  maxLines: inAlbum ? 2 : 1,
-                  overflow: TextOverflow.ellipsis,
-                ),
                 if (line.isNotEmpty ||
                     !inAlbum && (showKind || !columns.any)) ...[
                   const SizedBox(height: 2),
@@ -490,7 +508,8 @@ class _SearchTrackRowState extends ConsumerState<SearchTrackRow>
                   detail: album,
                   artist: artist,
                   sourceOf: widget.item.id,
-                  format: mimeTypeLabel(track?.mimeType),
+                  format: formats ? trackFormatLabel(track) : null,
+                  formatSpoken: trackFormatSpoken(track),
                 ),
               ],
             );
@@ -554,38 +573,42 @@ class _SearchTrackRowState extends ConsumerState<SearchTrackRow>
                 ),
           onLongPressEnd: selectionMode ? null : (_) => cancelLongPressRing(),
           onLongPressCancel: selectionMode ? null : cancelLongPressRing,
-          child: Stack(
-            children: [
-              // The flash animation only repaints the background — `tileChild`
-              // is captured outside the AnimatedBuilder so its image, badges,
-              // and text don't rebuild on every animation tick.
-              AnimatedBuilder(
-                animation: _flashController,
-                builder: (context, child) {
-                  final Color rowBg =
-                      (showNowPlaying && _flashController.isAnimating)
-                      ? (_flashColorAnim.value ?? baseRowBg)
-                      : baseRowBg;
-                  return AnimatedContainer(
-                    duration: MediaQuery.disableAnimationsOf(context)
-                        ? Duration.zero
-                        : const Duration(milliseconds: 180),
-                    decoration: BoxDecoration(color: rowBg),
-                    child: child,
-                  );
-                },
-                child: tileChild,
-              ),
-              if (barColor != null)
-                Positioned(
-                  left: 0,
-                  top: 0,
-                  bottom: 0,
-                  child: IgnorePointer(
-                    child: Container(width: 2, color: barColor),
-                  ),
+          child: TrackFormatBadgeReach(
+            // While rows are being picked, a tap on the badge picks its row.
+            enabled: !selectionMode,
+            child: Stack(
+              children: [
+                // The flash animation only repaints the background — `tileChild`
+                // is captured outside the AnimatedBuilder so its image, badges,
+                // and text don't rebuild on every animation tick.
+                AnimatedBuilder(
+                  animation: _flashController,
+                  builder: (context, child) {
+                    final Color rowBg =
+                        (showNowPlaying && _flashController.isAnimating)
+                        ? (_flashColorAnim.value ?? baseRowBg)
+                        : baseRowBg;
+                    return AnimatedContainer(
+                      duration: MediaQuery.disableAnimationsOf(context)
+                          ? Duration.zero
+                          : const Duration(milliseconds: 180),
+                      decoration: BoxDecoration(color: rowBg),
+                      child: child,
+                    );
+                  },
+                  child: tileChild,
                 ),
-            ],
+                if (barColor != null)
+                  Positioned(
+                    left: 0,
+                    top: 0,
+                    bottom: 0,
+                    child: IgnorePointer(
+                      child: Container(width: 2, color: barColor),
+                    ),
+                  ),
+              ],
+            ),
           ),
         ),
       ),

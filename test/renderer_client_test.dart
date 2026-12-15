@@ -39,6 +39,7 @@ class FakeBackend implements RendererAudioBackend {
   bool isPaused = false;
 
   String? uri;
+  String? mimeType;
   double? volume;
   int generation = 0;
 
@@ -48,10 +49,12 @@ class FakeBackend implements RendererAudioBackend {
   @override
   void play({
     required String uri,
+    required String mimeType,
     required int startOffsetMs,
     required int generation,
   }) {
     this.uri = uri;
+    this.mimeType = mimeType;
     this.generation = generation;
     isPaused = false;
     calls.add('play $uri@$startOffsetMs');
@@ -247,6 +250,22 @@ void main() {
     expect(capabilities.levels, isFalse);
   });
 
+  test('hello takes DSD while the backend lists it', () {
+    final backend = FakeBackend()
+      ..formats = const [
+        PlayableContainer('audio/flac'),
+        PlayableContainer('audio/dsd'),
+      ];
+    final sent = <pb.Envelope>[];
+    RendererConnection(
+      incoming: const Stream<dynamic>.empty(),
+      send: (frame) => sent.add(pb.Envelope.fromBuffer(frame)),
+      engine: RendererEngine(backend),
+      identity: identity,
+    );
+    expect(sent.single.hello.capabilities.dsd, isTrue);
+  });
+
   test('message ids are monotonic per connection', () {
     final h = Harness();
     h.welcome();
@@ -327,6 +346,7 @@ void main() {
     h.sent.clear();
     h.setSource('t1', uri: 'http://media/a', offset: 1500);
     expect(h.backend.calls, ['play http://media/a@1500']);
+    expect(h.backend.mimeType, 'audio/flac');
     expect(h.sent[0].sourceChanged.sourceToken, 't1');
     expect(h.sent[0].sourceChanged.hasPreviousSourceToken(), isFalse);
     final preparing = h.sent[1].playbackStateChanged;

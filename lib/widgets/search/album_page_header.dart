@@ -102,6 +102,10 @@ class WideAlbumMetadata extends ConsumerWidget {
   final int? year;
   final int? trackCount;
   final int? totalDurationSeconds;
+
+  /// What every track's row would say of its format, the figures they
+  /// share or else their one grade, said here so no row repeats it.
+  final String? format;
   final bool compact;
 
   const WideAlbumMetadata({
@@ -110,6 +114,7 @@ class WideAlbumMetadata extends ConsumerWidget {
     this.year,
     this.trackCount,
     this.totalDurationSeconds,
+    this.format,
     this.compact = false,
   });
 
@@ -119,6 +124,7 @@ class WideAlbumMetadata extends ConsumerWidget {
     year,
     trackCount,
     totalDurationSeconds ?? page.totalDurationSeconds,
+    format,
   );
   bool get isEmpty => _artist.isEmpty && _provider.isEmpty && _extent.isEmpty;
 
@@ -374,10 +380,11 @@ class WideAlbumHeader extends ConsumerWidget {
   );
 }
 
-String _summary(int? year, int? trackCount, int? duration) => [
+String _summary(int? year, int? trackCount, int? duration, String? format) => [
   if (year != null) '$year',
   if (trackCount != null) '$trackCount ${trackCount == 1 ? 'track' : 'tracks'}',
   if (duration != null && duration > 0) formatTotalDuration(duration),
+  if (format != null && format.isNotEmpty) format,
 ].join(' · ');
 
 /// How far up from an album header's foot its title ends, and its text's
@@ -391,6 +398,10 @@ class AlbumPageHeader extends StatefulWidget {
   final int? year;
   final int? trackCount;
   final int? totalDurationSeconds;
+
+  /// What every track's row would say of its format, the figures they
+  /// share or else their one grade, said here so no row repeats it.
+  final String? format;
 
   /// Home paints the cover behind its navigation and system status inset.
   /// Standalone uses can keep the same cover inside this header.
@@ -406,6 +417,7 @@ class AlbumPageHeader extends StatefulWidget {
     this.year,
     this.trackCount,
     this.totalDurationSeconds,
+    this.format,
     this.showArtwork = true,
     this.onInsets,
   });
@@ -459,6 +471,7 @@ class _AlbumPageHeaderState extends State<AlbumPageHeader> {
       widget.year,
       trackCount,
       widget.totalDurationSeconds ?? page.totalDurationSeconds,
+      widget.format,
     );
 
     return LayoutBuilder(

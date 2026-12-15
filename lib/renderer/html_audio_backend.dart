@@ -6,6 +6,8 @@ import 'dart:js_interop';
 
 import 'package:web/web.dart' as web;
 
+import 'dsd_media_source.dart';
+import 'dsd_media_type.dart';
 import 'renderer_backend.dart';
 
 /// What canPlayType is asked for each protocol container: one type for a
@@ -31,6 +33,9 @@ const _containerProbes = <String, Map<String, String>>{
 class HtmlAudioBackend implements RendererAudioBackend {
   late web.HTMLAudioElement _element;
   web.AudioContext? _formatContext;
+
+  /// Feeds the element while it plays a DSD file.
+  DsdMediaSource? _dsd;
   final _events = StreamController<BackendEvent>.broadcast();
   final _listeners = <String, JSFunction>{};
 
@@ -66,6 +71,7 @@ class HtmlAudioBackend implements RendererAudioBackend {
           for (final codec in codecs)
             if (codec.isNotEmpty) codec,
         ]),
+    if (DsdMediaSource.supported) const PlayableContainer('audio/dsd'),
   ];
 
   List<String> _playedCodecs(Map<String, String> probes) => [
@@ -163,6 +169,8 @@ class HtmlAudioBackend implements RendererAudioBackend {
   }
 
   void _retireElement({required bool replace, int generation = 0}) {
+    _dsd?.dispose();
+    _dsd = null;
     final old = _element;
     _removeListeners(old);
     old.pause();
@@ -190,12 +198,37 @@ class HtmlAudioBackend implements RendererAudioBackend {
   @override
   void play({
     required String uri,
+    required String mimeType,
     required int startOffsetMs,
     required int generation,
   }) {
     _attempt++;
     _playWhenReady = true;
     _beginGeneration(generation);
+    if (isDsdMediaType(mimeType) && DsdMediaSource.supported) {
+      try {
+        _dsd = DsdMediaSource(
+          _element,
+          uri: uri,
+          startMs: startOffsetMs,
+          onFailed: (kind, message) =>
+              _events.add(BackendFailed(generation, kind, message)),
+        );
+      } catch (e) {
+        _events.add(
+          BackendFailed(
+            generation,
+            BackendErrorKind.internal,
+            'the DSD converter could not start: $e',
+          ),
+        );
+        return;
+      }
+      // The media source loads by itself: the offset waits for its metadata.
+      _pendingOffsetMs = startOffsetMs > 0 ? startOffsetMs : null;
+      if (_pendingOffsetMs == null) _play(generation);
+      return;
+    }
     _element.src = uri;
     if (startOffsetMs > 0) {
       _pendingOffsetMs = startOffsetMs;

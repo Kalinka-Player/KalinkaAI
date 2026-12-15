@@ -28,6 +28,7 @@ import '../../theme/app_theme.dart';
 import '../../utils/web_build_target.dart';
 import '../../utils/compact_pane_layout.dart';
 import '../../utils/library_alphabet.dart';
+import '../../utils/playback_utils.dart';
 import '../alphabetical_list.dart';
 import '../browse_filters/active_filter_chips.dart';
 import '../browse_filters/browse_filter_form.dart' show filterTypeLabel;
@@ -226,9 +227,17 @@ class _CatalogPageViewState extends ConsumerState<CatalogPageView> {
   int? _albumDuration;
   int? _albumYear;
 
+  /// What every loaded track of the album would say of its format, null
+  /// while they differ or their source says none: the format in full where
+  /// they share it, else the grade their rows would all repeat. The head
+  /// says it once, and then no row does.
+  final _albumTrackFormats = <int, TrackFormatMark?>{};
+  String? _albumFormat;
+
   /// What this page's own build last read of what the fetches found.
   Object? _builtFrom;
-  Object get _fetched => (_total, _albumDuration, _albumYear, _firstKind);
+  Object get _fetched =>
+      (_total, _albumDuration, _albumYear, _albumFormat, _firstKind);
 
   /// The year the album was opened with, else its first loaded track's.
   int? get _shownAlbumYear => widget.page.item?.album?.year ?? _albumYear;
@@ -245,6 +254,7 @@ class _CatalogPageViewState extends ConsumerState<CatalogPageView> {
   void _readAlbumDetails(BrowseItemsList list, int offset) {
     if (offset == 0) {
       _albumTrackDurations.clear();
+      _albumTrackFormats.clear();
       _albumYear = null;
       final reported = widget.page.totalDurationSeconds;
       _reportedAlbumDuration = reported != null && reported > 0
@@ -254,6 +264,7 @@ class _CatalogPageViewState extends ConsumerState<CatalogPageView> {
     for (var i = 0; i < list.items.length; i++) {
       final track = list.items[i].track;
       _albumTrackDurations[offset + i] = track?.duration ?? 0;
+      _albumTrackFormats[offset + i] = trackFormatMark(track);
       final reported = track?.album?.duration;
       if (reported != null && reported > 0) _reportedAlbumDuration ??= reported;
       _albumYear ??= track?.album?.year;
@@ -270,6 +281,20 @@ class _CatalogPageViewState extends ConsumerState<CatalogPageView> {
                 (sum, seconds) => sum + seconds,
               )
             : null);
+    _albumFormat = _sharedFormat(_albumTrackFormats.values.toList());
+  }
+
+  static String? _sharedFormat(List<TrackFormatMark?> marks) {
+    final known = marks.nonNulls.toList();
+    if (known.isEmpty || known.length != marks.length) return null;
+    for (final said in <String Function(TrackFormatMark)>[
+      (mark) => mark.detail,
+      (mark) => mark.label,
+    ]) {
+      final first = said(known.first);
+      if (known.every((mark) => said(mark) == first)) return first;
+    }
+    return null;
   }
 
   /// A folder's header and the actions in it. Where the actions sit in the
@@ -551,6 +576,7 @@ class _CatalogPageViewState extends ConsumerState<CatalogPageView> {
                 year: _shownAlbumYear,
                 trackCount: _total < 0 ? null : _total,
                 totalDurationSeconds: _albumDuration,
+                format: _albumFormat,
                 showArtwork: widget.onAlbumHeaderHeight == null,
                 onInsets: widget.onAlbumInsets,
               ),
@@ -849,6 +875,7 @@ class _CatalogPageViewState extends ConsumerState<CatalogPageView> {
             tracks: trackIdsMemo.tracksOnly(loaded),
             hideTrackType: trackIdsMemo.tracksOnly(loaded),
             favorites: trackIdsMemo.favorites(loaded),
+            formats: !isAlbum || _albumFormat == null,
             child: Padding(
               padding: const EdgeInsets.symmetric(horizontal: 16),
               child: heading == null && titles == null
@@ -922,6 +949,7 @@ class _CatalogPageViewState extends ConsumerState<CatalogPageView> {
             year: _shownAlbumYear,
             trackCount: _total < 0 ? null : _total,
             totalDurationSeconds: _albumDuration,
+            format: _albumFormat,
             compact: shortPane,
           );
           return AlbumPaneLayout(

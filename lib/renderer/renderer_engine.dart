@@ -63,8 +63,10 @@ class RendererEngine {
   /// Targeted protocol messages without a per-connection message_id.
   Stream<RendererOutbound> get messages => _messages.stream;
 
-  /// For Hello: what the backend decodes. No DSD, live PCM, DSP or levels.
+  /// For Hello: what the backend decodes, DSD included where the browser can
+  /// convert it. No live PCM, DSP or levels.
   pb.Capabilities get capabilities => pb.Capabilities(
+    dsd: _backend.formats.any((format) => format.mediaType == 'audio/dsd'),
     formats: [
       for (final format in _backend.formats)
         pb.MediaFormat(mediaType: format.mediaType, codecs: format.codecs),
@@ -340,6 +342,7 @@ class RendererEngine {
     _activeGeneration = generation;
     _backend.play(
       uri: source.uri,
+      mimeType: source.mimeType,
       startOffsetMs: source.startOffsetMs.toInt(),
       generation: generation,
     );
