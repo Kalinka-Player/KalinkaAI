@@ -676,7 +676,9 @@ class _CatalogPageViewState extends ConsumerState<CatalogPageView> {
     bool numberedInFolder(BrowseItem item) =>
         page.folderLayout && item.track != null;
 
-    final alphabet = page.folderLayout ? null : libraryAlphabetFor(listing.id);
+    final alphabet = page.folderLayout || previewShelves
+        ? null
+        : libraryAlphabetFor(listing.id);
 
     InfiniteListView<BrowseItem> listOf(
       Widget? head, {
@@ -744,6 +746,7 @@ class _CatalogPageViewState extends ConsumerState<CatalogPageView> {
           ? PinnedHeaderSliver(child: SizedBox(height: topInset))
           : sliverHeader,
       columns: columns,
+      fullWidth: previewShelves ? previewsInPlace : null,
       rowPadding: EdgeInsets.symmetric(
         horizontal: grid ? 16 - ArtworkGridCard.inset : 16,
       ),
@@ -1085,20 +1088,18 @@ class _CatalogPageViewState extends ConsumerState<CatalogPageView> {
                 constraints.maxWidth,
                 MediaQuery.textScalerOf(context),
               ),
-              columns: previewShelves
-                  ? 1
-                  : artworkGridColumns(
-                      constraints.maxWidth -
-                          indexWidth -
-                          2 * (16 - ArtworkGridCard.inset),
-                      scale,
-                      wide: cardShape > 1,
-                      tracks: gridKind == BrowseType.track,
-                      compact: compactPaneLayout(
-                        constraints.maxWidth,
-                        MediaQuery.textScalerOf(context),
-                      ),
-                    ),
+              columns: artworkGridColumns(
+                constraints.maxWidth -
+                    indexWidth -
+                    2 * (16 - ArtworkGridCard.inset),
+                scale,
+                wide: cardShape > 1,
+                tracks: gridKind == BrowseType.track,
+                compact: compactPaneLayout(
+                  constraints.maxWidth,
+                  MediaQuery.textScalerOf(context),
+                ),
+              ),
             )
           : listOf(header),
     );

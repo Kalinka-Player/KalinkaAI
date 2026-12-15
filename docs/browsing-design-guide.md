@@ -370,7 +370,9 @@ Ranking quality is a separate workstream. Review representative real queries aga
 
 Use the provider's declared categories, subcatalogs and filters. A homogeneous album catalog defaults to an artwork grid; a generic mixed or unknown catalog retains a usable listing. Infer presentation from shared item types, declared sections and preview metadata, never localized category names.
 
-A mixed discovery page can return its named shelves when opened. In Grid, preview browsable child catalogs with a `discovery` or `library` role and a `carousel` preview as they scroll into view. Respect the requested preview size. Show up to five tracks as rows and use a horizontal rail for covers or mixed items, preserving the source's order. Keep ordinary links navigable without fetching their contents. List shows the same catalogs as compact links.
+A mixed discovery page can return its named shelves when opened. In Grid, preview browsable child catalogs with a `discovery` or `library` role and a `carousel` preview as they scroll into view. Give each shelf the full pane width. Place consecutive links side by side in the regular catalog grid, wrapping as needed. Keep them navigable without fetching their contents. List shows the same catalogs as compact links.
+
+Respect the requested preview count. Show up to five tracks as rows and use a horizontal rail for covers or mixed items, preserving the source's order. Size standard covers to fit two and a half across on phones. In wider panes, follow the album grid's density and leave part of the next cover visible to suggest scrolling.
 
 Show catalog title, optional description, source attribution, applicable filter controls and Pin when eligible. A paginated listing continues scrolling without an extra View all step. On a sectioned catalog overview, a truncated section's **View All** opens its actual declared catalog and applicable filters. Hide the action when the complete section is already shown.
 

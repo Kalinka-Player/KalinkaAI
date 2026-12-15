@@ -71,6 +71,10 @@ class InfiniteListView<T> extends StatefulWidget {
   /// then down, in equal columns, [rowGap] apart; a row is as tall as its
   /// tallest item and [separatorBuilder] is not used.
   final int columns;
+
+  /// In a grid, break the row before and after each matching item. These
+  /// items provide their own insets, like a full-width section header.
+  final bool Function(T item)? fullWidth;
   final double columnGap;
   final double rowGap;
 
@@ -168,6 +172,7 @@ class InfiniteListView<T> extends StatefulWidget {
     required this.itemBuilder,
     this.separatorBuilder,
     this.columns = 1,
+    this.fullWidth,
     this.columnGap = 16,
     this.rowGap = 16,
     this.rowPadding = EdgeInsets.zero,
@@ -197,7 +202,8 @@ class InfiniteListView<T> extends StatefulWidget {
     this.onPullToRefresh,
     this.shrinkWrap = false,
   }) : assert(sideHeader == null || sideHeaderWidth > 0),
-       assert(sideHeader == null || sliverHeader == null);
+       assert(sideHeader == null || sliverHeader == null),
+       assert(fullWidth == null || alphabetLabel == null);
 
   @override
   State<InfiniteListView<T>> createState() => _InfiniteListViewState<T>();
@@ -719,7 +725,6 @@ class _InfiniteListViewState<T> extends State<InfiniteListView<T>> {
         ? 1
         : 0;
     final columns = widget.columns.clamp(1, 12);
-    final rows = (_items.length / columns).ceil();
     final dependsOn = widget.rowsDependOn;
     // A row built for the index carries its hooks, a plain row doesn't.
     final depends = (dependsOn?.call(_items), _indexed);
@@ -752,7 +757,7 @@ class _InfiniteListViewState<T> extends State<InfiniteListView<T>> {
       bool leading,
       Widget Function(int index, Widget child) item,
     ) {
-      if (columns > 1) {
+      if (columns > 1 && widget.fullWidth?.call(_items[first]) != true) {
         Widget line() => Padding(
           padding: widget.rowPadding.copyWith(
             top: widget.rowPadding.top + (leading ? 0 : widget.rowGap),
@@ -787,7 +792,7 @@ class _InfiniteListViewState<T> extends State<InfiniteListView<T>> {
           first,
           widget.itemBuilder(context, _items[first], first, _items),
         );
-        if (!leading && widget.separatorBuilder != null) {
+        if (columns == 1 && !leading && widget.separatorBuilder != null) {
           return Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
@@ -829,14 +834,34 @@ class _InfiniteListViewState<T> extends State<InfiniteListView<T>> {
       );
     }
 
+    // Only mixed grids need a map from visual rows to source indices.
+    // A partial row can fill out when the next chunk arrives.
+    final fullWidth = widget.fullWidth;
+    final starts = <int>[];
+    if (columns > 1 && fullWidth != null) {
+      var column = 0;
+      for (var i = 0; i < _items.length; i++) {
+        final spansRow = fullWidth(_items[i]);
+        if (column == 0 || spansRow) starts.add(i);
+        column = spansRow ? 0 : (column + 1) % columns;
+      }
+      starts.add(_items.length);
+    }
+    final rows = starts.isEmpty
+        ? (_items.length / columns).ceil()
+        : starts.length - 1;
+
     Widget buildItem(BuildContext context, int index) {
       if (hasHeader && index == 0) return widget.header!;
-      final first = (index - headerCount) * columns;
-      if (first >= _items.length) return footer();
+      final row = index - headerCount;
+      if (row >= rows) return footer();
+      final first = starts.isEmpty ? row * columns : starts[row];
       return buildRow(
         context,
         first,
-        math.min(first + columns, _items.length),
+        starts.isEmpty
+            ? math.min(first + columns, _items.length)
+            : starts[row + 1],
         first == 0,
         (_, child) => child,
       );

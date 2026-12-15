@@ -369,6 +369,51 @@ void main() {
       );
     });
 
+    testWidgets('adjacent cards share a row between full-width shelves', (
+      tester,
+    ) async {
+      await tester.binding.setSurfaceSize(const Size(1280, 1100));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      final releases = shelf('New releases', 'album');
+      final history = shelf('Your listening history', 'catalog', role: 'index');
+      final radio = shelf('Personal radio stations', 'catalog', role: 'index');
+      final albums = shelf('Suggested new albums for you', 'album');
+      final more = shelf('Explore', 'catalog', role: 'index');
+      final harness = await _pump(
+        tester,
+        initialPage: page,
+        catalogs: {
+          root: [releases, history, radio, albums, more],
+          releases.id: [_album('one', 'One')],
+          albums.id: [for (var i = 0; i < 10; i++) _album('a$i', 'Album $i')],
+        },
+      );
+      Rect card(int i) => tester.getRect(find.byType(ArtworkGridCard).at(i));
+      Rect rail(int i) => tester.getRect(find.byType(PreviewShelf).at(i));
+      for (final width in [1280.0, 936.0, 400.0]) {
+        await tester.binding.setSurfaceSize(Size(width, 1100));
+        await tester.pumpAndSettle();
+        expect(rail(0).bottom, lessThanOrEqualTo(card(0).top));
+        expect(rail(1).width, closeTo(width - 32, 0.1));
+        expect(rail(1).top, greaterThan(card(1).bottom));
+        expect(card(2).top, greaterThanOrEqualTo(rail(1).bottom));
+        expect(card(2).width, card(0).width);
+        if (width > 400) {
+          expect(card(0).top, card(1).top);
+          expect(card(1).left, closeTo(card(0).right, 0.1));
+          expect(card(0).width, lessThanOrEqualTo(width / 2));
+        } else {
+          expect(card(1).top, greaterThanOrEqualTo(card(0).bottom));
+          expect(card(0).left, card(1).left);
+        }
+      }
+      expect(harness.api.calls.map((c) => c.id), [
+        root,
+        releases.id,
+        albums.id,
+      ]);
+    });
+
     testWidgets('links stay cards and List keeps the catalogs as rows', (
       tester,
     ) async {
