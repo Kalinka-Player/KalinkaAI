@@ -80,7 +80,7 @@ class ArtworkGridCard extends ConsumerStatefulWidget {
         count == null ? '' : '$count ${count == 1 ? 'track' : 'tracks'}',
       );
     }
-    return (item.name ?? 'Unknown', item.subname ?? '');
+    return (item.name ?? item.catalog?.title ?? 'Unknown', item.subname ?? '');
   }
 
   @override

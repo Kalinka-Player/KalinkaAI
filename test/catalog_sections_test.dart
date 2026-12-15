@@ -269,7 +269,6 @@ void main() {
       final id = 'kalinka:demo:catalog:mix-$i';
       return BrowseItem(
         id: id,
-        name: 'Mix $i',
         canBrowse: true,
         canAdd: true,
         catalog: Catalog(
@@ -302,6 +301,7 @@ void main() {
         mixes,
       );
       expect(harness.api.calls.map((call) => call.id), [root, stations.id]);
+      expect(ArtworkGridCard.captionOf(mixes[1]).$1, 'Mix 1');
       await tester.tap(find.text('Mix 1'));
       await tester.pumpAndSettle();
       expect(
@@ -578,6 +578,41 @@ void main() {
         releases.id,
         albums.id,
       ]);
+    });
+
+    testWidgets('a filtered result stays a link if its preview cannot filter', (
+      tester,
+    ) async {
+      final releases = shelf('New Albums', 'album');
+      final harness = await _pump(
+        tester,
+        initialPage: CatalogPage.category(
+          id: root,
+          title: 'Jazz',
+          preview: page.preview,
+          filters: const [_textField],
+        ),
+        catalogs: {
+          root: [releases],
+          releases.id: [_album('new', 'Just released')],
+        },
+      );
+      expect(find.byType(PreviewShelf), findsOneWidget);
+      harness.api.calls.clear();
+      harness.container
+          .read(searchSessionProvider.notifier)
+          .setCatalogFilter(const BrowseFilterQuery(text: 'new'));
+      await tester.pumpAndSettle();
+      expect(harness.api.calls.single.id, root);
+      expect(harness.api.calls.single.filter, '{"q":{"contains":"new"}}');
+      expect(find.byType(PreviewShelf), findsNothing);
+      expect(find.byType(ArtworkGridCard), findsOneWidget);
+      await tester.tap(find.byType(ArtworkGridCard));
+      await tester.pumpAndSettle();
+      expect(
+        harness.container.read(searchSessionProvider).catalogPage.id,
+        releases.id,
+      );
     });
 
     testWidgets('links stay cards and List keeps the catalogs as rows', (

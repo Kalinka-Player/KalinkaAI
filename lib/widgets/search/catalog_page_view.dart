@@ -225,7 +225,7 @@ class _CatalogPageViewState extends ConsumerState<CatalogPageView> {
 
   // Named shelves the source could only supply once this page was opened.
   String? _discoveryKey;
-  final _discoveryShelves = <BrowseItem>[];
+  final _discoveryShelves = <BrowseItem>{};
 
   final _albumTrackDurations = <int, int>{};
   int? _reportedAlbumDuration;
@@ -253,13 +253,13 @@ class _CatalogPageViewState extends ConsumerState<CatalogPageView> {
   /// The year the album was opened with, else its first loaded track's.
   int? get _shownAlbumYear => widget.page.item?.album?.year ?? _albumYear;
 
-  void _rowsLoaded(List<BrowseItem> rows, bool appended) {
+  void _rowsLoaded(Iterable<BrowseItem> shelves, bool appended) {
     if (!appended) {
       _discoveryKey = _listingKey;
       _discoveryShelves.clear();
     }
     if (widget.page.isCatalog && !widget.page.folderLayout) {
-      _discoveryShelves.addAll(rows.where(previewsInPlace));
+      _discoveryShelves.addAll(shelves);
     }
     // The head reads the total, duration and year a fetch just read; a
     // refresh may correct them without changing how many rows there are. A
@@ -699,7 +699,10 @@ class _CatalogPageViewState extends ConsumerState<CatalogPageView> {
       // inert placeholder never costs a refetch.
       reloadKey: reloadKey,
       refreshKey: (_artRefresh, libraryRevision, _liveRead, volumes),
-      onLoaded: _rowsLoaded,
+      onLoaded: (rows, appended) => _rowsLoaded(
+        rows.where((item) => previewsInPlace(item, query: query)),
+        appended,
+      ),
       place: _place,
       onLeave: page.folderLayout
           ? (place) => _keepPlace(places, listing.id!, place)
@@ -749,7 +752,7 @@ class _CatalogPageViewState extends ConsumerState<CatalogPageView> {
           ? PinnedHeaderSliver(child: SizedBox(height: topInset))
           : sliverHeader,
       columns: columns,
-      fullWidth: previewShelves ? previewsInPlace : null,
+      fullWidth: previewShelves ? _discoveryShelves.contains : null,
       rowPadding: EdgeInsets.symmetric(
         horizontal: grid ? 16 - ArtworkGridCard.inset : 16,
       ),
@@ -800,7 +803,7 @@ class _CatalogPageViewState extends ConsumerState<CatalogPageView> {
               ),
             ),
       itemBuilder: (context, item, index, loaded) {
-        if (previewShelves && previewsInPlace(item)) {
+        if (previewShelves && _discoveryShelves.contains(item)) {
           return SectionShelves(sections: [item], query: query);
         }
         Widget attributed(Widget child) => SourceAttributionScope(

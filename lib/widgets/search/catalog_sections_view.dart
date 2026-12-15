@@ -33,11 +33,24 @@ const _coverPreviewLimit = 12;
 
 /// A catalog supplied by the listing itself can ask for a preview on this
 /// page. Other carousels, such as a source's featured card, stay links.
-bool previewsInPlace(BrowseItem item) =>
-    item.canBrowse &&
-    item.catalog?.previewConfig?.type == PreviewType.carousel &&
-    (item.catalog?.role == CatalogRole.discovery ||
-        item.catalog?.role == CatalogRole.library);
+bool previewsInPlace(BrowseItem item, {BrowseFilterQuery? query}) {
+  final catalog = item.catalog;
+  if (!item.canBrowse ||
+      catalog == null ||
+      catalog.previewConfig?.type != PreviewType.carousel ||
+      (catalog.role != CatalogRole.discovery &&
+          catalog.role != CatalogRole.library)) {
+    return false;
+  }
+  // A result returned by the parent is still a destination when its own
+  // listing can't apply the parent's filter. Leave it as an ordinary card.
+  return query == null ||
+      query.isEmpty ||
+      query.isHonouredBy(_shelfFilters(item, catalog));
+}
+
+BrowseFilterCapabilities _shelfFilters(BrowseItem section, Catalog catalog) =>
+    BrowseFilterCapabilities.fromSpecs(catalog.filters, catalogId: section.id);
 
 /// Albums, artists and playlists, which a shelf shows as covers.
 bool _coverKind(BrowseType type) =>
@@ -284,10 +297,7 @@ _ShelfPlan? _plan(BrowseItem section, BrowseFilterQuery query, int revision) {
   if (catalog == null) return null;
   // Built from what this shelf declared, never the page's: a constraint the
   // shelf cannot honour is dropped here rather than refused by its source.
-  final capabilities = BrowseFilterCapabilities.fromSpecs(
-    catalog.filters,
-    catalogId: section.id,
-  );
+  final capabilities = _shelfFilters(section, catalog);
   if (!query.isHonouredBy(capabilities)) return null;
   return (
     section: section,
@@ -323,7 +333,7 @@ class SectionShelves extends StatelessWidget {
   /// shows until its answer lands; one that fails says so in its own space.
   static Future<void> refresh(
     WidgetRef ref,
-    List<BrowseItem> sections, [
+    Iterable<BrowseItem> sections, [
     BrowseFilterQuery query = const BrowseFilterQuery(),
   ]) => Future.wait([
     for (final section in sections)
