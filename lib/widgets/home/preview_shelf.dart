@@ -250,6 +250,13 @@ class PreviewShelf extends StatelessWidget {
 
   static int _rowsOf(Preview? preview) => (preview?.rowsCount ?? 1).clamp(1, 3);
 
+  /// Full square covers visible in a compact rail, including each tile's
+  /// frame in [gridWidth]. Automatic uses the same geometry as Small.
+  static int compactCapacity(BuildContext context, double gridWidth) {
+    final cover = _TileRail.coverSize(context, gridWidth, 1);
+    return (gridWidth / (cover + 2 * _Tile.inset)).floor();
+  }
+
   /// The shape the shelf lays its covers out in, a square unless it says.
   static double _shapeOf(Preview? preview) =>
       validAspectRatio(preview?.aspectRatio) ?? 1;
@@ -314,31 +321,38 @@ class _TileRail extends StatelessWidget {
     this.scrollable = true,
   });
 
+  static double coverSize(
+    BuildContext context,
+    double gridWidth,
+    double shape,
+  ) {
+    // Follow the library grid's density, leaving a sliver of the next
+    // cover to invite scrolling. Phones keep two and a half cards.
+    final width = gridWidth + 2 * (kHomeSideInset - _Tile.inset);
+    final scaler = MediaQuery.textScalerOf(context);
+    final scale = scaler.scale(16) / 16;
+    final across = artworkGridColumns(
+      gridWidth,
+      scale,
+      wide: shape > 1,
+      compact: compactPaneLayout(width, scaler),
+    );
+    final frame = gridWidth / math.max(2.5, across + 0.25);
+    // The grid stops adding columns on very wide screens.
+    return ((frame - 2 * _Tile.inset) / shape).clamp(
+      0.0,
+      homeAlbumOrdinaryCover * scale,
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final columns = (count / rows).ceil();
     return LayoutBuilder(
       builder: (context, constraints) {
         final width = constraints.maxWidth + 2 * kHomeSideInset;
-        // Follow the library grid's density, leaving a sliver of the next
-        // cover to invite scrolling. Phones keep two and a half cards.
-        final scaler = MediaQuery.textScalerOf(context);
-        final scale = scaler.scale(16) / 16;
         final gridWidth = constraints.maxWidth + 2 * _Tile.inset;
-        final across = artworkGridColumns(
-          gridWidth,
-          scale,
-          wide: shape > 1,
-          compact: compactPaneLayout(width, scaler),
-        );
-        final frame = gridWidth / math.max(2.5, across + 0.25);
-        // The grid stops adding columns on very wide screens.
-        final size =
-            ((frame - 2 * _Tile.inset) / shape).clamp(
-              0.0,
-              homeAlbumOrdinaryCover * scale,
-            ) *
-            sizeFactor;
+        final size = coverSize(context, gridWidth, shape) * sizeFactor;
         final tileHeight = _albumTileHeight(context, size);
         // The height first: an OverflowBox fills what it is offered, and a
         // list offers unbounded height.

@@ -481,12 +481,14 @@ class _SectionShelf extends ConsumerWidget {
               : type == null || onViewAll == null || list.total <= shown.length
               ? null
               : () => onViewAll!(type),
+          // Cover frames already contribute half the gap on each side.
+          childInset: cover ? 16 - homeAlbumInset : 16,
           child: cover
               ? _ShelfCovers(
                   items: shown,
                   sectionId: section.id,
                   preview: covers(shown.length),
-                  size: adaptive ? size : null,
+                  adaptive: adaptive,
                   onOpen: (item) => openBrowsable(context, ref, item),
                 )
               : BrowseItemRows(
@@ -499,45 +501,49 @@ class _SectionShelf extends ConsumerWidget {
   }
 }
 
-/// Keep narrow shelves swipeable. A wide shelf can use the same bounded
-/// row or collage as a Home pin without changing the browse request.
+/// Small always uses the compact rail. Automatic can promote that same rail
+/// to Home's large layout without changing the browse request.
 class _ShelfCovers extends StatelessWidget {
   final List<BrowseItem> items;
   final String sectionId;
   final Preview preview;
-  final HomePreviewType? size;
+  final bool adaptive;
   final ValueChanged<BrowseItem> onOpen;
 
   const _ShelfCovers({
     required this.items,
     required this.sectionId,
     required this.preview,
-    required this.size,
+    required this.adaptive,
     required this.onOpen,
   });
 
   @override
   Widget build(BuildContext context) {
-    final rail = PreviewShelf(
-      items: items,
-      preview: preview,
-      storageId: sectionId,
-      onOpenItem: onOpen,
+    // The rail extends into the page gutters for sideways scrolling.
+    final rail = Padding(
+      padding: const EdgeInsets.symmetric(horizontal: homeAlbumInset),
+      child: PreviewShelf(
+        items: items,
+        preview: preview,
+        storageId: sectionId,
+        onOpenItem: onOpen,
+      ),
     );
-    if (size == null) return rail;
+    if (!adaptive || preview.cardSize == CardSize.small) return rail;
     return LayoutBuilder(
       builder: (context, constraints) {
         final width = constraints.maxWidth;
         final scale = MediaQuery.textScalerOf(context).scale(14) / 14;
         if (width < 800 * scale) return rail;
-        final large =
-            preview.cardSize == CardSize.large ||
-            (preview.cardSize == null && _fitsMoreMixes(context, width));
-        if (!large && size == HomePreviewType.automatic) return rail;
+        if (preview.cardSize != CardSize.large &&
+            !_fitsMoreMixes(context, width)) {
+          return rail;
+        }
         return AdaptiveAlbumPreview(
           items: items,
           wide: true,
-          large: large,
+          large: true,
           storageId: sectionId,
           onOpen: onOpen,
         );
@@ -546,17 +552,20 @@ class _ShelfCovers extends StatelessWidget {
   }
 
   // Promote an unhinted mix shelf only when the collage can show every
-  // fetched mix and the ordinary Home row would have to omit some.
+  // fetched mix and the compact rail would need scrolling.
   bool _fitsMoreMixes(BuildContext context, double width) {
     if (!items.every((item) => item.hasPlayableCover)) return false;
-    int visible(bool large) => homeAlbumLayout(
+    if (items.length <= PreviewShelf.compactCapacity(context, width)) {
+      return false;
+    }
+    final collage = homeAlbumLayout(
       width: width,
       captionExtent: homeAlbumCaptionExtent(context),
       count: items.length,
       wide: true,
-      large: large,
-    ).count;
-    return visible(false) < items.length && visible(true) == items.length;
+      large: true,
+    );
+    return collage.count == items.length;
   }
 }
 
@@ -567,11 +576,13 @@ class _Shelf extends StatelessWidget {
   final int? count;
   final VoidCallback? onViewAll;
   final Widget child;
+  final double childInset;
 
   const _Shelf({
     required this.title,
     this.action,
     required this.child,
+    this.childInset = 16,
     this.count,
     this.onViewAll,
   });
@@ -579,18 +590,25 @@ class _Shelf extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 21, 16, 0),
+      // The preview button's 48dp tap target supplies its own spacing.
+      padding: EdgeInsets.only(top: action == null ? 21 : 8),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          ShelfHeading(
-            title: title.toUpperCase(),
-            action: action,
-            count: count,
-            onViewAll: onViewAll,
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 16),
+            child: ShelfHeading(
+              title: title.toUpperCase(),
+              action: action,
+              count: count,
+              onViewAll: onViewAll,
+            ),
           ),
-          const SizedBox(height: 10),
-          child,
+          if (action == null) const SizedBox(height: 10),
+          Padding(
+            padding: EdgeInsets.symmetric(horizontal: childInset),
+            child: child,
+          ),
         ],
       ),
     );

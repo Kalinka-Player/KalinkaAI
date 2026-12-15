@@ -17,6 +17,7 @@ import 'package:kalinka/providers/pinned_catalogs_provider.dart';
 import 'package:kalinka/providers/search_session_provider.dart';
 import 'package:kalinka/providers/shelf_preview_provider.dart';
 import 'package:kalinka/widgets/browse_rows_shimmer.dart';
+import 'package:kalinka/widgets/procedural_album_art.dart';
 import 'package:kalinka/widgets/search/catalog_page_view.dart';
 import 'package:kalinka/widgets/search_cards/artwork_grid_card.dart';
 import 'package:kalinka/widgets/search_cards/search_track_row.dart';
@@ -310,6 +311,52 @@ void main() {
       expect(harness.api.calls.last.id, mixes[1].id);
     });
 
+    testWidgets(
+      'Automatic and Small give compact shelves the same cover size',
+      (tester) async {
+        addTearDown(() => tester.binding.setSurfaceSize(null));
+        final history = shelf('History', 'catalog', limit: 4);
+        final radio = shelf('Radio', 'catalog', limit: 10);
+        final harness = await _pump(
+          tester,
+          initialPage: page,
+          catalogs: {
+            root: [history, radio],
+            history.id: List.generate(4, mix),
+            radio.id: List.generate(10, (i) => mix(i + 4)),
+          },
+        );
+        final sizes = harness.container.read(shelfPreviewsProvider.notifier);
+        Rect cover(int i) => tester.getRect(
+          find.byWidgetPredicate(
+            (w) =>
+                w is ProceduralAlbumArt &&
+                w.trackId == 'kalinka:demo:catalog:mix-$i',
+          ),
+        );
+        for (final width in [400.0, 936.0, 1040.0, 1280.0]) {
+          await tester.binding.setSurfaceSize(Size(width, 1100));
+          sizes.set(history.id, HomePreviewType.automatic);
+          sizes.set(radio.id, HomePreviewType.automatic);
+          await tester.pumpAndSettle();
+          final automatic = cover(0);
+          expect(automatic.left, tester.getTopLeft(find.text('HISTORY')).dx);
+          expect(automatic.left, 16);
+          expect(cover(1).left - automatic.right, closeTo(22, 0.01));
+          final radioStart = cover(4);
+          expect(radioStart.left, automatic.left);
+          expect(radioStart.width, closeTo(automatic.width, 0.01));
+          expect(radioStart.height, closeTo(automatic.height, 0.01));
+          sizes.set(history.id, HomePreviewType.preview);
+          sizes.set(radio.id, HomePreviewType.preview);
+          await tester.pumpAndSettle();
+          expect(cover(0), automatic, reason: '4 mixes at $width');
+          expect(cover(4), radioStart, reason: '10 mixes at $width');
+        }
+        expect(harness.api.calls, hasLength(3));
+      },
+    );
+
     testWidgets('the preview picker remembers a shelf independently of pins', (
       tester,
     ) async {
@@ -330,6 +377,14 @@ void main() {
       final collage = find.byKey(const ValueKey('home-album-collage'));
       expect(collage, findsOneWidget);
       expect(find.byType(PreviewShelf), findsOneWidget);
+      expect(tester.getTopLeft(find.text('Mix 0').first).dx, 16);
+      // Six covers now fit on the rail. Automatic can use Small here.
+      await tester.binding.setSurfaceSize(const Size(1010, 1100));
+      await tester.pumpAndSettle();
+      expect(collage, findsNothing);
+      await tester.binding.setSurfaceSize(const Size(1000, 1100));
+      await tester.pumpAndSettle();
+      expect(collage, findsOneWidget);
 
       Future<void> choose(String title, HomePreviewType size) async {
         await tester.tap(find.byTooltip('Preview for $title'));
@@ -345,12 +400,11 @@ void main() {
 
       await choose('History', HomePreviewType.preview);
       expect(collage, findsNothing);
-      expect(
-        find.byKey(const ValueKey('home-album-bounded-row')),
-        findsOneWidget,
-      );
+      expect(find.byType(PreviewShelf), findsNWidgets(2));
+      expect(tester.getTopLeft(find.text('Mix 0').first).dx, 16);
       await choose('Radio', HomePreviewType.large);
       expect(collage, findsOneWidget);
+      expect(tester.getTopLeft(find.text('Mix 0').last).dx, 16);
       container.invalidate(shelfPreviewsProvider);
       await tester.pumpAndSettle();
       expect(container.read(shelfPreviewsProvider), {
