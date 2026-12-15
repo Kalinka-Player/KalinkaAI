@@ -418,6 +418,24 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
     // what the user is looking at when it answers.
     if (!mounted || !ready || _step != _stepCount - 1) return;
 
+    // Left on automatic, Core plays on whichever renderer reconnects first
+    // after the restart, often one on a machine that did not restart.
+    final renderers = ref.read(rendererListProvider);
+    final shown = renderers.active;
+    if (renderers.supported &&
+        shown != null &&
+        shown.isConnected &&
+        !shown.selected) {
+      try {
+        await ref
+            .read(rendererListProvider.notifier)
+            .select(shown.rendererId, rendererName: shown.friendlyName);
+      } catch (e) {
+        debugPrint('Onboarding: could not pin the output: $e');
+      }
+      if (!mounted || _step != _stepCount - 1) return;
+    }
+
     // The Volume & power choice can't be applied yet — a freshly enabled
     // module only loads with the restart — so capture it here and hand the
     // output over once the server is back.
@@ -429,11 +447,10 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
         break;
       }
     }
-    final renderers = ref.read(rendererListProvider);
     _attachPrepared = renderers.supported;
     _attachModuleId = chosen?.id;
     _attachModuleTitle = chosen?.title ?? '';
-    _attachRendererId = renderers.active?.rendererId;
+    _attachRendererId = shown?.rendererId;
 
     setState(() => _restartOverlayOpen = true);
     ref.read(restartProvider.notifier).executeRestart();
