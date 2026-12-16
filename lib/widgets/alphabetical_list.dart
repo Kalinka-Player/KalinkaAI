@@ -136,6 +136,9 @@ class _AlphabeticalListState extends State<AlphabeticalList>
   final _inTail = ValueNotifier(false);
   final _scrollKey = GlobalKey();
 
+  /// Pointers down on the list, its thumb or scrollbar included.
+  final _pressed = <int>{};
+
   @override
   void initState() {
     super.initState();
@@ -161,17 +164,32 @@ class _AlphabeticalListState extends State<AlphabeticalList>
   }
 
   /// On a phone, where the thumb would lie over the index, the index steps
-  /// aside for it unless in use.
+  /// aside for it unless in use. A hand on the list keeps either until let
+  /// go, so neither is pulled from under it.
   void _syncTail() {
     final sections = widget.sections;
-    final tail =
-        widget.tailScrollbar != null &&
+    final inRun =
         sections.isNotEmpty &&
         sections.last.label == AlphabetSection.tracks &&
-        _current.value >= sections.length - 1 &&
+        _current.value >= sections.length - 1;
+    final was = _inTail.value;
+    final tail =
+        widget.tailScrollbar != null &&
+        (inRun || (was && _pressed.isNotEmpty)) &&
         !(_overlaid && (_driven || _scrubbing));
     _inTail.value = tail;
-    if (tail && _overlaid) _reveal.hide();
+    if (!_overlaid) return;
+    if (tail) {
+      _reveal.hide();
+    } else if (was) {
+      _reveal.show();
+      _restSoon();
+    }
+  }
+
+  void _letGo(PointerEvent event) {
+    _pressed.remove(event.pointer);
+    if (_pressed.isEmpty) _syncTail();
   }
 
   void _restSoon() => _reveal.restSoon(() => _scrubbing || _driven);
@@ -460,18 +478,24 @@ class _AlphabeticalListState extends State<AlphabeticalList>
     if (widget.footer != null) {
       slivers.add(SliverToBoxAdapter(child: widget.footer));
     }
-    final scroll = ValueListenableBuilder<bool>(
-      valueListenable: _inTail,
-      child: KeyedSubtree(
-        key: _scrollKey,
-        child: Listener(
-          onPointerDown: (_) => _pointerScrolling = true,
-          onPointerSignal: (_) => _pointerScrolling = true,
+    // Outside the tail's thumb, so holding it counts as a hand on the list.
+    final scroll = Listener(
+      onPointerDown: (event) {
+        _pointerScrolling = true;
+        _pressed.add(event.pointer);
+      },
+      onPointerUp: _letGo,
+      onPointerCancel: _letGo,
+      onPointerSignal: (_) => _pointerScrolling = true,
+      child: ValueListenableBuilder<bool>(
+        valueListenable: _inTail,
+        child: KeyedSubtree(
+          key: _scrollKey,
           child: widget.buildScroll(SliverMainAxisGroup(slivers: slivers)),
         ),
+        builder: (context, active, list) =>
+            widget.tailScrollbar?.call(list!, active) ?? list!,
       ),
-      builder: (context, active, list) =>
-          widget.tailScrollbar?.call(list!, active) ?? list!,
     );
     final rail = Focus(
       focusNode: _rail,

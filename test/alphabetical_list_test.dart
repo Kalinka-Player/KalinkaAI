@@ -866,15 +866,42 @@ void main() {
       expect(_railShown(tester), 0);
       expect(thumb.hitTestable(), findsOneWidget);
 
-      tester
-          .state<ScrollableState>(find.byType(Scrollable).first)
-          .position
-          .jumpTo(0);
+      // Held up into the folders, the thumb stays until let go.
+      final hold = await tester.startGesture(tester.getCenter(thumb));
+      await hold.moveBy(const Offset(0, -40));
+      await hold.moveBy(const Offset(0, -2000));
       await tester.pump();
-      await _scrollBy(tester, 100);
+      await tester.pump(const Duration(milliseconds: 200));
+      await tester.pump(const Duration(milliseconds: 200));
+      expect(_pixels(tester), 0);
+      expect(_railShown(tester), 0);
+      expect(thumb, findsOneWidget);
+
+      await hold.up();
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 200));
       expect(thumb, findsNothing);
       expect(_railShown(tester), 1);
     },
+  );
+
+  testWidgets(
+    'where lists have no thumb or scrollbar the index keeps its place',
+    (tester) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(390, 844);
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(_folder(40, 300));
+      await tester.pumpAndSettle();
+      await tester.scrollUntilVisible(
+        find.text('track 10'),
+        600,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await _scrollBy(tester, 200);
+      expect(_railShown(tester), 1);
+    },
+    variant: TargetPlatformVariant.only(TargetPlatform.iOS),
   );
 
   testWidgets(
@@ -897,3 +924,8 @@ void main() {
     variant: TargetPlatformVariant.only(TargetPlatform.linux),
   );
 }
+
+double _pixels(WidgetTester tester) => tester
+    .state<ScrollableState>(find.byType(Scrollable).first)
+    .position
+    .pixels;
