@@ -46,6 +46,10 @@ class FakeSetupApi extends NetworkSetupApi {
       response['setup'] = {...response['setup'] as Map, 'state': 1};
     } else if (operation == 'change_network') {
       response['setup'] = {'state': 0, 'scan_state': 'idle', 'networks': []};
+    } else if (operation == 'set_server_name') {
+      response['server_name'] = fields['name'];
+    } else if (operation == 'set_host_name') {
+      response['host_name'] = fields['name'];
     }
   }
 }
@@ -91,7 +95,9 @@ Future<void> mountPanel(
   WidgetTester tester,
   FakeSetupApi api, {
   ValueChanged<bool>? onBusy,
-  VoidCallback? onReconnect,
+  ValueChanged<Uri>? onReconnect,
+  VoidCallback? onLost,
+  VoidCallback? onServerRenamed,
   List<Locale> locales = const [Locale('en', 'GB')],
   SharedPreferences? prefs,
   double scale = 1,
@@ -116,6 +122,8 @@ Future<void> mountPanel(
               api: api,
               onBusy: onBusy,
               onReconnect: onReconnect,
+              onLost: onLost,
+              onServerRenamed: onServerRenamed,
             ),
           ),
         ),
@@ -687,9 +695,13 @@ void main() {
   testWidgets(
     'accepted credentials offer reconnection without claiming success',
     (tester) async {
-      final api = FakeSetupApi({...status(), 'hotspot': true});
-      var reconnected = false;
-      await mountPanel(tester, api, onReconnect: () => reconnected = true);
+      final api = FakeSetupApi({
+        ...status(),
+        'hotspot': true,
+        'host_name': 'livingroom',
+      });
+      Uri? reconnected;
+      await mountPanel(tester, api, onReconnect: (uri) => reconnected = uri);
       await finishScan(tester);
       await manualCredentials(tester);
       await join(tester);
@@ -697,7 +709,7 @@ void main() {
       expect(find.text('Reconnect after changing Wi-Fi'), findsOneWidget);
       await tester.ensureVisible(find.text('Reconnect after changing Wi-Fi'));
       await tester.tap(find.text('Reconnect after changing Wi-Fi'));
-      expect(reconnected, true);
+      expect(reconnected, Uri.parse('http://livingroom.local:8000'));
       expect(find.text('Connected by Wi-Fi'), findsNothing);
       expect(
         find.text('Your streamer is connected and ready to use.'),
@@ -1225,5 +1237,274 @@ void main() {
     expect(find.text('Search using Bluetooth'), findsOneWidget);
     expect(find.text('Use the temporary Wi-Fi hotspot'), findsOneWidget);
     await tester.pumpWidget(const SizedBox());
+  });
+
+  group('renaming the streamer', () {
+    Map<String, dynamic> named({bool hostEditable = true, String? server}) => {
+      ...status(kind: 'wired'),
+      'host_name': 'kalinka',
+      'host_name_editable': hostEditable,
+      'server_name': ?server,
+    };
+    final serverField = find.byKey(const ValueKey('streamer-server-name'));
+    final hostField = find.byKey(const ValueKey('streamer-host-name'));
+    final suggestion = find.byKey(
+      const ValueKey('streamer-host-name-suggestion'),
+    );
+
+    Future<void> openRename(WidgetTester tester) async {
+      await tester.ensureVisible(find.text('Rename'));
+      await tester.tap(find.text('Rename'));
+      await tester.pumpAndSettle();
+    }
+
+    Future<void> save(WidgetTester tester) async {
+      await tester.tap(find.text('Save'));
+      await tester.pumpAndSettle();
+    }
+
+    testWidgets('shows both names with Rename', (tester) async {
+      await mountPanel(tester, FakeSetupApi(named(server: 'Living Room')));
+      await tester.pump();
+      expect(find.text('Living Room'), findsOneWidget);
+      expect(find.text('kalinka.local'), findsOneWidget);
+      expect(find.text('Rename'), findsOneWidget);
+      await tester.pumpWidget(const SizedBox());
+    });
+
+    testWidgets('offers nothing to rename where nothing can be', (
+      tester,
+    ) async {
+      await mountPanel(tester, FakeSetupApi(named(hostEditable: false)));
+      await tester.pump();
+      expect(find.text('kalinka.local'), findsOneWidget);
+      expect(find.text('Rename'), findsNothing);
+      await tester.pumpWidget(const SizedBox());
+    });
+
+    testWidgets('a new server name offers its host name, taken on request', (
+      tester,
+    ) async {
+      final api = FakeSetupApi(named(server: 'My Kalinka Service'));
+      var renamed = 0;
+      await mountPanel(tester, api, onServerRenamed: () => renamed++);
+      await tester.pump();
+      await openRename(tester);
+      expect(suggestion, findsNothing);
+      await tester.enterText(serverField, 'Living Room');
+      await tester.pump();
+      expect(
+        find.text('Change the host name to kalinka-living-room as well?'),
+        findsOneWidget,
+      );
+      await tester.tap(suggestion);
+      await tester.pump();
+      expect(
+        tester.widget<TextField>(hostField).controller!.text,
+        'kalinka-living-room',
+      );
+      expect(
+        find.text(
+          'How this streamer is seen on your network: http://kalinka-living-room.local:8000',
+        ),
+        findsOneWidget,
+      );
+      expect(suggestion, findsNothing);
+      await save(tester);
+      expect(
+        api.commands,
+        containsAllInOrder(['set_server_name', 'set_host_name']),
+      );
+      expect(api.payloads[api.commands.indexOf('set_server_name')], {
+        'name': 'Living Room',
+      });
+      expect(api.payloads[api.commands.indexOf('set_host_name')], {
+        'name': 'kalinka-living-room',
+      });
+      expect(renamed, 1);
+      expect(find.text('Rename streamer'), findsNothing);
+      expect(find.text('Living Room'), findsOneWidget);
+      expect(find.text('kalinka-living-room.local'), findsOneWidget);
+      await tester.pumpWidget(const SizedBox());
+    });
+
+    testWidgets('a suggestion left alone keeps the host name', (tester) async {
+      final api = FakeSetupApi(named(server: 'My Kalinka Service'));
+      await mountPanel(tester, api);
+      await tester.pump();
+      await openRename(tester);
+      await tester.enterText(serverField, 'Living Room');
+      await tester.pump();
+      expect(suggestion, findsOneWidget);
+      await save(tester);
+      expect(api.commands.where((c) => c.startsWith('set_')), [
+        'set_server_name',
+      ]);
+      expect(find.text('kalinka.local'), findsOneWidget);
+      await tester.pumpWidget(const SizedBox());
+    });
+
+    for (final name in ['Гостиная', 'kalinka']) {
+      testWidgets('"$name" suggests no other host name', (tester) async {
+        await mountPanel(tester, FakeSetupApi(named(server: 'Kitchen')));
+        await tester.pump();
+        await openRename(tester);
+        await tester.enterText(serverField, name);
+        await tester.pump();
+        expect(suggestion, findsNothing);
+        await tester.pumpWidget(const SizedBox());
+      });
+    }
+
+    testWidgets('a host name typed by hand is checked and not overruled', (
+      tester,
+    ) async {
+      final api = FakeSetupApi(named(server: 'Kitchen'));
+      await mountPanel(tester, api);
+      await tester.pump();
+      await openRename(tester);
+      await tester.enterText(hostField, 'living room');
+      await tester.pump();
+      expect(
+        find.text(
+          'Use letters, digits and hyphens, up to 63, with no spaces or dots.',
+        ),
+        findsOneWidget,
+      );
+      await tester.tap(find.text('Save'));
+      await tester.pump();
+      expect(api.commands.where((c) => c.startsWith('set_')), isEmpty);
+      await tester.enterText(hostField, 'den');
+      await tester.enterText(serverField, 'Living Room');
+      await tester.pump();
+      expect(suggestion, findsNothing);
+      await save(tester);
+      expect(api.payloads[api.commands.indexOf('set_host_name')], {
+        'name': 'den',
+      });
+      await tester.pumpWidget(const SizedBox());
+    });
+
+    testWidgets('a refused rename keeps the dialog open and says why', (
+      tester,
+    ) async {
+      final api = FakeSetupApi(named(server: 'Kitchen'));
+      api.sendCommand = (operation) async {
+        if (operation == 'set_host_name') {
+          final request = RequestOptions(path: '/v1/setup');
+          throw DioException(
+            requestOptions: request,
+            response: Response(requestOptions: request, statusCode: 503),
+          );
+        }
+      };
+      await mountPanel(tester, api);
+      await tester.pump();
+      await openRename(tester);
+      await tester.enterText(hostField, 'den');
+      await tester.pump();
+      await save(tester);
+      expect(api.commands.last, 'set_host_name');
+      expect(find.text('Rename streamer'), findsOneWidget);
+      expect(
+        find.text(
+          'The streamer cannot take a new name now. Try again later.',
+          findRichText: true,
+        ),
+        findsOneWidget,
+      );
+      await tester.pumpWidget(const SizedBox());
+    });
+
+    testWidgets('cannot rename while a join is under way', (tester) async {
+      final api = FakeSetupApi(named(server: 'Kitchen'));
+      await mountPanel(tester, api);
+      await finishScan(tester);
+      await manualCredentials(tester);
+      await join(tester);
+      final rename = tester.widget<TextButton>(
+        find.ancestor(
+          of: find.text('Rename'),
+          matching: find.byType(TextButton),
+        ),
+      );
+      expect(rename.onPressed, isNull);
+      await tester.pumpWidget(const SizedBox());
+    });
+  });
+
+  group('leaving the hotspot', () {
+    Map<String, dynamic> onHotspot() => {
+      ...status(),
+      'hotspot': true,
+      'host_name': 'livingroom',
+    };
+
+    testWidgets('the credentials say the app finds the streamer again', (
+      tester,
+    ) async {
+      await mountPanel(tester, FakeSetupApi(onHotspot()));
+      await finishScan(tester);
+      await manualCredentials(tester);
+      await tester.pump();
+      expect(
+        find.text(
+          'Connecting closes this setup network. Then reconnect this device to your home Wi-Fi: the app finds your streamer there.',
+        ),
+        findsOneWidget,
+      );
+      await tester.pumpWidget(const SizedBox());
+    });
+
+    testWidgets('an accepted join says where to go instead of spinning', (
+      tester,
+    ) async {
+      await mountPanel(tester, FakeSetupApi(onHotspot()));
+      await finishScan(tester);
+      await manualCredentials(tester);
+      await join(tester);
+      expect(find.text('Your streamer is joining Home'), findsOneWidget);
+      expect(find.text('1 · Reconnect this device to Home.'), findsOneWidget);
+      expect(
+        find.text(
+          '2 · Return to discovery: the app finds your streamer there.',
+        ),
+        findsOneWidget,
+      );
+      expect(find.text('Connecting to Home…'), findsNothing);
+      await tester.pumpWidget(const SizedBox());
+    });
+
+    testWidgets('a join away from the hotspot still shows progress', (
+      tester,
+    ) async {
+      await mountPanel(tester, FakeSetupApi(status(kind: 'wired')));
+      await finishScan(tester);
+      await manualCredentials(tester);
+      await join(tester);
+      expect(find.text('Connecting to Home…'), findsOneWidget);
+      expect(find.text('Your streamer is joining Home'), findsNothing);
+      await tester.pumpWidget(const SizedBox());
+    });
+
+    testWidgets('losing the streamer after the join is reported', (
+      tester,
+    ) async {
+      final api = FakeSetupApi(onHotspot());
+      var lost = 0;
+      await mountPanel(tester, api, onLost: () => lost++);
+      await finishScan(tester);
+      await manualCredentials(tester);
+      expect(lost, 0);
+      await join(tester);
+      api.readStatus = () async => throw DioException(
+        requestOptions: RequestOptions(path: '/v1/setup'),
+        type: DioExceptionType.connectionTimeout,
+      );
+      await finishScan(tester);
+      expect(lost, greaterThan(0));
+      expect(find.text('Your streamer is joining Home'), findsOneWidget);
+      await tester.pumpWidget(const SizedBox());
+    });
   });
 }

@@ -1,18 +1,27 @@
 import 'dart:async';
 import 'dart:convert';
 
+import 'package:dio/dio.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import '../../data_model/wifi_countries.dart';
 import '../../providers/connection_settings_provider.dart';
 import '../../providers/network_setup_api.dart';
 import '../../theme/app_theme.dart';
 import '../../theme/field_decoration.dart';
+import '../../utils/click_cursor.dart';
+import '../../utils/streamer_finder.dart';
+import '../../utils/streamer_names.dart';
 import '../kalinka_button.dart';
 import '../kalinka_back_button.dart';
+import '../kalinka_dialog.dart';
+import 'hotspot_handoff_card.dart';
 import 'setup_discovery.dart';
+import 'streamer_name_dialog.dart';
 import '../wifi_country_selector.dart';
 import '../keyboard/app_keyboard_navigation.dart';
 
@@ -22,7 +31,21 @@ class NetworkSetupPanel extends ConsumerStatefulWidget {
   final NetworkSetupApi? api;
   final ValueChanged<Map<String, dynamic>>? onStatus;
   final ValueChanged<bool>? onBusy;
-  final VoidCallback? onReconnect;
+
+  /// Offered once a join was accepted and the streamer is out of reach, with
+  /// the player's address by name.
+  final ValueChanged<Uri>? onReconnect;
+
+  /// Told each time the streamer cannot be reached after it accepted a join,
+  /// as when its hotspot has closed.
+  final VoidCallback? onLost;
+
+  /// Told once the server took a new name, so what was read of it can be read again.
+  final VoidCallback? onServerRenamed;
+
+  /// Looks for the streamer once it has left its hotspot; the hand-off card
+  /// says how far it has got.
+  final StreamerFinder? finder;
   const NetworkSetupPanel({
     super.key,
     required this.endpoint,
@@ -30,6 +53,9 @@ class NetworkSetupPanel extends ConsumerStatefulWidget {
     this.onStatus,
     this.onBusy,
     this.onReconnect,
+    this.onLost,
+    this.onServerRenamed,
+    this.finder,
   });
 
   @override
@@ -67,6 +93,9 @@ class _NetworkSetupPanelState extends ConsumerState<NetworkSetupPanel> {
   bool _manual = false, _networkChosen = false, _succeeded = false;
   bool _changingNetwork = false;
   bool _sendingJoin = false;
+  late final _followRename = StreamerFinder(
+    open: (page) => launchUrl(page, webOnlyWindowName: '_self'),
+  );
 
   bool get _validCountry => wifiCountries.containsKey(_country);
 
@@ -84,6 +113,11 @@ class _NetworkSetupPanelState extends ConsumerState<NetworkSetupPanel> {
 
   Map get _setup => _data?['setup'] as Map? ?? const {};
   Map get _network => _data?['network'] as Map? ?? const {};
+  bool get _hotspot => _data?['hotspot'] == true;
+
+  /// Where a browser opens the player once the streamer has left its hotspot;
+  /// the native app finds the streamer by discovery instead.
+  Uri? get _browserPlayer => kIsWeb ? playerAddressByName(_data) : null;
   bool get _busy =>
       _sending || _setup['state'] == 1 || _setup['scan_state'] == 'scanning';
   bool get _connecting =>
@@ -157,6 +191,8 @@ class _NetworkSetupPanelState extends ConsumerState<NetworkSetupPanel> {
       if (!mounted || revision != _revision) return;
       if (!_submitted) {
         setState(() => _message = _unreachable);
+      } else {
+        widget.onLost?.call();
       }
     } finally {
       _refreshing = false;
@@ -210,9 +246,7 @@ class _NetworkSetupPanelState extends ConsumerState<NetworkSetupPanel> {
         ...?_data,
         'setup': {..._setup, 'state': 1},
       };
-      _message = _data?['hotspot'] == true
-          ? 'Connecting your streamer… When the hotspot closes, reconnect this device to your home network. If the connection fails, the hotspot will return for another attempt.'
-          : 'Connecting your streamer… This page will reconnect when it is ready.';
+      _message = _hotspot ? null : 'Connecting your streamer… This page will reconnect when it is ready.';
       widget.onStatus?.call({...?_data, 'submitted': true});
     });
     if (mounted) setState(() => _sendingJoin = false);
@@ -242,6 +276,67 @@ class _NetworkSetupPanelState extends ConsumerState<NetworkSetupPanel> {
       };
       widget.onStatus?.call({...?_data, 'submitted': false});
     }, allowWhileJoining: true);
+  }
+
+  Future<void> _rename() async {
+    final data = _data;
+    if (data == null) return;
+    await showKalinkaDialog<void>(
+      context: context,
+      builder: (_) => StreamerNameDialog(
+        serverName: data['server_name'] as String?,
+        hostName: hostNameOf(data),
+        hostNameEditable: data['host_name_editable'] == true,
+        port: playerPortOf(data),
+        save: _saveNames,
+      ),
+    );
+  }
+
+  Future<String?> _saveNames({String? serverName, String? hostName}) async {
+    try {
+      if (serverName != null) {
+        await _api.command('set_server_name', {'name': serverName});
+        // A status read while the rename ran must not put the old name back.
+        _revision++;
+        if (mounted) {
+          setState(() => _data = {...?_data, 'server_name': serverName});
+        }
+        widget.onServerRenamed?.call();
+      }
+      if (hostName != null) {
+        final previous = hostNameOf(_data);
+        await _api.command('set_host_name', {'name': hostName});
+        _revision++;
+        if (mounted) {
+          setState(() => _data = {...?_data, 'host_name': hostName});
+          _followHostName(previous, hostName);
+        }
+      }
+      return null;
+    } catch (error) {
+      return switch (error is DioException
+          ? error.response?.statusCode
+          : null) {
+        400 => 'The streamer did not accept this name. Try another.',
+        503 => 'The streamer cannot take a new name now. Try again later.',
+        _ => 'The streamer could not be reached. Check the connection and try again.',
+      };
+    }
+  }
+
+  /// A page opened at the old `.local` name loses the streamer with it.
+  void _followHostName(String previous, String next) {
+    final page = Uri.base;
+    if (!kIsWeb ||
+        page.host.toLowerCase() != '${previous.toLowerCase()}.local') {
+      return;
+    }
+    setState(
+      () => _message =
+          'Your streamer is now $next.local. This page moves there as soon as it answers.',
+    );
+    _followRename.find(page.replace(host: '$next.local'), serverId: _serverId);
   }
 
   void _chooseNetwork(String? ssid) {
@@ -293,6 +388,7 @@ class _NetworkSetupPanelState extends ConsumerState<NetworkSetupPanel> {
   @override
   void dispose() {
     _timer?.cancel();
+    _followRename.dispose();
     _api.dispose();
     _ssid.dispose();
     _password.dispose();
@@ -471,6 +567,15 @@ class _NetworkSetupPanelState extends ConsumerState<NetworkSetupPanel> {
           fieldKey: 'network-password',
           password: true,
         ),
+        if (_hotspot)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 16),
+            child: Text(switch (_browserPlayer) {
+              final player? =>
+                'Connecting closes this setup network. Then reconnect this device to your home Wi-Fi and open $player.',
+              null => 'Connecting closes this setup network. Then reconnect this device to your home Wi-Fi: the app finds your streamer there.',
+            }, style: _hint),
+          ),
         KalinkaButton(
           fullWidth: true,
           label: _busy ? 'Please wait…' : 'Connect to Wi-Fi',
@@ -481,9 +586,37 @@ class _NetworkSetupPanelState extends ConsumerState<NetworkSetupPanel> {
     ),
   );
 
+  Widget? _names() {
+    final server = _data?['server_name'] as String?;
+    final host = _data?['host_name'] as String?;
+    if (server == null && host == null) return null;
+    final renamable = server != null || _data?['host_name_editable'] == true;
+    final enabled = !_sending && !_connecting && !_changingNetwork;
+    return ListTile(
+      contentPadding: EdgeInsets.zero,
+      titleTextStyle: _label,
+      subtitleTextStyle: _hint,
+      leading: const Icon(Icons.speaker_outlined),
+      title: Text(server ?? '$host.local'),
+      subtitle: server != null && host != null ? Text('$host.local') : null,
+      trailing: renamable
+          ? TextButton.icon(
+              key: const ValueKey('streamer-rename'),
+              style: TextButton.styleFrom(
+                enabledMouseCursor: clickCursor(interactive: true),
+              ),
+              onPressed: enabled ? _rename : null,
+              icon: const Icon(Icons.edit_outlined, size: 18),
+              label: const Text('Rename'),
+            )
+          : null,
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final connected = _network['connected'] == true;
+    final names = _names();
     final currentSsid = _network['kind'] == 'wifi'
         ? _network['ssid'] as String?
         : null;
@@ -525,6 +658,7 @@ class _NetworkSetupPanelState extends ConsumerState<NetworkSetupPanel> {
                       'Connect an Ethernet cable or choose Wi-Fi below.',
                     ),
             ),
+          ?names,
           if (_message != null)
             Semantics(
               liveRegion: true,
@@ -535,7 +669,10 @@ class _NetworkSetupPanelState extends ConsumerState<NetworkSetupPanel> {
             ),
           if (_submitted && !connected && widget.onReconnect != null)
             TextButton(
-              onPressed: widget.onReconnect,
+              style: TextButton.styleFrom(
+                enabledMouseCursor: clickCursor(interactive: true),
+              ),
+              onPressed: () => widget.onReconnect!(playerAddressByName(_data)),
               child: const Text('Reconnect after changing Wi-Fi'),
             ),
           if (_data == null && _message == null) ...[
@@ -568,12 +705,21 @@ class _NetworkSetupPanelState extends ConsumerState<NetworkSetupPanel> {
           ] else if (_data?['available'] == true) ...[
             const SizedBox(height: 16),
             if (_connecting) ...[
-              SetupLoadingCard(
-                title: targetSsid != null && targetSsid.isNotEmpty
-                    ? 'Connecting to $targetSsid…'
-                    : 'Connecting to Wi-Fi…',
-                subtitle: 'Please wait…',
-              ),
+              if (_hotspot && _submitted)
+                HotspotHandoffCard(
+                  ssid: targetSsid != null && targetSsid.isNotEmpty
+                      ? targetSsid
+                      : 'your home Wi-Fi',
+                  player: _browserPlayer,
+                  finder: widget.finder,
+                )
+              else
+                SetupLoadingCard(
+                  title: targetSsid != null && targetSsid.isNotEmpty
+                      ? 'Connecting to $targetSsid…'
+                      : 'Connecting to Wi-Fi…',
+                  subtitle: 'Please wait…',
+                ),
               const SizedBox(height: 16),
               KalinkaButton(
                 label: 'Choose another network',

@@ -68,7 +68,9 @@ class BoxSection extends ConsumerWidget {
               if (onNetwork case final onNetwork?)
                 SettingsActionRow(
                   label: 'Network',
-                  sublabel: 'How it connects, and the Wi-Fi network it joins',
+                  sublabel:
+                      'Its names, how it connects, and the Wi-Fi network it '
+                      'joins',
                   leading: configured ? Icons.wifi : null,
                   onTap: onNetwork,
                 ),

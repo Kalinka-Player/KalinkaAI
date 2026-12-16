@@ -619,22 +619,18 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
                   .read(connectionSettingsProvider)
                   .baseUrl
                   .replace(port: supervisorPort),
-              onReconnect: () async {
+              onReconnect: (player) async {
                 if (kIsWeb) {
-                  await launchUrl(
-                    Uri(
-                      scheme: 'http',
-                      host: 'kalinka.local',
-                      port: ref.read(connectionSettingsProvider).port,
-                    ),
-                    webOnlyWindowName: '_self',
-                  );
+                  await launchUrl(player, webOnlyWindowName: '_self');
                 } else if (ref.read(canSelectServerProvider)) {
                   _goTo(0);
                 } else {
                   ref.read(connectionStateProvider.notifier).retryNow();
                 }
               },
+              onServerRenamed: () => ref
+                  .read(settingsProvider.notifier)
+                  .loadConfig(preserveStagedChanges: true),
               onBusy: (busy) {
                 if (mounted && busy != _networkBusy) {
                   setState(() => _networkBusy = busy);
