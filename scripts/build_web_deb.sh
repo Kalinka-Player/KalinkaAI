@@ -22,10 +22,9 @@ fi
 
 if [ "${1:-}" != "--no-build" ]; then
   echo "Building web bundle, version: $GIT_DESCRIBE"
-  # --wasm compiles the Dart app to WebAssembly with a JS fallback bundled
-  # alongside it; the loader picks whichever the browser supports. Still
-  # renders with CanvasKit (index.html pins that), so this doesn't need the
-  # COOP/COEP headers the skwasm renderer would.
+  # --wasm compiles the Dart app to WebAssembly (skwasm renderer) with a JS
+  # + CanvasKit fallback bundled alongside it; the loader picks whichever the
+  # browser supports, unless "Use WebAssembly" is off (see web/index.html).
   flutter build web --release --wasm --dart-define=GIT_DESCRIBE="$GIT_DESCRIBE"
 fi
 [ -d build/web ] || { echo "build/web missing — run without --no-build first" >&2; exit 1; }
