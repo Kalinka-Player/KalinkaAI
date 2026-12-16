@@ -8,6 +8,7 @@ import '../providers/app_state_provider.dart';
 import '../providers/connection_state_provider.dart';
 import '../providers/kalinka_player_api_provider.dart';
 import '../providers/now_playing_provider.dart';
+import '../providers/playback_failure_provider.dart';
 import '../providers/queue_features_provider.dart';
 import '../providers/search_session_provider.dart';
 import '../providers/server_refusal.dart';
@@ -26,6 +27,7 @@ import 'kalinka_dialog.dart';
 import 'kiosk/kiosk_enter_button.dart';
 import 'kalinka_toast_overlay.dart' show kalinkaMiniPlayerHeight;
 import 'play_pause_glyph.dart';
+import 'playback_error.dart';
 import 'playback_progress_slider.dart';
 import 'player_queue_view.dart';
 import 'player_sheet.dart';
@@ -182,10 +184,10 @@ class _NowPlayingContentState extends ConsumerState<NowPlayingContent> {
           audioCodec: s.audioCodec,
           bitsPerSample: s.audioInfo?.bitsPerSample,
           sampleRate: s.audioInfo?.sampleRate,
-          failed: s.state == PlayerStateType.error,
         ),
       ),
     );
+    ref.watch(currentPlaybackFailedProvider);
     // Rebuild on any queue change: index/length covers Clear All (currentTrack
     // is sticky), seq covers same-index in-place changes.
     ref.watch(
@@ -693,7 +695,7 @@ class _NowPlayingContentState extends ConsumerState<NowPlayingContent> {
       outputInHeader,
       MediaQuery.textScalerOf(context),
       DefaultTextStyle.of(context).style,
-      ref.read(playerStateProvider).state == PlayerStateType.error,
+      ref.read(currentPlaybackFailedProvider),
       control.isExclusive ? control.title : null,
       links.artist != null,
       links.album != null,
@@ -950,7 +952,7 @@ class _NowPlayingContentState extends ConsumerState<NowPlayingContent> {
           12 + line('Signal path', KalinkaTextStyles.expandedAttribution, 1);
     }
     // The notes beside the icon under the details.
-    if (ref.read(playerStateProvider).state == PlayerStateType.error) {
+    if (ref.read(currentPlaybackFailedProvider)) {
       height += 8 + line('X', KalinkaTextStyles.expandedAttribution, 1);
     }
     final control = ref.read(playbackControlProvider);
@@ -1219,42 +1221,41 @@ class _NowPlayingContentState extends ConsumerState<NowPlayingContent> {
   }
 }
 
-/// Inline note under the track metadata when the current track failed to play.
-///
-/// The transport disc stays a plain play button that retries, so this line and
-/// the queue's CAN'T PLAY label are what report the failure once the dialog is
-/// gone. Its own widget so state changes don't rebuild the metadata above it.
+/// Keep the note's space while the popup is up so Play never shifts
+/// when the inline warning takes over.
 class _PlaybackErrorNote extends ConsumerWidget {
   const _PlaybackErrorNote();
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final failed = ref.watch(
-      playerStateProvider.select((s) => s.state == PlayerStateType.error),
-    );
-    if (!failed) return const SizedBox.shrink();
-    return Padding(
-      padding: const EdgeInsets.only(top: 8),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          const Icon(
-            Icons.warning_rounded,
-            size: 14,
-            color: KalinkaColors.statusPendingLight,
-          ),
-          const SizedBox(width: 6),
-          Flexible(
-            child: Text(
-              'Couldn’t play this track',
-              style: KalinkaTextStyles.expandedAttribution.copyWith(
-                color: KalinkaColors.statusPendingLight,
-              ),
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
+    if (!ref.watch(currentPlaybackFailedProvider)) {
+      return const SizedBox.shrink();
+    }
+    return Opacity(
+      opacity: ref.watch(playbackErrorNoticeProvider) ? 0 : 1,
+      child: Padding(
+        padding: const EdgeInsets.only(top: 8),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const Icon(
+              Icons.warning_rounded,
+              size: 14,
+              color: KalinkaColors.statusPendingLight,
             ),
-          ),
-        ],
+            const SizedBox(width: 6),
+            Flexible(
+              child: Text(
+                'Couldn’t play this track',
+                style: KalinkaTextStyles.expandedAttribution.copyWith(
+                  color: KalinkaColors.statusPendingLight,
+                ),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -1426,25 +1427,29 @@ class _TransportControls extends ConsumerWidget {
           const SkipButton(next: false),
           Opacity(
             opacity: transport.hasTrack ? 1.0 : 0.4,
-            child: TransportButton(
-              hitDiameter: compact ? 60 : 68,
-              background: Colors.white,
-              // Ripple has to read against the white face of the play/pause
-              // disc, so use a dark tint instead of the default white-on-dark.
-              splashColor: KalinkaColors.background.withValues(alpha: 0.18),
-              highlightColor: KalinkaColors.background.withValues(alpha: 0.08),
-              onTap: transport.playPauseDisabled
-                  ? null
-                  : () => sendPlayPauseCommand(
-                      ref,
-                      playerState,
-                      exclusive: exclusive,
-                    ),
-              child: PlayPauseGlyph(
-                playerState: playerState,
-                iconSize: compact ? 32 : 38,
-                spinnerSize: 30,
-                spinnerStrokeWidth: 3,
+            child: PlaybackErrorAnchor(
+              child: TransportButton(
+                hitDiameter: compact ? 60 : 68,
+                background: Colors.white,
+                // Ripple has to read against the white face of the play/pause
+                // disc, so use a dark tint instead of the default white-on-dark.
+                splashColor: KalinkaColors.background.withValues(alpha: 0.18),
+                highlightColor: KalinkaColors.background.withValues(
+                  alpha: 0.08,
+                ),
+                onTap: transport.playPauseDisabled
+                    ? null
+                    : () => sendPlayPauseCommand(
+                        ref,
+                        playerState,
+                        exclusive: exclusive,
+                      ),
+                child: PlayPauseGlyph(
+                  playerState: playerState,
+                  iconSize: compact ? 32 : 38,
+                  spinnerSize: 30,
+                  spinnerStrokeWidth: 3,
+                ),
               ),
             ),
           ),

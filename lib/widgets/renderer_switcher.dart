@@ -15,6 +15,7 @@ import '../providers/toast_provider.dart';
 import '../screens/renderer_settings_screen.dart';
 import '../theme/app_theme.dart';
 import '../utils/click_cursor.dart';
+import '../utils/renderer_fault_text.dart' show rendererDisplayName;
 import 'kalinka_bottom_sheet.dart';
 import 'kalinka_dialog.dart' show showKalinkaDialog;
 import 'overlay_card.dart';
@@ -23,6 +24,8 @@ import 'sheet_anchor.dart';
 import 'tap_highlight.dart';
 import 'transport_button.dart';
 import 'volume_control_slider.dart';
+
+export '../utils/renderer_fault_text.dart' show rendererDisplayName;
 
 /// One string for the chrome (tooltips, labels) and the sheet's empty note,
 /// so the copy cannot drift between them.
@@ -500,16 +503,6 @@ class _EmptyNote extends StatelessWidget {
       ),
     );
   }
-}
-
-/// Friendly name, falling back to the id for a renderer that reported none.
-/// The renderer this page itself hosts is simply "This browser" — the
-/// UA-derived name it registers under is for everyone else's picker.
-String rendererDisplayName(RendererInfo renderer, {bool isSelf = false}) {
-  if (isSelf && renderer.kind == 'web') return 'This browser';
-  return renderer.friendlyName.isEmpty
-      ? renderer.rendererId
-      : renderer.friendlyName;
 }
 
 const _backendLabels = {

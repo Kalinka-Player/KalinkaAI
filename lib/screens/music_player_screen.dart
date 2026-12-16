@@ -5,7 +5,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../data_model/data_model.dart';
-import '../providers/app_state_provider.dart';
 import '../providers/catalog_sources_provider.dart';
 import '../providers/collections_provider.dart';
 import '../providers/connection_settings_provider.dart';
@@ -18,7 +17,6 @@ import '../providers/onboarding_provider.dart';
 import '../providers/pinned_catalogs_provider.dart';
 import '../providers/pinned_server.dart';
 import '../providers/playback_failure_provider.dart';
-import '../providers/renderer_host_provider.dart' show rendererIdentityProvider;
 import '../providers/renderer_provider.dart';
 import '../providers/renderer_settings_route_provider.dart';
 import '../providers/restart_provider.dart';
@@ -34,7 +32,6 @@ import '../providers/supervisor_api.dart';
 import '../providers/toast_provider.dart';
 import '../providers/upgrade_provider.dart';
 import '../theme/app_theme.dart';
-import '../utils/renderer_fault_text.dart';
 import '../widgets/app_update_notice.dart';
 import '../widgets/box_actions.dart';
 import '../widgets/coach_marks_overlay.dart';
@@ -48,10 +45,8 @@ import '../widgets/keyboard/keyboard_presentation_scope.dart';
 import '../widgets/measure_size.dart';
 import '../widgets/mini_player.dart';
 import '../widgets/now_playing_content.dart';
-import '../widgets/playback_error_dialog.dart';
 import '../widgets/player_queue_view.dart';
 import '../widgets/player_sheet.dart';
-import '../widgets/renderer_switcher.dart' show rendererDisplayName;
 import '../widgets/search/search_session_view.dart';
 import '../widgets/server_sheet.dart';
 import 'onboarding_screen.dart';
@@ -150,14 +145,6 @@ class _MusicPlayerScreenState extends ConsumerState<MusicPlayerScreen>
 
   // Held while the server picker is open.
   ReconnectPause? _reconnectPause;
-
-  // Tracks the on-screen playback-error dialog so a re-fired error (the state
-  // store re-syncs on resume/reconnect) doesn't stack another copy. The token
-  // identifies the latest requested dialog, so a show still waiting on its
-  // post-frame callback can be cancelled.
-  ModalRoute<void>? _playbackErrorRoute;
-  String? _playbackErrorMessage;
-  int _playbackErrorShowToken = 0;
 
   // Live height of the escalation card, when shown, so toasts clear it.
   double _escalationHeight = 0;
@@ -740,81 +727,6 @@ class _MusicPlayerScreenState extends ConsumerState<MusicPlayerScreen>
     }
   }
 
-  /// An output failure arrives in the server's words, which name renderers by
-  /// id. Puts back the names the picker shows — see [nameRenderersIn].
-  String? _namedFault(String? message) {
-    if (message == null || message.isEmpty) return message;
-    final ownId = ref.read(rendererIdentityProvider).value?.rendererId;
-    return nameRenderersIn(message, {
-      for (final r in ref.read(rendererListProvider).renderers)
-        r.rendererId: rendererDisplayName(r, isSelf: r.rendererId == ownId),
-    });
-  }
-
-  void _showPlaybackErrorDialog(String? message) {
-    if (!mounted) return;
-    // Claimed here, not in the callback: an error that clears in the same
-    // frame has to cancel this pending show rather than race it.
-    final token = ++_playbackErrorShowToken;
-    // Defer to the next frame: the error listener fires mid-connect while the
-    // provider graph is still settling, and inserting the dialog in that frame
-    // rebuilds the overlay against dirty providers (setState during build).
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted || token != _playbackErrorShowToken) return;
-      // Only one playback-error dialog at a time. An identical error while one
-      // is up (state re-sync on resume) keeps the existing dialog; a different
-      // error replaces it.
-      if (_playbackErrorRoute != null) {
-        if (message == _playbackErrorMessage) return;
-        _removePlaybackErrorRoute();
-      }
-      _playbackErrorMessage = message;
-      ModalRoute<void>? shown;
-      showKalinkaDialog<void>(
-        context: context,
-        builder: (dialogContext) {
-          shown = ModalRoute.of<void>(dialogContext);
-          _playbackErrorRoute = shown;
-          return PlaybackErrorDialog(message: message);
-        },
-      ).whenComplete(() {
-        // Closed (dismissed, skipped, or replaced). A replacement already owns
-        // the fields — don't clear its state.
-        if (identical(_playbackErrorRoute, shown)) {
-          _playbackErrorRoute = null;
-          _playbackErrorMessage = null;
-        }
-      });
-    });
-  }
-
-  /// Takes the playback-error dialog down when the error it describes stops
-  /// being true — playback recovered, or another client skipped past the
-  /// failing track and the server pushed the new state.
-  void _dismissPlaybackErrorDialog() {
-    // Also cancels a show that is still waiting for its post-frame callback.
-    _playbackErrorShowToken++;
-
-    final route = _playbackErrorRoute;
-    if (route == null) return;
-
-    // Same-frame reasoning as the show path: removing a route rebuilds the
-    // overlay, which can't happen while the provider graph is settling.
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted) return;
-      if (!identical(_playbackErrorRoute, route)) return;
-      _removePlaybackErrorRoute();
-    });
-  }
-
-  void _removePlaybackErrorRoute() {
-    final route = _playbackErrorRoute;
-    if (route == null) return;
-    _playbackErrorRoute = null;
-    _playbackErrorMessage = null;
-    if (route.isActive) Navigator.of(context).removeRoute(route);
-  }
-
   /// Opens the source that browses the server's drives, at its top.
   Future<void> _openDrives() async {
     final List<CatalogSource> sources;
@@ -857,33 +769,6 @@ class _MusicPlayerScreenState extends ConsumerState<MusicPlayerScreen>
     // read it, it would miss an error that lands while the queue isn't built
     // — during a search session, say.
     ref.read(playbackFailuresProvider);
-
-    // Surface playback errors as a dialog in both phone and tablet layouts.
-    // Lives here (not in MiniPlayer) because the mini player is only mounted
-    // in the phone layout.
-    ref.listen(
-      playQueueStateStoreProvider.select(
-        (s) => (
-          state: s.playbackState.state,
-          message: s.playbackState.message,
-          // Identity of the track the error is about. Watched so a skip from
-          // another client — which arrives as a plain state update — retires
-          // or replaces the dialog instead of leaving it stranded.
-          trackId: s.playbackState.currentTrack?.id,
-        ),
-      ),
-      (prev, next) {
-        if (next.state != PlayerStateType.error) {
-          _dismissPlaybackErrorDialog();
-          return;
-        }
-        if (prev?.state != PlayerStateType.error ||
-            prev?.message != next.message ||
-            prev?.trackId != next.trackId) {
-          _showPlaybackErrorDialog(_namedFault(next.message));
-        }
-      },
-    );
 
     // A drive plugged into the server, wherever the listener is in the app.
     ref.listen(storageVolumesProvider, (_, next) {

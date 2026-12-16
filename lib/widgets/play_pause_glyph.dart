@@ -1,14 +1,12 @@
 import 'package:flutter/material.dart';
+
 import '../data_model/data_model.dart';
 import '../theme/app_theme.dart';
 
 /// Shared inner glyph for the white play/pause discs (mini player + now
 /// playing): a spinner while buffering, the play/pause icon otherwise.
 ///
-/// A failed track keeps the play glyph — the disc says what pressing it does,
-/// and pressing it retries. The failure is reported where status belongs: the
-/// queue's CAN'T PLAY label and the Now Playing metadata.
-///
+/// The error badge sits beside the disc, so Play still reads as retry.
 /// Sizes are parameterised because the mini player disc (46dp) and the
 /// now-playing disc (68dp) render the same glyph at different scales.
 class PlayPauseGlyph extends StatelessWidget {
