@@ -1,62 +1,133 @@
-import 'package:flutter_riverpod/flutter_riverpod.dart';
-import '../data_model/data_model.dart';
-import 'app_state_provider.dart';
+import 'dart:async';
 
-/// Ids of tracks that failed to play during this session.
-///
-/// The server only flags a track `unavailable` when a plugin can't produce a
-/// URL for it; every other failure (decode, transport, device) arrives as a
-/// transient `error` playback state and leaves no mark once playback moves on.
-/// This keeps that mark client-side so the queue can still show which track
-/// went wrong after the error dialog is gone.
-///
-/// An id is dropped again when that track plays, so a successful retry clears
-/// the marker; the whole set is dropped when the queue empties. Keyed by track
-/// id, so two copies of the same track in the queue share one mark.
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../data_model/data_model.dart';
+import '../data_model/playqueue_events.dart';
+import '../utils/renderer_fault_text.dart';
+import 'app_state_provider.dart';
+import 'renderer_host_provider.dart' show rendererIdentityProvider;
+import 'renderer_provider.dart';
+
+/// Only the current failure belongs on Play and the kiosk. The queue keeps
+/// older reasons by track id until a successful retry or an empty queue.
+typedef PlaybackFailures = ({
+  String? current,
+  bool visible,
+  Map<String, String> tracks,
+});
+
 final playbackFailuresProvider =
-    NotifierProvider<PlaybackFailuresNotifier, Set<String>>(
+    NotifierProvider<PlaybackFailuresNotifier, PlaybackFailures>(
       PlaybackFailuresNotifier.new,
     );
 
-class PlaybackFailuresNotifier extends Notifier<Set<String>> {
+final currentPlaybackFailedProvider = playbackFailuresProvider.select(
+  (failures) => failures.current != null,
+);
+
+final playbackErrorNoticeProvider = playbackFailuresProvider.select(
+  (failures) => failures.visible,
+);
+
+final playbackErrorMessageProvider = Provider<String?>((ref) {
+  final message = ref.watch(playbackFailuresProvider.select((s) => s.current));
+  return message == null ? null : ref.watch(playbackErrorTextProvider(message));
+});
+
+/// Resolve stored messages when displayed so a renderer list that arrives
+/// after the queue snapshot can still supply the friendly output names.
+final playbackErrorTextProvider = Provider.autoDispose.family<String, String>((
+  ref,
+  message,
+) {
+  final renderers = ref.watch(rendererListProvider.select((s) => s.renderers));
+  if (renderers.isEmpty) return message;
+  final ownId = ref.watch(rendererIdentityProvider).value?.rendererId;
+  return nameRenderersIn(message, {
+    for (final r in renderers)
+      r.rendererId: rendererDisplayName(r, isSelf: r.rendererId == ownId),
+  });
+});
+
+class PlaybackFailuresNotifier extends Notifier<PlaybackFailures> {
+  Timer? _timer;
+
   @override
-  Set<String> build() {
-    ref.listen(
-      playQueueStateStoreProvider.select(
-        (s) => (
-          state: s.playbackState.state,
-          trackId: s.playbackState.currentTrack?.id,
-          queueEmpty: s.trackList.isEmpty,
-        ),
-      ),
-      (_, next) => _record(next),
+  PlaybackFailures build() {
+    ref.onDispose(() => _timer?.cancel());
+    ref.listen(playQueueStateStoreProvider, _update);
+    // A screen opened on a failed track starts with the badge alone.
+    final queue = ref.read(playQueueStateStoreProvider);
+    final message = _message(queue);
+    final id = queue.nowPlayingTrack?.id;
+    return (
+      current: message,
+      visible: false,
+      tracks: {
+        if (message != null && id != null && !queue.playbackControl.isExclusive)
+          id: message,
+      },
     );
-    return const {};
   }
 
-  void _record(
-    ({PlayerStateType? state, String? trackId, bool queueEmpty}) next,
-  ) {
-    if (next.queueEmpty) {
-      if (state.isNotEmpty) state = const {};
+  static String? _message(PlayQueueState queue) =>
+      queue.playbackState.state == PlayerStateType.error
+      ? playbackFaultText(queue.playbackState.message)
+      : null;
+
+  void _update(PlayQueueState? previous, PlayQueueState next) {
+    final id = next.nowPlayingTrack?.id;
+    final exclusive = next.playbackControl.isExclusive;
+    final sameTrack =
+        previous != null &&
+        previous.playbackControl.pluginId == next.playbackControl.pluginId &&
+        previous.nowPlayingTrack?.id == id;
+    final status = next.playbackState.state;
+    final update = next.playbackUpdate;
+    var tracks = state.tracks;
+    if (next.trackList.isEmpty && tracks.isNotEmpty) tracks = const {};
+
+    // Queue edits can remove the current track, but they cannot transfer
+    // its error to the next row or start a new countdown.
+    if (update == null && sameTrack && status == previous.playbackState.state) {
+      if (!identical(tracks, state.tracks)) {
+        state = (
+          current: state.current,
+          visible: state.visible,
+          tracks: tracks,
+        );
+      }
       return;
     }
-    final id = next.trackId;
-    if (id == null) return;
-    switch (next.state) {
-      case PlayerStateType.error:
-        if (!state.contains(id)) state = {...state, id};
-        break;
-      case PlayerStateType.playing:
-        if (state.contains(id)) state = {...state}..remove(id);
-        break;
-      // Paused/stopped/buffering say nothing either way — a paused track that
-      // failed earlier keeps its mark.
-      case PlayerStateType.paused:
-      case PlayerStateType.stopped:
-      case PlayerStateType.buffering:
-      case null:
-        break;
+
+    final message = update == null ? null : _message(next);
+    if (!exclusive && id != null && update != null) {
+      if (message != null && tracks[id] != message) {
+        tracks = {...tracks, id: message};
+      } else if (status == PlayerStateType.playing && tracks.containsKey(id)) {
+        tracks = {...tracks}..remove(id);
+      }
     }
+
+    if (update == PlaybackUpdate.live && sameTrack && state.current != null) {
+      // Some outputs follow the error with a stop. Keep that incident on
+      // Play, without looking up a historical failure for this track.
+      if (status == PlayerStateType.stopped) return;
+      if (previous.playbackState.state == PlayerStateType.error &&
+          message == state.current) {
+        return;
+      }
+    }
+
+    _timer?.cancel();
+    final visible = update == PlaybackUpdate.live && message != null;
+    if (visible) _timer = Timer(const Duration(seconds: 5), dismiss);
+    state = (current: message, visible: visible, tracks: tracks);
+  }
+
+  void dismiss() {
+    _timer?.cancel();
+    state = (current: state.current, visible: false, tracks: state.tracks);
   }
 }

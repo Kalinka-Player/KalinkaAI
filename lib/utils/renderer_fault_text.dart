@@ -1,3 +1,26 @@
+import '../data_model/data_model.dart' show RendererInfo;
+
+/// Friendly name, falling back to the id for a renderer that reported none.
+/// The renderer this page itself hosts is simply "This browser" — the
+/// UA-derived name it registers under is for everyone else's picker.
+String rendererDisplayName(RendererInfo renderer, {bool isSelf = false}) {
+  if (isSelf && renderer.kind == 'web') return 'This browser';
+  return renderer.friendlyName.isEmpty
+      ? renderer.rendererId
+      : renderer.friendlyName;
+}
+
+/// ALSA reports a poll failure when the output drops, but the error alone
+/// cannot distinguish a disconnected device from other output faults.
+String playbackFaultText(String? raw) {
+  final message = raw?.trim() ?? '';
+  return switch (message) {
+    '' => 'This track couldn’t be played.',
+    'Internal error: Poll error' || 'Poll error' => 'The audio device may be disconnected. Check its power and cable, then try again.',
+    _ => message,
+  };
+}
+
 /// Substitutes renderer names for ids in [text], given [namesById], taking the
 /// log-style `renderer` label in front of an id with it.
 ///

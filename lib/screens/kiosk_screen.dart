@@ -15,6 +15,7 @@ import '../providers/kalinka_ws_api_provider.dart';
 import '../providers/kiosk_provider.dart';
 import '../providers/level_feed_provider.dart';
 import '../providers/now_playing_provider.dart';
+import '../providers/playback_failure_provider.dart';
 import '../providers/renderer_provider.dart';
 import '../providers/source_modules_provider.dart';
 import '../providers/url_resolver.dart';
@@ -416,11 +417,15 @@ class _KioskScreenState extends ConsumerState<KioskScreen> {
         playQueueStateStoreProvider.select((s) => s.playbackState.index ?? 0),
       ),
     );
-    final stopped = ref.watch(
-      playerStateProvider.select((s) => s.state == PlayerStateType.stopped),
-    );
-    // Stopped is standby too: the queue ran out, or someone pressed stop.
-    final standby = track == null || stopped;
+    // A live failure stays with the track until the popup closes. A replay
+    // of an earlier failure goes straight to the explanation on standby.
+    final notice = ref.watch(playbackErrorNoticeProvider);
+    final playback = ref.watch(playerStateProvider.select((s) => s.state));
+    final standby =
+        track == null ||
+        (!notice &&
+            (playback == PlayerStateType.stopped ||
+                playback == PlayerStateType.error));
     // Meters in place of the cover, in a style the server can feed.
     final styles = ref.watch(meterStylesProvider);
     final metersOffered = styles.isNotEmpty;
@@ -1392,9 +1397,14 @@ class _StandbyView extends ConsumerWidget {
       connectionSettingsProvider.select((s) => s.name),
     );
 
+    final error = ref.watch(playbackErrorMessageProvider);
+    final failed = connected && error != null;
     final String headline;
     final String hint;
-    if (connected) {
+    if (failed) {
+      headline = 'Playback error';
+      hint = error;
+    } else if (connected) {
       headline = 'Ready to play';
       hint = 'Choose music in the Kalinka app to play here.';
     } else {
@@ -1408,12 +1418,17 @@ class _StandbyView extends ConsumerWidget {
         builder: (context, now) => Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Text(
-              KioskClock.time(context, now),
-              style: KalinkaFonts.display(
-                fontSize: s(104),
-                color: KalinkaColors.frost,
-                height: 1,
+            // Keep even a 12-hour clock on one line on small displays,
+            // leaving room for the reason and Resume below it.
+            FittedBox(
+              fit: BoxFit.scaleDown,
+              child: Text(
+                KioskClock.time(context, now),
+                style: KalinkaFonts.display(
+                  fontSize: s(104),
+                  color: KalinkaColors.frost,
+                  height: 1,
+                ),
               ),
             ),
             SizedBox(height: s(14)),
@@ -1425,24 +1440,57 @@ class _StandbyView extends ConsumerWidget {
               ),
             ),
             SizedBox(height: s(44)),
-            Text(
-              headline,
-              style: KalinkaFonts.sans(
-                fontSize: s(19),
-                fontWeight: FontWeight.w500,
-                color: KalinkaColors.textPrimary,
+            if (failed)
+              Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(
+                    Icons.warning_rounded,
+                    size: math.max(22, s(26)),
+                    color: KalinkaColors.statusError,
+                  ),
+                  SizedBox(width: math.max(8, s(10))),
+                  Flexible(
+                    child: Text(
+                      headline,
+                      style: KalinkaFonts.sans(
+                        fontSize: math.max(18, s(22)),
+                        fontWeight: FontWeight.w600,
+                        color: KalinkaColors.statusError,
+                      ),
+                    ),
+                  ),
+                ],
+              )
+            else
+              Text(
+                headline,
+                style: KalinkaFonts.sans(
+                  fontSize: s(19),
+                  fontWeight: FontWeight.w500,
+                  color: KalinkaColors.textPrimary,
+                ),
+              ),
+            SizedBox(height: failed ? math.max(6, s(8)) : s(6)),
+            Flexible(
+              child: SingleChildScrollView(
+                primary: false,
+                child: ConstrainedBox(
+                  constraints: BoxConstraints(maxWidth: s(540)),
+                  child: Text(
+                    hint,
+                    textAlign: TextAlign.center,
+                    style: KalinkaFonts.sans(
+                      fontSize: failed ? math.max(15, s(18)) : s(15),
+                      color: failed
+                          ? KalinkaColors.textPrimary
+                          : KalinkaColors.textSecondary,
+                    ),
+                  ),
+                ),
               ),
             ),
-            SizedBox(height: s(6)),
-            Text(
-              hint,
-              textAlign: TextAlign.center,
-              style: KalinkaFonts.sans(
-                fontSize: s(15),
-                color: KalinkaColors.textSecondary,
-              ),
-            ),
-            if (connected) _ResumeButton(scale: scale),
+            if (connected) _ResumeButton(scale: scale, failed: failed),
           ],
         ),
       ),
@@ -1454,8 +1502,9 @@ class _StandbyView extends ConsumerWidget {
 /// otherwise carry on from where it stopped.
 class _ResumeButton extends ConsumerWidget {
   final double scale;
+  final bool failed;
 
-  const _ResumeButton({required this.scale});
+  const _ResumeButton({required this.scale, required this.failed});
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -1470,7 +1519,7 @@ class _ResumeButton extends ConsumerWidget {
       ),
     );
     if (queue.exclusive || queue.length == 0) return const SizedBox.shrink();
-    final finished = queue.index >= queue.length - 1;
+    final finished = !failed && queue.index >= queue.length - 1;
     final api = ref.read(kalinkaWsApiProvider);
 
     return Padding(
