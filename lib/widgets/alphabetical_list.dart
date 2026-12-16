@@ -66,6 +66,9 @@ class AlphabeticalList extends StatefulWidget {
 
   static const minimumItems = 30;
 
+  /// A folder lists one row per line: about two screens of them on a TV.
+  static const folderMinimumItems = 15;
+
   /// Phones: one hand scrubs a strip at the screen's edge, and the list
   /// needs the width more than the strip does.
   static bool _narrow(BuildContext context) =>

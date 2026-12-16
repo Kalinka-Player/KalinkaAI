@@ -120,6 +120,7 @@ Widget _folder(int folders, int tracks, {List<int>? requests}) => MaterialApp(
     body: InfiniteListView<String>(
       fastScroll: true,
       alphabetHeadings: false,
+      alphabetMinimum: AlphabeticalList.folderMinimumItems,
       alphabetLabel: (name) =>
           name.startsWith('track') ? AlphabetSection.tracks : name[0],
       fetchChunk: (offset, limit) async {
@@ -838,9 +839,14 @@ void main() {
   );
 
   testWidgets('a folder is indexed by its subfolders alone', (tester) async {
-    await tester.pumpWidget(_folder(25, 60));
+    await tester.pumpWidget(_folder(14, 60));
     await tester.pumpAndSettle();
     expect(find.bySemanticsLabel('Alphabet index'), findsNothing);
+
+    await tester.pumpWidget(const SizedBox());
+    await tester.pumpWidget(_folder(15, 60));
+    await tester.pumpAndSettle();
+    expect(find.bySemanticsLabel('Alphabet index'), findsOneWidget);
   });
 
   testWidgets(

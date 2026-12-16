@@ -150,6 +150,9 @@ class InfiniteListView<T> extends StatefulWidget {
   /// headings of their own.
   final bool alphabetHeadings;
 
+  /// How many items an index needs, counting only those its letters name.
+  final int alphabetMinimum;
+
   /// What the held thumb says about the item it is at.
   final String? Function(T item)? fastScrollLabel;
 
@@ -202,6 +205,7 @@ class InfiniteListView<T> extends StatefulWidget {
     this.fastScrollLabel,
     this.alphabetLabel,
     this.alphabetHeadings = true,
+    this.alphabetMinimum = AlphabeticalList.minimumItems,
     this.fastScrollPadding = EdgeInsets.zero,
     this.pullToRefresh = false,
     this.refreshEdgeOffset = 0,
@@ -270,7 +274,7 @@ class _InfiniteListViewState<T> extends State<InfiniteListView<T>> {
         : math.max(_total, _items.length);
     return letters > 0 &&
         _sections[letters - 1].label != null &&
-        named >= AlphabeticalList.minimumItems;
+        named >= widget.alphabetMinimum;
   }
 
   /// The index is in use and later pages may still hold initials.

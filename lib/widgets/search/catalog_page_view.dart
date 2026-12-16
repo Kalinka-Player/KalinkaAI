@@ -717,6 +717,9 @@ class _CatalogPageViewState extends ConsumerState<CatalogPageView> {
       alphabetLabel: alphabet,
       // A folder heads its folders and tracks, not each letter.
       alphabetHeadings: !page.folderLayout,
+      alphabetMinimum: page.folderLayout
+          ? AlphabeticalList.folderMinimumItems
+          : AlphabeticalList.minimumItems,
       fastScrollLabel: page.folderLayout ? _initialOf : null,
       fastScrollPadding: EdgeInsets.only(
         // Without the chrome, the actions are held over the list instead.
