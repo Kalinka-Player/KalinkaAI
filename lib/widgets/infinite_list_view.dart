@@ -669,24 +669,27 @@ class _InfiniteListViewState<T> extends State<InfiniteListView<T>> {
         child: list,
       );
     }
-    // The platform's own scrollbar, which an index turns off.
-    final desktop = switch (Theme.of(context).platform) {
-      TargetPlatform.linux ||
-      TargetPlatform.macOS ||
-      TargetPlatform.windows => true,
-      _ => false,
-    };
-    if (inTail == true && desktop) {
+    if (inTail == true && _desktop) {
       return Scrollbar(controller: _controller, child: list);
     }
     return list;
   }
 
-  /// The run after the letters is long enough to want a thumb of its own.
+  /// Lists here have the platform's own scrollbar, which an index turns off.
+  bool get _desktop => switch (Theme.of(context).platform) {
+    TargetPlatform.linux ||
+    TargetPlatform.macOS ||
+    TargetPlatform.windows => true,
+    _ => false,
+  };
+
+  /// The run after the letters is long enough to want a thumb of its own,
+  /// and there is one to give it.
   bool get _longTail =>
       _alphabetEnded &&
       (_total >= 0 ? _total : _items.length) - _sections.last.start >=
-          AlphabeticalList.minimumItems;
+          AlphabeticalList.minimumItems &&
+      ((widget.fastScroll && FastScroller.wanted(context)) || _desktop);
 
   @override
   Widget build(BuildContext context) {
