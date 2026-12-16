@@ -37,16 +37,20 @@ class ScrollReveal {
     }
   }
 
+  void hide() {
+    _rest?.cancel();
+    if (reduceMotion) {
+      _shown.value = 0;
+    } else {
+      _shown.reverse();
+    }
+  }
+
   /// Hides after [restAfter], unless [held] then says it is still in use.
   void restSoon(bool Function() held) {
     _rest?.cancel();
     _rest = Timer(restAfter, () {
-      if (held()) return;
-      if (reduceMotion) {
-        _shown.value = 0;
-      } else {
-        _shown.reverse();
-      }
+      if (!held()) hide();
     });
   }
 

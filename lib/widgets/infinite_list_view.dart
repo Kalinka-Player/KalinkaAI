@@ -651,7 +651,9 @@ class _InfiniteListViewState<T> extends State<InfiniteListView<T>> {
   Widget _stateSliver(Widget body) =>
       SliverList.list(children: [?widget.header, body]);
 
-  Widget _withScrollbar(Widget list) {
+  /// [inTail] for an indexed list, whose index stands in for these except
+  /// in a long run after its letters: whether the list is in that run.
+  Widget _withScrollbar(Widget list, {bool? inTail}) {
     if (widget.fastScroll && FastScroller.wanted(context)) {
       final label = widget.fastScrollLabel;
       return FastScroller(
@@ -663,11 +665,28 @@ class _InfiniteListViewState<T> extends State<InfiniteListView<T>> {
             ? null
             : (index) => index < _items.length ? label(_items[index]) : null,
         padding: widget.fastScrollPadding,
+        active: inTail ?? true,
         child: list,
       );
     }
+    // The platform's own scrollbar, which an index turns off.
+    final desktop = switch (Theme.of(context).platform) {
+      TargetPlatform.linux ||
+      TargetPlatform.macOS ||
+      TargetPlatform.windows => true,
+      _ => false,
+    };
+    if (inTail == true && desktop) {
+      return Scrollbar(controller: _controller, child: list);
+    }
     return list;
   }
+
+  /// The run after the letters is long enough to want a thumb of its own.
+  bool get _longTail =>
+      _alphabetEnded &&
+      (_total >= 0 ? _total : _items.length) - _sections.last.start >=
+          AlphabeticalList.minimumItems;
 
   @override
   Widget build(BuildContext context) {
@@ -853,6 +872,9 @@ class _InfiniteListViewState<T> extends State<InfiniteListView<T>> {
         },
         hasMore: _hasMore && !_loadMoreFailed && !_alphabetEnded,
         headings: widget.alphabetHeadings,
+        tailScrollbar: _longTail
+            ? (list, active) => _withScrollbar(list, inTail: active)
+            : null,
       );
     }
 

@@ -59,6 +59,7 @@ class AlphabeticalList extends StatefulWidget {
     required this.loadIndex,
     required this.hasMore,
     this.headings = true,
+    this.tailScrollbar,
     this.header,
     this.footer,
   });
@@ -99,6 +100,10 @@ class AlphabeticalList extends StatefulWidget {
   /// Whether a list heads each letter; false runs on through them, under
   /// headings the rows carry themselves.
   final bool headings;
+
+  /// Wraps the list in the thumb or scrollbar that serves a long run after
+  /// the letters, [active] while the list is in that run.
+  final Widget Function(Widget list, bool active)? tailScrollbar;
   final Widget? header;
   final Widget? footer;
 
@@ -126,11 +131,17 @@ class _AlphabeticalListState extends State<AlphabeticalList>
   bool _overlaid = false;
   late final _reveal = ScrollReveal(vsync: this);
 
+  /// The list is in the run after the letters, which [AlphabeticalList.tailScrollbar]
+  /// then serves; kept across its wrapper coming and going.
+  final _inTail = ValueNotifier(false);
+  final _scrollKey = GlobalKey();
+
   @override
   void initState() {
     super.initState();
     widget.controller.addListener(_onScroll);
     FocusManager.instance.addHighlightModeListener(_highlightModeChanged);
+    _current.addListener(_syncTail);
     _scheduleSync();
   }
 
@@ -138,14 +149,29 @@ class _AlphabeticalListState extends State<AlphabeticalList>
     if (!mounted || !_rail.hasFocus) return;
     setState(() {});
     _showWhileDriven();
+    _syncTail();
   }
 
   void _onScroll() {
     _scheduleSync();
-    if (_overlaid) {
+    if (_overlaid && !_inTail.value) {
       _reveal.show();
       _restSoon();
     }
+  }
+
+  /// On a phone, where the thumb would lie over the index, the index steps
+  /// aside for it unless in use.
+  void _syncTail() {
+    final sections = widget.sections;
+    final tail =
+        widget.tailScrollbar != null &&
+        sections.isNotEmpty &&
+        sections.last.label == AlphabetSection.tracks &&
+        _current.value >= sections.length - 1 &&
+        !(_overlaid && (_driven || _scrubbing));
+    _inTail.value = tail;
+    if (tail && _overlaid) _reveal.hide();
   }
 
   void _restSoon() => _reveal.restSoon(() => _scrubbing || _driven);
@@ -186,6 +212,7 @@ class _AlphabeticalListState extends State<AlphabeticalList>
     FocusManager.instance.removeHighlightModeListener(_highlightModeChanged);
     _rail.dispose();
     _current.dispose();
+    _inTail.dispose();
     _touchAt.dispose();
     _reveal.dispose();
     super.dispose();
@@ -227,6 +254,8 @@ class _AlphabeticalListState extends State<AlphabeticalList>
     _syncScheduled = true;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _syncScheduled = false;
+      // Again whenever [_current] changes below.
+      if (mounted) _syncTail();
       if (!mounted ||
           widget.sections.isEmpty ||
           !widget.controller.hasClients) {
@@ -431,10 +460,18 @@ class _AlphabeticalListState extends State<AlphabeticalList>
     if (widget.footer != null) {
       slivers.add(SliverToBoxAdapter(child: widget.footer));
     }
-    final scroll = Listener(
-      onPointerDown: (_) => _pointerScrolling = true,
-      onPointerSignal: (_) => _pointerScrolling = true,
-      child: widget.buildScroll(SliverMainAxisGroup(slivers: slivers)),
+    final scroll = ValueListenableBuilder<bool>(
+      valueListenable: _inTail,
+      child: KeyedSubtree(
+        key: _scrollKey,
+        child: Listener(
+          onPointerDown: (_) => _pointerScrolling = true,
+          onPointerSignal: (_) => _pointerScrolling = true,
+          child: widget.buildScroll(SliverMainAxisGroup(slivers: slivers)),
+        ),
+      ),
+      builder: (context, active, list) =>
+          widget.tailScrollbar?.call(list!, active) ?? list!,
     );
     final rail = Focus(
       focusNode: _rail,
@@ -446,6 +483,7 @@ class _AlphabeticalListState extends State<AlphabeticalList>
         if (!mounted) return;
         setState(() {});
         _showWhileDriven();
+        _syncTail();
       },
       child: ValueListenableBuilder<int>(
         valueListenable: _current,
@@ -668,6 +706,7 @@ class _AlphabeticalListState extends State<AlphabeticalList>
               _touchAt.value = null;
               _scrubbing = false;
               if (narrow) _restSoon();
+              _syncTail();
             }
 
             final letters = Column(
@@ -721,6 +760,7 @@ class _AlphabeticalListState extends State<AlphabeticalList>
               excludeFromSemantics: true,
               onVerticalDragDown: (d) {
                 _scrubbing = true;
+                _syncTail();
                 if (narrow) _reveal.show();
                 scrub(d.localPosition.dy, starting: true);
               },
