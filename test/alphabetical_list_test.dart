@@ -118,6 +118,7 @@ Widget _lettered(
 Widget _folder(int folders, int tracks, {List<int>? requests}) => MaterialApp(
   home: Scaffold(
     body: InfiniteListView<String>(
+      fastScroll: true,
       alphabetHeadings: false,
       alphabetLabel: (name) =>
           name.startsWith('track') ? AlphabetSection.tracks : name[0],
@@ -841,4 +842,58 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.bySemanticsLabel('Alphabet index'), findsNothing);
   });
+
+  testWidgets(
+    "on a phone the thumb takes over in a folder's long run of tracks",
+    (tester) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(390, 844);
+      addTearDown(tester.view.reset);
+      final thumb = find.byKey(const ValueKey('fast-scroll-thumb'));
+      await tester.pumpWidget(_folder(40, 300));
+      await tester.pumpAndSettle();
+      await _scrollBy(tester, 200);
+      expect(_railShown(tester), 1);
+      expect(thumb, findsNothing);
+
+      await tester.scrollUntilVisible(
+        find.text('track 10'),
+        600,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await _scrollBy(tester, 200);
+      await tester.pump(const Duration(milliseconds: 400));
+      expect(_railShown(tester), 0);
+      expect(thumb.hitTestable(), findsOneWidget);
+
+      tester
+          .state<ScrollableState>(find.byType(Scrollable).first)
+          .position
+          .jumpTo(0);
+      await tester.pump();
+      await _scrollBy(tester, 100);
+      expect(thumb, findsNothing);
+      expect(_railShown(tester), 1);
+    },
+  );
+
+  testWidgets(
+    "on a desktop a folder's long run of tracks has its scrollbar back",
+    (tester) async {
+      await tester.pumpWidget(_folder(40, 300));
+      await tester.pumpAndSettle();
+      expect(find.byType(Scrollbar), findsNothing);
+
+      await tester.scrollUntilVisible(
+        find.text('track 10'),
+        600,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await tester.pump();
+      expect(find.byType(Scrollbar), findsOneWidget);
+      // Beside it, the index stays to jump back to the folders.
+      expect(_railSlot('A').hitTestable(), findsOneWidget);
+    },
+    variant: TargetPlatformVariant.only(TargetPlatform.linux),
+  );
 }

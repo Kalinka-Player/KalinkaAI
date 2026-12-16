@@ -68,6 +68,9 @@ class FastScroller extends StatefulWidget {
 
   /// Keeps the thumb's track clear of what is pinned over the list.
   final EdgeInsets padding;
+
+  /// False keeps the thumb away unless held, where an index stands in for it.
+  final bool active;
   final Widget child;
 
   const FastScroller({
@@ -79,6 +82,7 @@ class FastScroller extends StatefulWidget {
     this.onReach,
     this.labelAt,
     this.padding = EdgeInsets.zero,
+    this.active = true,
   });
 
   /// Whether lists here get one: Android's have no scrollbar to drag.
@@ -117,6 +121,9 @@ class _FastScrollerState extends State<FastScroller>
       old.controller.removeListener(_onScroll);
       widget.controller.addListener(_onScroll);
     }
+    // Taken over from an index, which is where the list just moved.
+    if (widget.active && !old.active) _onScroll();
+    if (!widget.active && !_held) _reveal.hide();
     // Once what the thumb asked for is laid out, take the list on to it.
     if (_fraction != null && widget.loaded != old.loaded) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -165,7 +172,7 @@ class _FastScrollerState extends State<FastScroller>
 
   void _onScroll() {
     final position = _position;
-    if (position == null || !_long(position)) return;
+    if (!widget.active || position == null || !_long(position)) return;
     _reveal.show();
     if (!_held) _restSoon();
   }
@@ -307,7 +314,8 @@ class _FastScrollerState extends State<FastScroller>
   Widget _thumb(double trackHeight, Widget handle) {
     final position = _position;
     // Kept while held, so the drag is never dropped under the finger.
-    if (position == null || (!_held && (_reveal.hidden || !_long(position)))) {
+    if (position == null ||
+        (!_held && (!widget.active || _reveal.hidden || !_long(position)))) {
       return const SizedBox.shrink();
     }
     final travel = math.max(0.0, trackHeight - _thumbHeight);
