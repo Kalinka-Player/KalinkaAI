@@ -169,9 +169,9 @@ final _listings = <String, List<BrowseItem>>{
     for (var i = 0; i < 130; i++)
       _folder('${String.fromCharCode(65 + i ~/ 5)}${i % 5}'),
   ],
-  // Too few folders for the alphabet index, A0 to E4.
+  // Too few folders for the alphabet index, A0 to B4.
   _idOf('Loose'): [
-    for (var i = 0; i < 25; i++)
+    for (var i = 0; i < 10; i++)
       _folder('${String.fromCharCode(65 + i ~/ 5)}${i % 5}'),
     for (var i = 0; i < 80; i++) _track('l$i', 'Loose $i'),
   ],
