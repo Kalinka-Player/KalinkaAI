@@ -193,10 +193,10 @@ class ServerSettingsBody extends ConsumerWidget {
   }
 }
 
-/// Experimental: tries the WebAssembly (skwasm) renderer instead of the
-/// default JavaScript (CanvasKit) one. Off by default — skwasm still has
-/// rendering quirks on some browsers. The choice is fixed for a page load,
-/// so flipping it reloads the page.
+/// WebAssembly (skwasm) renderer, on by default; off falls back to the
+/// JavaScript (CanvasKit) one, for browsers where skwasm still has
+/// rendering quirks. The choice is fixed for a page load, so flipping it
+/// reloads the page.
 class _UseWebAssemblyRow extends StatelessWidget {
   const _UseWebAssemblyRow();
 
@@ -205,8 +205,8 @@ class _UseWebAssemblyRow extends StatelessWidget {
     return SettingsRow(
       label: 'Use WebAssembly',
       sublabel:
-          'Experimental rendering engine, generally faster but with the '
-          'occasional visual glitch. Reloads the page.',
+          'Faster rendering engine, with the occasional visual glitch. '
+          'Turn off to use JavaScript instead. Reloads the page.',
       status: compiledToWasm
           ? 'Currently running **WebAssembly** (skwasm).'
           : 'Currently running **JavaScript** (CanvasKit).',
