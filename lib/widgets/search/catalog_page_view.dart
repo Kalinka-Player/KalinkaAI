@@ -679,9 +679,7 @@ class _CatalogPageViewState extends ConsumerState<CatalogPageView> {
     bool numberedInFolder(BrowseItem item) =>
         page.folderLayout && item.track != null;
 
-    final alphabet = page.folderLayout || previewShelves
-        ? null
-        : libraryAlphabetFor(listing.id);
+    final alphabet = previewShelves ? null : libraryAlphabetFor(listing.id);
 
     InfiniteListView<BrowseItem> listOf(
       Widget? head, {
@@ -717,6 +715,8 @@ class _CatalogPageViewState extends ConsumerState<CatalogPageView> {
           : null,
       fastScroll: !previewShelves,
       alphabetLabel: alphabet,
+      // A folder heads its folders and tracks, not each letter.
+      alphabetHeadings: !page.folderLayout,
       fastScrollLabel: page.folderLayout ? _initialOf : null,
       fastScrollPadding: EdgeInsets.only(
         // Without the chrome, the actions are held over the list instead.

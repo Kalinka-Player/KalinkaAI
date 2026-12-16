@@ -113,6 +113,30 @@ Widget _lettered(
   ),
 );
 
+/// A folder of [folders] subfolders, three to an initial, then [tracks]
+/// tracks, fetched 30 at a time, noting each [requests] offset.
+Widget _folder(int folders, int tracks, {List<int>? requests}) => MaterialApp(
+  home: Scaffold(
+    body: InfiniteListView<String>(
+      alphabetHeadings: false,
+      alphabetLabel: (name) =>
+          name.startsWith('track') ? AlphabetSection.tracks : name[0],
+      fetchChunk: (offset, limit) async {
+        requests?.add(offset);
+        final all = [
+          for (var i = 0; i < folders; i++) '${_alphabet[i ~/ 3]} $i',
+          for (var i = 0; i < tracks; i++) 'track $i',
+        ];
+        return ItemChunk(
+          total: all.length,
+          items: all.skip(offset).take(limit).toList(),
+        );
+      },
+      itemBuilder: (_, name, _, _) => SizedBox(height: 80, child: Text(name)),
+    ),
+  ),
+);
+
 /// How far shown the index lying over a phone's list is.
 double _railShown(WidgetTester tester) => tester
     .widget<Opacity>(
@@ -161,6 +185,32 @@ void main() {
       );
     },
   );
+
+  test('My Library folders index their subfolders, then their tracks', () {
+    final label = libraryAlphabetFor('kalinka:localfiles:catalog:folder.x')!;
+    expect(libraryAlphabetFor('kalinka:localfiles:catalog:files'), isNotNull);
+    expect(libraryAlphabetFor('kalinka:drives:catalog:folder.x'), isNull);
+    final folder = BrowseItem(
+      id: 'kalinka:localfiles:catalog:folder.y',
+      name: '1984 Live',
+      canAdd: true,
+      canBrowse: true,
+      catalog: Catalog(
+        id: 'kalinka:localfiles:catalog:folder.y',
+        title: '1984 Live',
+        previewConfig: Preview(type: PreviewType.folder),
+      ),
+    );
+    final track = BrowseItem(
+      id: 'kalinka:localfiles:track:1',
+      name: 'Avalon',
+      canAdd: true,
+      canBrowse: false,
+      track: Track(id: '1', title: 'Avalon', duration: 250),
+    );
+    expect(label(folder), '#');
+    expect(label(track), AlphabetSection.tracks);
+  });
 
   testWidgets('My Library album grid reaches the index with a TV remote', (
     tester,
@@ -762,5 +812,33 @@ void main() {
     await tester.pumpWidget(_lettered(78, key: const Key('list')));
     await tester.pumpAndSettle();
     expect(find.widgetWithText(ShelfHeading, 'A'), findsOneWidget);
+  });
+
+  testWidgets(
+    "a folder's index ends with a note for its tracks, paging no further",
+    (tester) async {
+      final requests = <int>[];
+      await tester.pumpWidget(_folder(40, 2000, requests: requests));
+      await tester.pumpAndSettle();
+      expect(requests, [0]);
+      expect(find.text('…'), findsOneWidget);
+
+      await tester.tap(_railSlot('A'));
+      await tester.pumpAndSettle();
+      expect(requests, [0, 30]);
+      expect(find.text('…'), findsNothing);
+      expect(find.byType(ShelfHeading), findsNothing);
+
+      await tester.tap(_railSlot('Tracks'));
+      await tester.pumpAndSettle();
+      expect(_selectedLetter(tester), 'Tracks');
+      expect(tester.getTopLeft(find.text('track 0')).dy, closeTo(0, 1));
+    },
+  );
+
+  testWidgets('a folder is indexed by its subfolders alone', (tester) async {
+    await tester.pumpWidget(_folder(25, 60));
+    await tester.pumpAndSettle();
+    expect(find.bySemanticsLabel('Alphabet index'), findsNothing);
   });
 }
