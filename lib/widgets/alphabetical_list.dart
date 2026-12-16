@@ -18,6 +18,17 @@ class AlphabetSection {
   final int start;
   final String? label;
 
+  /// Labels the run after the letters: a folder's own tracks, which follow
+  /// its subfolders by file name. The index ends with a note for it.
+  static const tracks = '\u266A';
+
+  /// How the index names [label] to a screen reader.
+  static String spoken(String? label) => switch (label) {
+    tracks => 'Tracks',
+    null => '#',
+    final String text => text,
+  };
+
   /// Where the section begins: its heading in a list, the top of the row
   /// holding its first item in a grid.
   final anchor = GlobalKey();
@@ -47,6 +58,7 @@ class AlphabeticalList extends StatefulWidget {
     required this.railPadding,
     required this.loadIndex,
     required this.hasMore,
+    this.headings = true,
     this.header,
     this.footer,
   });
@@ -83,6 +95,10 @@ class AlphabeticalList extends StatefulWidget {
   final EdgeInsets railPadding;
   final ValueChanged<bool> loadIndex;
   final bool hasMore;
+
+  /// Whether a list heads each letter; false runs on through them, under
+  /// headings the rows carry themselves.
+  final bool headings;
   final Widget? header;
   final Widget? footer;
 
@@ -362,18 +378,17 @@ class _AlphabeticalListState extends State<AlphabeticalList>
     final columns = widget.columns;
     // A grid runs on through the letters: a heading would leave each
     // letter's last row short.
-    final headed = columns == 1;
+    final headed = widget.headings && columns == 1;
     final rows = (widget.count / columns).ceil();
     final slivers = <Widget>[
       if (widget.header != null) SliverToBoxAdapter(child: widget.header),
     ];
     for (var i = 0; i < sections.length; i++) {
       final section = sections[i];
-      if (!headed) {
-        slivers.add(
-          SliverToBoxAdapter(child: SizedBox.shrink(key: section.anchor)),
-        );
-      } else if (section.label case final label?) {
+      final heading = headed && section.label != AlphabetSection.tracks
+          ? section.label
+          : null;
+      if (heading case final label?) {
         slivers.add(
           SliverToBoxAdapter(
             child: Padding(
@@ -385,6 +400,10 @@ class _AlphabeticalListState extends State<AlphabeticalList>
               ),
             ),
           ),
+        );
+      } else if (!headed || section.label != null) {
+        slivers.add(
+          SliverToBoxAdapter(child: SizedBox.shrink(key: section.anchor)),
         );
       }
       // A row holding where the next letter starts goes with that letter.
@@ -402,7 +421,7 @@ class _AlphabeticalListState extends State<AlphabeticalList>
               context,
               first,
               math.min(widget.count, first + columns),
-              headed ? row == 0 : from + row == 0,
+              heading != null ? row == 0 : from + row == 0,
               _item,
             );
           },
@@ -496,7 +515,10 @@ class _AlphabeticalListState extends State<AlphabeticalList>
       ),
       child: IgnorePointer(
         child: ExcludeSemantics(
-          child: ScrubBubble(widget.sections[_selected].label ?? '#'),
+          child: switch (widget.sections[_selected].label) {
+            AlphabetSection.tracks => const ScrubBubble.icon(_tracksIcon),
+            final label => ScrubBubble(label ?? '#'),
+          },
         ),
       ),
     );
@@ -517,16 +539,16 @@ class _AlphabeticalListState extends State<AlphabeticalList>
     final driven = _driven;
     return Semantics(
       label: 'Alphabet index',
-      value: widget.sections[selected].label,
+      value: AlphabetSection.spoken(widget.sections[selected].label),
       onIncrease: selected + 1 < widget.sections.length
           ? () => _selectLetter(selected + 1)
           : null,
       increasedValue: selected + 1 < widget.sections.length
-          ? widget.sections[selected + 1].label
+          ? AlphabetSection.spoken(widget.sections[selected + 1].label)
           : null,
       onDecrease: selected > _first ? () => _selectLetter(selected - 1) : null,
       decreasedValue: selected > _first
-          ? widget.sections[selected - 1].label
+          ? AlphabetSection.spoken(widget.sections[selected - 1].label)
           : null,
       child: SizedBox(
         width: AlphabeticalList._railWidth(context),
@@ -746,15 +768,18 @@ class _AlphabeticalListState extends State<AlphabeticalList>
   Widget _railLetter(int index, double fontSize) {
     final active = index == _selected;
     final label = widget.sections[index].label ?? '#';
+    final color = active
+        ? KalinkaColors.textPrimary
+        : KalinkaColors.textSecondary;
     // Tracking only pushes a lone initial off the centre of its slot.
     final style = KalinkaTextStyles.sectionLabel.copyWith(
       letterSpacing: 0,
-      color: active ? KalinkaColors.textPrimary : KalinkaColors.textSecondary,
+      color: color,
     );
     return Semantics(
       button: true,
       selected: active,
-      label: label,
+      label: AlphabetSection.spoken(label),
       excludeSemantics: true,
       onTap: () => _selectLetter(index),
       child: Container(
@@ -773,14 +798,17 @@ class _AlphabeticalListState extends State<AlphabeticalList>
                 ? Duration.zero
                 : const Duration(milliseconds: 90),
             tween: Tween(end: fontSize),
-            builder: (_, size, _) =>
-                Text(label, style: style.copyWith(fontSize: size)),
+            builder: (_, size, _) => label == AlphabetSection.tracks
+                ? Icon(_tracksIcon, size: size, color: color)
+                : Text(label, style: style.copyWith(fontSize: size)),
           ),
         ),
       ),
     );
   }
 }
+
+const _tracksIcon = Icons.music_note_rounded;
 
 /// The list's arrows keep the handling around it. Right that leaves focus
 /// where it was then reaches the index lying over the list's edge, which is
