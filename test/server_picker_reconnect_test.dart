@@ -284,7 +284,7 @@ void main() {
     final before = server.probes;
     tester
         .widget<NetworkSetupPanel>(find.byType(NetworkSetupPanel))
-        .onReconnect!();
+        .onReconnect!(Uri.parse('http://kalinka.local:8000'));
     await _settle(tester);
     expect(server.probes, before + 1);
     expect(container.read(connectionSettingsProvider).address, address);

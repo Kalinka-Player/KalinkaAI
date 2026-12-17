@@ -6,6 +6,7 @@ import '../data_model/kalinka_ws_api.dart' show QueueCommand;
 import '../providers/app_state_provider.dart';
 import '../providers/connection_state_provider.dart';
 import '../providers/kalinka_ws_api_provider.dart';
+import '../providers/playback_failure_provider.dart';
 import '../theme/app_theme.dart';
 import '../utils/haptics.dart';
 import '../utils/playback_utils.dart';
@@ -596,9 +597,8 @@ class _NowPlayingHeaderDelegate extends SliverPersistentHeaderDelegate {
 ///
 /// The label tracks the player state: PLAYING / PAUSED / READY / CAN'T PLAY.
 /// Buffering never replaces the label — it holds the last stable value so the
-/// header doesn't strobe on a flaky connection. A failed track does show,
-/// because it persists until someone acts on it, and it is the one state the
-/// transport controls deliberately don't advertise.
+/// header doesn't strobe on a flaky connection. Keep the failure label
+/// consistent with the reason on Play after a stop or a queue edit.
 class _NowPlayingHeaderContent extends ConsumerStatefulWidget {
   final QueueColumns columns;
 
@@ -620,9 +620,10 @@ class _NowPlayingHeaderContentState
       case PlayerStateType.paused:
         return 'PAUSED';
       case PlayerStateType.stopped:
-        return 'READY';
       case PlayerStateType.error:
-        return "CAN'T PLAY";
+        return ref.watch(currentPlaybackFailedProvider)
+            ? "CAN'T PLAY"
+            : 'READY';
       case PlayerStateType.buffering:
       case null:
         return null;

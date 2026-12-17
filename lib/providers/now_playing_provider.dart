@@ -10,16 +10,9 @@ import 'source_modules_provider.dart';
 /// The track the output is on: the queue's current entry, or the plugin's own
 /// while one plays exclusively (its track is not in the queue). Null once the
 /// queue is emptied — the state's currentTrack is sticky, the queue is not.
-final nowPlayingTrackProvider = Provider<Track?>((ref) {
-  final queue = ref.watch(playQueueStateStoreProvider);
-  final current = queue.playbackState.currentTrack;
-  if (queue.playbackControl.isExclusive) return current;
-  final index = queue.playbackState.index ?? 0;
-  if (index >= 0 && index < queue.trackList.length) {
-    return queue.trackList[index];
-  }
-  return queue.trackList.isNotEmpty ? current : null;
-});
+final nowPlayingTrackProvider = Provider<Track?>(
+  (ref) => ref.watch(playQueueStateStoreProvider).nowPlayingTrack,
+);
 
 /// Receiver metadata may carry entity ids without offering a catalogue.
 /// Resolve each link against its own source's declared capabilities.

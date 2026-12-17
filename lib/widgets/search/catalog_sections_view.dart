@@ -5,10 +5,15 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../data_model/browse_filters.dart';
 import '../../data_model/data_model.dart';
+import '../../providers/box_control_provider.dart';
 import '../../providers/catalog_section_provider.dart';
+import '../../providers/pinned_catalogs_provider.dart';
 import '../../providers/search_session_provider.dart';
+import '../../providers/shelf_preview_provider.dart';
 import '../../theme/app_theme.dart';
 import '../browse_rows_shimmer.dart';
+import '../home/home_preview_layout.dart';
+import '../home/home_preview_switch.dart';
 import '../home/preview_shelf.dart';
 import '../pull_to_refresh.dart';
 import '../search_cards/browse_item_rows.dart';
@@ -26,22 +31,51 @@ const _trackPreviewLimit = 5;
 /// the cards in view.
 const _coverPreviewLimit = 12;
 
+// My Library declares its shelves up front as image previews. Only a
+// shelf discovered among ordinary grid cards needs a carousel hint.
+bool _isBrowsableShelf(BrowseItem item) =>
+    item.canBrowse &&
+    (item.catalog?.role == CatalogRole.discovery ||
+        item.catalog?.role == CatalogRole.library);
+
+/// A catalog supplied by the listing itself can ask for a preview on this
+/// page. Other carousels, such as a source's featured card, stay links.
+bool previewsInPlace(BrowseItem item, {BrowseFilterQuery? query}) {
+  final catalog = item.catalog;
+  if (catalog == null ||
+      !_isBrowsableShelf(item) ||
+      catalog.previewConfig?.type != PreviewType.carousel) {
+    return false;
+  }
+  // A result returned by the parent is still a destination when its own
+  // listing can't apply the parent's filter. Leave it as an ordinary card.
+  return query == null ||
+      query.isEmpty ||
+      query.isHonouredBy(_shelfFilters(item, catalog));
+}
+
+BrowseFilterCapabilities _shelfFilters(BrowseItem section, Catalog catalog) =>
+    BrowseFilterCapabilities.fromSpecs(catalog.filters, catalogId: section.id);
+
 /// Albums, artists and playlists, which a shelf shows as covers.
 bool _coverKind(BrowseType type) =>
     type == BrowseType.album ||
     type == BrowseType.artist ||
     type == BrowseType.playlist;
 
-/// Whether a shelf of [catalog] shows covers on a sideways rail, as a pinned
-/// Cards preview does, rather than rows: by what it holds, whatever layout
-/// its source suggests. Where the catalog does not say, its first item does;
-/// null until that has loaded.
+/// Prefer the declared content type. An untyped carousel can mix kinds.
+/// For other untyped shelves, wait for the first item to decide.
 bool? _coverShelf(Catalog catalog, [List<BrowseItem>? items]) =>
     switch (catalog.previewConfig?.contentType) {
       PreviewContentType.album ||
       PreviewContentType.artist ||
       PreviewContentType.playlist => true,
-      PreviewContentType.track || PreviewContentType.catalog => false,
+      PreviewContentType.track => false,
+      PreviewContentType.catalog =>
+        catalog.previewConfig?.type == PreviewType.carousel,
+      // An explicitly mixed carousel keeps the source's order, even when
+      // a track happens to come first.
+      _ when catalog.previewConfig?.type == PreviewType.carousel => true,
       _ =>
         items == null || items.isEmpty
             ? null
@@ -268,10 +302,7 @@ _ShelfPlan? _plan(BrowseItem section, BrowseFilterQuery query, int revision) {
   if (catalog == null) return null;
   // Built from what this shelf declared, never the page's: a constraint the
   // shelf cannot honour is dropped here rather than refused by its source.
-  final capabilities = BrowseFilterCapabilities.fromSpecs(
-    catalog.filters,
-    catalogId: section.id,
-  );
+  final capabilities = _shelfFilters(section, catalog);
   if (!query.isHonouredBy(capabilities)) return null;
   return (
     section: section,
@@ -279,9 +310,9 @@ _ShelfPlan? _plan(BrowseItem section, BrowseFilterQuery query, int revision) {
     request: (
       id: section.id,
       filter: query.encoded(capabilities),
-      // Enough for a rail wherever it may be one; rows are trimmed to their
-      // own limit once loaded.
-      limit: _coverShelf(catalog) == false
+      // Respect a discovery preview's limit: going past it may require
+      // fetching the full list. Other cover rails ask for at least a dozen.
+      limit: previewsInPlace(section) || _coverShelf(catalog) == false
           ? _rowLimit(catalog)
           : math.max(_rowLimit(catalog), _coverPreviewLimit),
       revision: revision,
@@ -289,9 +320,8 @@ _ShelfPlan? _plan(BrowseItem section, BrowseFilterQuery query, int revision) {
   );
 }
 
-/// A page's shelves stacked in place, for a page whose own listing follows
-/// them in the same scroll. An empty shelf takes no room; none offers View
-/// all, which would narrow a listing these shelves are not.
+/// Shelves in a page's own scroll. A browsable shelf opens under its own
+/// id, so two shelves of the same kind can each have a View All.
 class SectionShelves extends StatelessWidget {
   final List<BrowseItem> sections;
 
@@ -308,7 +338,7 @@ class SectionShelves extends StatelessWidget {
   /// shows until its answer lands; one that fails says so in its own space.
   static Future<void> refresh(
     WidgetRef ref,
-    List<BrowseItem> sections, [
+    Iterable<BrowseItem> sections, [
     BrowseFilterQuery query = const BrowseFilterQuery(),
   ]) => Future.wait([
     for (final section in sections)
@@ -352,6 +382,23 @@ class _SectionShelf extends ConsumerWidget {
     final type = CatalogPage.typeOf(section);
     final navigation = BrowseNavigationScope.maybeOf(context);
     final visit = visitOf(context, ref);
+    final adaptive =
+        _isBrowsableShelf(section) &&
+        _coverShelf(catalog) == true &&
+        (catalog.previewConfig?.aspectRatio ?? 1) == 1;
+    final size = adaptive
+        ? ref.watch(
+                shelfPreviewsProvider.select((sizes) => sizes[section.id]),
+              ) ??
+              HomePreviewType.automatic
+        : HomePreviewType.automatic;
+    final canChoose =
+        adaptive &&
+        ref.watch(
+          serverStorageKeyProvider.select(
+            (server) => server?.confirmed == true,
+          ),
+        );
     void openSection() {
       final page = CatalogPage.fromItem(
         section,
@@ -364,7 +411,11 @@ class _SectionShelf extends ConsumerWidget {
     Preview covers(int count) => Preview(
       type: PreviewType.imageText,
       itemsCount: count,
-      cardSize: catalog.previewConfig?.cardSize,
+      cardSize: switch (size) {
+        HomePreviewType.preview => CardSize.small,
+        HomePreviewType.large => CardSize.large,
+        _ => catalog.previewConfig?.cardSize,
+      },
       aspectRatio: catalog.previewConfig?.aspectRatio,
     );
 
@@ -383,6 +434,9 @@ class _SectionShelf extends ConsumerWidget {
       // and the filters that could undo it, stay usable.
       error: (_, _) => _Shelf(
         title: title,
+        onViewAll: navigation != null && previewsInPlace(section)
+            ? openSection
+            : null,
         child: Text(
           'Could not load',
           style: KalinkaTextStyles.trackRowSubtitle.copyWith(
@@ -392,6 +446,14 @@ class _SectionShelf extends ConsumerWidget {
       ),
       data: (list) {
         if (list.items.isEmpty) {
+          // A shelf in the listing is also its catalog's only link. Keep
+          // it accessible even when the library has no favourites yet.
+          if (previewsInPlace(section)) {
+            return Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 16),
+              child: BrowseItemRows.buildRow(section),
+            );
+          }
           WidgetsBinding.instance.addPostFrameCallback(
             (_) => onEmpty(shelf.request),
           );
@@ -409,18 +471,40 @@ class _SectionShelf extends ConsumerWidget {
         ];
         return _Shelf(
           title: title,
-          count: list.total,
+          action: canChoose
+              ? PreviewSizeSwitch(
+                  key: ValueKey(section.id),
+                  id: section.id,
+                  title: title,
+                  selected: size,
+                  choices: shelfPreviewChoices,
+                  onSelected: (next) => ref
+                      .read(shelfPreviewsProvider.notifier)
+                      .set(section.id, next),
+                )
+              : null,
+          // A partial discovery shelf can advertise one more item simply
+          // to indicate that View All continues on another upstream page.
+          count:
+              catalog.role == CatalogRole.discovery &&
+                  previewsInPlace(section) &&
+                  list.total > list.items.length
+              ? null
+              : list.total,
           onViewAll: navigation != null && section.canBrowse
               ? openSection
               : type == null || onViewAll == null || list.total <= shown.length
               ? null
               : () => onViewAll!(type),
+          // Cover frames already contribute half the gap on each side.
+          childInset: cover ? 16 - homeAlbumInset : 16,
           child: cover
-              ? PreviewShelf(
+              ? _ShelfCovers(
                   items: shown,
+                  sectionId: section.id,
                   preview: covers(shown.length),
-                  storageId: section.id,
-                  onOpenItem: (item) => openBrowsable(context, ref, item),
+                  adaptive: adaptive,
+                  onOpen: (item) => openBrowsable(context, ref, item),
                 )
               : BrowseItemRows(
                   items: shown,
@@ -432,16 +516,88 @@ class _SectionShelf extends ConsumerWidget {
   }
 }
 
+/// Small always uses the compact rail. Automatic can promote that same rail
+/// to Home's large layout without changing the browse request.
+class _ShelfCovers extends StatelessWidget {
+  final List<BrowseItem> items;
+  final String sectionId;
+  final Preview preview;
+  final bool adaptive;
+  final ValueChanged<BrowseItem> onOpen;
+
+  const _ShelfCovers({
+    required this.items,
+    required this.sectionId,
+    required this.preview,
+    required this.adaptive,
+    required this.onOpen,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    // The rail extends into the page gutters for sideways scrolling.
+    final rail = Padding(
+      padding: const EdgeInsets.symmetric(horizontal: homeAlbumInset),
+      child: PreviewShelf(
+        items: items,
+        preview: preview,
+        storageId: sectionId,
+        onOpenItem: onOpen,
+      ),
+    );
+    if (!adaptive || preview.cardSize == CardSize.small) return rail;
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final width = constraints.maxWidth;
+        final scale = MediaQuery.textScalerOf(context).scale(14) / 14;
+        if (width < 800 * scale) return rail;
+        if (preview.cardSize != CardSize.large &&
+            !_fitsMoreMixes(context, width)) {
+          return rail;
+        }
+        return AdaptiveAlbumPreview(
+          items: items,
+          wide: true,
+          large: true,
+          storageId: sectionId,
+          onOpen: onOpen,
+        );
+      },
+    );
+  }
+
+  // Promote an unhinted mix shelf only when the collage can show every
+  // fetched mix and the compact rail would need scrolling.
+  bool _fitsMoreMixes(BuildContext context, double width) {
+    if (!items.every((item) => item.hasPlayableCover)) return false;
+    if (items.length <= PreviewShelf.compactCapacity(context, width)) {
+      return false;
+    }
+    final collage = homeAlbumLayout(
+      width: width,
+      captionExtent: homeAlbumCaptionExtent(context),
+      count: items.length,
+      wide: true,
+      large: true,
+    );
+    return collage.count == items.length;
+  }
+}
+
 /// One shelf: its heading, then whatever stands in for its items.
 class _Shelf extends StatelessWidget {
   final String title;
+  final Widget? action;
   final int? count;
   final VoidCallback? onViewAll;
   final Widget child;
+  final double childInset;
 
   const _Shelf({
     required this.title,
+    this.action,
     required this.child,
+    this.childInset = 16,
     this.count,
     this.onViewAll,
   });
@@ -449,17 +605,25 @@ class _Shelf extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 21, 16, 0),
+      // The preview button's 48dp tap target supplies its own spacing.
+      padding: EdgeInsets.only(top: action == null ? 21 : 8),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          ShelfHeading(
-            title: title.toUpperCase(),
-            count: count,
-            onViewAll: onViewAll,
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 16),
+            child: ShelfHeading(
+              title: title.toUpperCase(),
+              action: action,
+              count: count,
+              onViewAll: onViewAll,
+            ),
           ),
-          const SizedBox(height: 10),
-          child,
+          if (action == null) const SizedBox(height: 10),
+          Padding(
+            padding: EdgeInsets.symmetric(horizontal: childInset),
+            child: child,
+          ),
         ],
       ),
     );

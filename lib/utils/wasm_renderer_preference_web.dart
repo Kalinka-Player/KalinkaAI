@@ -4,14 +4,11 @@ import 'package:web/web.dart' as web;
 /// — keep the key in sync with the one there.
 const _storageKey = 'kalinka.useWasm';
 
+/// On unless set to '0'.
 bool get useWasmPreference =>
-    web.window.localStorage.getItem(_storageKey) == '1';
+    web.window.localStorage.getItem(_storageKey) != '0';
 
 void setUseWasmPreference(bool value) {
-  if (value) {
-    web.window.localStorage.setItem(_storageKey, '1');
-  } else {
-    web.window.localStorage.removeItem(_storageKey);
-  }
+  web.window.localStorage.setItem(_storageKey, value ? '1' : '0');
   web.window.location.reload();
 }

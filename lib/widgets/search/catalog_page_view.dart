@@ -218,9 +218,14 @@ class _CatalogPageViewState extends ConsumerState<CatalogPageView> {
   /// What each listing shown here led with. Where its catalog does not say
   /// what it holds, the first item decides how it lays out a grid and how
   /// it shimmers when it loads again, never the rest of the listing.
-  final _firstKinds = <String, BrowseType>{};
+  final _firstKinds = <String, ({BrowseType type, bool playableCover})>{};
   String? _listingKey;
-  BrowseType? get _firstKind => _firstKinds[_listingKey];
+  ({BrowseType type, bool playableCover})? get _firstKind =>
+      _firstKinds[_listingKey];
+
+  // Named shelves the source could only supply once this page was opened.
+  String? _discoveryKey;
+  final _discoveryShelves = <BrowseItem>{};
 
   final _albumTrackDurations = <int, int>{};
   int? _reportedAlbumDuration;
@@ -236,13 +241,26 @@ class _CatalogPageViewState extends ConsumerState<CatalogPageView> {
 
   /// What this page's own build last read of what the fetches found.
   Object? _builtFrom;
-  Object get _fetched =>
-      (_total, _albumDuration, _albumYear, _albumFormat, _firstKind);
+  Object get _fetched => (
+    _total,
+    _albumDuration,
+    _albumYear,
+    _albumFormat,
+    _firstKind,
+    _discoveryShelves.isNotEmpty,
+  );
 
   /// The year the album was opened with, else its first loaded track's.
   int? get _shownAlbumYear => widget.page.item?.album?.year ?? _albumYear;
 
-  void _countRows(int rows, bool appended) {
+  void _rowsLoaded(Iterable<BrowseItem> shelves, bool appended) {
+    if (!appended) {
+      _discoveryKey = _listingKey;
+      _discoveryShelves.clear();
+    }
+    if (widget.page.isCatalog && !widget.page.folderLayout) {
+      _discoveryShelves.addAll(shelves);
+    }
     // The head reads the total, duration and year a fetch just read; a
     // refresh may correct them without changing how many rows there are. A
     // chunk that only adds rows leaves the page, and the rows already built,
@@ -457,6 +475,10 @@ class _CatalogPageViewState extends ConsumerState<CatalogPageView> {
     final grid =
         layout != null &&
         watchPresentation(ref, layout) == ListingPresentation.grid;
+    // The artwork view previews each named shelf across the pane. List
+    // keeps the same catalogs as compact rows, in the same order.
+    final previewShelves =
+        grid && _discoveryKey == listingKey && _discoveryShelves.isNotEmpty;
     // What a grid holds: what its catalog says, else what it led with.
     final gridKind = switch (layout?.contentType) {
       PreviewContentType.album => BrowseType.album,
@@ -464,11 +486,13 @@ class _CatalogPageViewState extends ConsumerState<CatalogPageView> {
       PreviewContentType.playlist => BrowseType.playlist,
       PreviewContentType.catalog => BrowseType.catalog,
       PreviewContentType.track => BrowseType.track,
-      _ => _firstKind,
+      _ => _firstKind?.type,
     };
     // Covers take the shape their shelf declares; a category's card is 3:1.
     final coverShape = layout?.itemAspectRatio ?? 1.0;
-    final cardShape = gridKind == BrowseType.catalog ? 3.0 : coverShape;
+    final banners =
+        gridKind == BrowseType.catalog && _firstKind?.playableCover != true;
+    final cardShape = banners ? 3.0 : coverShape;
     // A folder walked back into opens where it was left, with what it had
     // loaded, which the rows' headings count from.
     final places = ref.read(_folderPlacesProvider);
@@ -655,7 +679,7 @@ class _CatalogPageViewState extends ConsumerState<CatalogPageView> {
     bool numberedInFolder(BrowseItem item) =>
         page.folderLayout && item.track != null;
 
-    final alphabet = page.folderLayout ? null : libraryAlphabetFor(listing.id);
+    final alphabet = previewShelves ? null : libraryAlphabetFor(listing.id);
 
     InfiniteListView<BrowseItem> listOf(
       Widget? head, {
@@ -673,7 +697,10 @@ class _CatalogPageViewState extends ConsumerState<CatalogPageView> {
       // inert placeholder never costs a refetch.
       reloadKey: reloadKey,
       refreshKey: (_artRefresh, libraryRevision, _liveRead, volumes),
-      onLoadedCount: _countRows,
+      onLoaded: (rows, appended) => _rowsLoaded(
+        rows.where((item) => previewsInPlace(item, query: query)),
+        appended,
+      ),
       place: _place,
       onLeave: page.folderLayout
           ? (place) => _keepPlace(places, listing.id!, place)
@@ -681,11 +708,18 @@ class _CatalogPageViewState extends ConsumerState<CatalogPageView> {
       pullToRefresh: true,
       refreshEdgeOffset: isAlbum ? 0 : widget.topBarInset,
       // The shelves its header holds reload with it.
-      onPullToRefresh: identical(listing, page) && page.sections.isNotEmpty
+      onPullToRefresh: previewShelves
+          ? () => SectionShelves.refresh(ref, _discoveryShelves, query)
+          : identical(listing, page) && page.sections.isNotEmpty
           ? () => SectionShelves.refresh(ref, page.sections, query)
           : null,
-      fastScroll: true,
+      fastScroll: !previewShelves,
       alphabetLabel: alphabet,
+      // A folder heads its folders and tracks, not each letter.
+      alphabetHeadings: !page.folderLayout,
+      alphabetMinimum: page.folderLayout
+          ? AlphabeticalList.folderMinimumItems
+          : AlphabeticalList.minimumItems,
       fastScrollLabel: page.folderLayout ? _initialOf : null,
       fastScrollPadding: EdgeInsets.only(
         // Without the chrome, the actions are held over the list instead.
@@ -721,6 +755,7 @@ class _CatalogPageViewState extends ConsumerState<CatalogPageView> {
           ? PinnedHeaderSliver(child: SizedBox(height: topInset))
           : sliverHeader,
       columns: columns,
+      fullWidth: previewShelves ? _discoveryShelves.contains : null,
       rowPadding: EdgeInsets.symmetric(
         horizontal: grid ? 16 - ArtworkGridCard.inset : 16,
       ),
@@ -737,7 +772,11 @@ class _CatalogPageViewState extends ConsumerState<CatalogPageView> {
         );
         _pollWhileComposing(list.items);
         if (offset == 0 && list.items.isNotEmpty) {
-          _firstKinds[listingKey] = list.items.first.browseType;
+          final first = list.items.first;
+          _firstKinds[listingKey] = (
+            type: first.browseType,
+            playableCover: first.hasPlayableCover,
+          );
         }
         _total = list.total;
         if (isAlbum) _readAlbumDetails(list, offset);
@@ -767,6 +806,9 @@ class _CatalogPageViewState extends ConsumerState<CatalogPageView> {
               ),
             ),
       itemBuilder: (context, item, index, loaded) {
+        if (previewShelves && _discoveryShelves.contains(item)) {
+          return SectionShelves(sections: [item], query: query);
+        }
         Widget attributed(Widget child) => SourceAttributionScope(
           source:
               page.isCatalog &&
@@ -900,7 +942,7 @@ class _CatalogPageViewState extends ConsumerState<CatalogPageView> {
           : ArtworkGridShimmer(
               columns: columns,
               rows: 3,
-              catalogs: gridKind == BrowseType.catalog,
+              catalogs: banners,
               coverRatio: cardShape,
             ),
       loadMorePlaceholder: !grid || gridKind == BrowseType.track
@@ -911,7 +953,7 @@ class _CatalogPageViewState extends ConsumerState<CatalogPageView> {
           : ArtworkGridShimmer(
               columns: columns,
               rows: 1,
-              catalogs: gridKind == BrowseType.catalog,
+              catalogs: banners,
               coverRatio: cardShape,
             ),
       emptyBuilder: (context) => _emptyState(page, filter, onReset: setQuery),

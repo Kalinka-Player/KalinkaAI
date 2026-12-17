@@ -28,6 +28,7 @@ PlayQueueState _state({
   required int index,
   List<Track>? tracks,
 }) => PlayQueueState(
+  playbackUpdate: PlaybackUpdate.live,
   playbackState: PlaybackState(
     state: state,
     index: index,
@@ -55,34 +56,127 @@ void main() {
 
   test('remembers the track that failed', () {
     queue.set(_state(state: PlayerStateType.error, index: 0));
-    expect(container.read(playbackFailuresProvider), {'t0'});
+    expect(container.read(playbackFailuresProvider).tracks, {
+      't0': 'This track couldn’t be played.',
+    });
   });
 
   test('keeps the mark once playback moves to another track', () {
     queue.set(_state(state: PlayerStateType.error, index: 0));
     queue.set(_state(state: PlayerStateType.playing, index: 1));
 
-    expect(container.read(playbackFailuresProvider), {'t0'});
+    expect(container.read(playbackFailuresProvider).tracks, {
+      't0': 'This track couldn’t be played.',
+    });
   });
 
   test('clears the mark when the same track plays', () {
     queue.set(_state(state: PlayerStateType.error, index: 0));
     queue.set(_state(state: PlayerStateType.playing, index: 0));
 
-    expect(container.read(playbackFailuresProvider), isEmpty);
+    expect(container.read(playbackFailuresProvider).tracks, isEmpty);
   });
 
   test('a pause does not clear the mark', () {
     queue.set(_state(state: PlayerStateType.error, index: 0));
     queue.set(_state(state: PlayerStateType.paused, index: 0));
 
-    expect(container.read(playbackFailuresProvider), {'t0'});
+    expect(container.read(playbackFailuresProvider).tracks, {
+      't0': 'This track couldn’t be played.',
+    });
   });
 
   test('emptying the queue drops every mark', () {
     queue.set(_state(state: PlayerStateType.error, index: 0));
     queue.set(_state(state: PlayerStateType.stopped, index: 0, tracks: []));
 
-    expect(container.read(playbackFailuresProvider), isEmpty);
+    expect(container.read(playbackFailuresProvider).tracks, isEmpty);
+  });
+
+  test(
+    'a normal stop cannot revive the failure of a previously skipped track',
+    () {
+      queue.set(_state(state: PlayerStateType.error, index: 0));
+      queue.set(_state(state: PlayerStateType.playing, index: 1));
+      queue.set(_state(state: PlayerStateType.stopped, index: 0));
+
+      final failures = container.read(playbackFailuresProvider);
+      expect(failures.current, isNull);
+      expect(failures.visible, isFalse);
+      expect(failures.tracks, contains('t0'));
+    },
+  );
+
+  test('a stop on the failed item keeps its reason until a new attempt', () {
+    queue.set(_state(state: PlayerStateType.error, index: 1));
+    queue.set(_state(state: PlayerStateType.stopped, index: 1));
+    expect(container.read(playbackErrorNoticeProvider), isTrue);
+    container.read(playbackFailuresProvider.notifier).dismiss();
+    expect(container.read(playbackFailuresProvider).current, isNotNull);
+
+    queue.set(_state(state: PlayerStateType.buffering, index: 1));
+    expect(container.read(playbackFailuresProvider).current, isNull);
+    queue.set(_state(state: PlayerStateType.error, index: 1));
+    expect(container.read(playbackErrorNoticeProvider), isTrue);
+  });
+
+  test('replayed errors cannot move to a different track during an edit', () {
+    final failed = PlayQueueState.empty.apply(
+      PlayQueueEvent.replayEvent(
+        state: _state(state: PlayerStateType.error, index: 0),
+        serverTimeNs: 0,
+        seq: 1,
+      ),
+      0,
+    );
+    queue.set(failed);
+    expect(container.read(playbackErrorNoticeProvider), isFalse);
+    expect(container.read(playbackFailuresProvider).current, isNotNull);
+
+    final edited = failed.apply(
+      const PlayQueueEvent.tracksRemoved(indices: [0], seq: 2),
+      10,
+    );
+    queue.set(edited);
+    final failures = container.read(playbackFailuresProvider);
+    expect(failures.current, isNull);
+    expect(failures.visible, isFalse);
+    expect(failures.tracks, isNot(contains('t1')));
+    queue.set(
+      edited.apply(
+        PlayQueueEvent.playbackStateChanged(
+          state: PlaybackState(state: PlayerStateType.error, index: 0),
+          seq: 3,
+        ),
+        20,
+      ),
+    );
+    expect(container.read(playbackErrorNoticeProvider), isTrue);
+    expect(container.read(playbackFailuresProvider).tracks, contains('t1'));
+  });
+
+  test('a streaming plugin does not mark a track in the queue', () {
+    final plugin = _state(state: PlayerStateType.playing, index: 0).apply(
+      const PlayQueueEvent.playbackControlChanged(
+        control: PlaybackControl.exclusive(pluginId: 'radio', title: 'Radio'),
+        seq: 1,
+      ),
+      0,
+    );
+    queue.set(plugin);
+    queue.set(
+      plugin.apply(
+        PlayQueueEvent.playbackStateChanged(
+          state: PlaybackState(
+            state: PlayerStateType.error,
+            message: 'Stream failed',
+          ),
+          seq: 2,
+        ),
+        1,
+      ),
+    );
+    expect(container.read(playbackFailuresProvider).current, 'Stream failed');
+    expect(container.read(playbackFailuresProvider).tracks, isEmpty);
   });
 }

@@ -95,9 +95,9 @@ class QueueItemRow extends ConsumerWidget {
     final kalinkaProxy = ref.read(kalinkaProxyProvider);
     final urlResolver = ref.read(urlResolverProvider);
     // Failures this session, so a track that couldn't play stays marked after
-    // the error dialog is gone and the player has moved on.
-    final playbackFailed = ref.watch(
-      playbackFailuresProvider.select((ids) => ids.contains(track.id)),
+    // the error popup is gone and the player has moved on.
+    final failure = ref.watch(
+      playbackFailuresProvider.select((failures) => failures.tracks[track.id]),
     );
 
     final imageUrl = track.artwork?.smallest;
@@ -262,12 +262,14 @@ class QueueItemRow extends ConsumerWidget {
                       Row(
                         crossAxisAlignment: CrossAxisAlignment.center,
                         children: [
-                          if (track.unavailable || playbackFailed) ...[
+                          if (track.unavailable || failure != null) ...[
                             Tooltip(
                               message: track.unavailable
                                   ? (track.unavailableReason ??
                                         'Unavailable — could not load this track')
-                                  : 'Playback failed — press play to try again',
+                                  : ref.watch(
+                                      playbackErrorTextProvider(failure!),
+                                    ),
                               child: const Icon(
                                 Icons.error_outline,
                                 size: 16,

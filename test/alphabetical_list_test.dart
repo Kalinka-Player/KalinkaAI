@@ -113,6 +113,32 @@ Widget _lettered(
   ),
 );
 
+/// A folder of [folders] subfolders, three to an initial, then [tracks]
+/// tracks, fetched 30 at a time, noting each [requests] offset.
+Widget _folder(int folders, int tracks, {List<int>? requests}) => MaterialApp(
+  home: Scaffold(
+    body: InfiniteListView<String>(
+      fastScroll: true,
+      alphabetHeadings: false,
+      alphabetMinimum: AlphabeticalList.folderMinimumItems,
+      alphabetLabel: (name) =>
+          name.startsWith('track') ? AlphabetSection.tracks : name[0],
+      fetchChunk: (offset, limit) async {
+        requests?.add(offset);
+        final all = [
+          for (var i = 0; i < folders; i++) '${_alphabet[i ~/ 3]} $i',
+          for (var i = 0; i < tracks; i++) 'track $i',
+        ];
+        return ItemChunk(
+          total: all.length,
+          items: all.skip(offset).take(limit).toList(),
+        );
+      },
+      itemBuilder: (_, name, _, _) => SizedBox(height: 80, child: Text(name)),
+    ),
+  ),
+);
+
 /// How far shown the index lying over a phone's list is.
 double _railShown(WidgetTester tester) => tester
     .widget<Opacity>(
@@ -161,6 +187,32 @@ void main() {
       );
     },
   );
+
+  test('My Library folders index their subfolders, then their tracks', () {
+    final label = libraryAlphabetFor('kalinka:localfiles:catalog:folder.x')!;
+    expect(libraryAlphabetFor('kalinka:localfiles:catalog:files'), isNotNull);
+    expect(libraryAlphabetFor('kalinka:drives:catalog:folder.x'), isNull);
+    final folder = BrowseItem(
+      id: 'kalinka:localfiles:catalog:folder.y',
+      name: '1984 Live',
+      canAdd: true,
+      canBrowse: true,
+      catalog: Catalog(
+        id: 'kalinka:localfiles:catalog:folder.y',
+        title: '1984 Live',
+        previewConfig: Preview(type: PreviewType.folder),
+      ),
+    );
+    final track = BrowseItem(
+      id: 'kalinka:localfiles:track:1',
+      name: 'Avalon',
+      canAdd: true,
+      canBrowse: false,
+      track: Track(id: '1', title: 'Avalon', duration: 250),
+    );
+    expect(label(folder), '#');
+    expect(label(track), AlphabetSection.tracks);
+  });
 
   testWidgets('My Library album grid reaches the index with a TV remote', (
     tester,
@@ -763,4 +815,123 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.widgetWithText(ShelfHeading, 'A'), findsOneWidget);
   });
+
+  testWidgets(
+    "a folder's index ends with a note for its tracks, paging no further",
+    (tester) async {
+      final requests = <int>[];
+      await tester.pumpWidget(_folder(40, 2000, requests: requests));
+      await tester.pumpAndSettle();
+      expect(requests, [0]);
+      expect(find.text('…'), findsOneWidget);
+
+      await tester.tap(_railSlot('A'));
+      await tester.pumpAndSettle();
+      expect(requests, [0, 30]);
+      expect(find.text('…'), findsNothing);
+      expect(find.byType(ShelfHeading), findsNothing);
+
+      await tester.tap(_railSlot('Tracks'));
+      await tester.pumpAndSettle();
+      expect(_selectedLetter(tester), 'Tracks');
+      expect(tester.getTopLeft(find.text('track 0')).dy, closeTo(0, 1));
+    },
+  );
+
+  testWidgets('a folder is indexed by its subfolders alone', (tester) async {
+    await tester.pumpWidget(_folder(14, 60));
+    await tester.pumpAndSettle();
+    expect(find.bySemanticsLabel('Alphabet index'), findsNothing);
+
+    await tester.pumpWidget(const SizedBox());
+    await tester.pumpWidget(_folder(15, 60));
+    await tester.pumpAndSettle();
+    expect(find.bySemanticsLabel('Alphabet index'), findsOneWidget);
+  });
+
+  testWidgets(
+    "on a phone the thumb takes over in a folder's long run of tracks",
+    (tester) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(390, 844);
+      addTearDown(tester.view.reset);
+      final thumb = find.byKey(const ValueKey('fast-scroll-thumb'));
+      await tester.pumpWidget(_folder(40, 300));
+      await tester.pumpAndSettle();
+      await _scrollBy(tester, 200);
+      expect(_railShown(tester), 1);
+      expect(thumb, findsNothing);
+
+      await tester.scrollUntilVisible(
+        find.text('track 10'),
+        600,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await _scrollBy(tester, 200);
+      await tester.pump(const Duration(milliseconds: 400));
+      expect(_railShown(tester), 0);
+      expect(thumb.hitTestable(), findsOneWidget);
+
+      // Held up into the folders, the thumb stays until let go.
+      final hold = await tester.startGesture(tester.getCenter(thumb));
+      await hold.moveBy(const Offset(0, -40));
+      await hold.moveBy(const Offset(0, -2000));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 200));
+      await tester.pump(const Duration(milliseconds: 200));
+      expect(_pixels(tester), 0);
+      expect(_railShown(tester), 0);
+      expect(thumb, findsOneWidget);
+
+      await hold.up();
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 200));
+      expect(thumb, findsNothing);
+      expect(_railShown(tester), 1);
+    },
+  );
+
+  testWidgets(
+    'where lists have no thumb or scrollbar the index keeps its place',
+    (tester) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(390, 844);
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(_folder(40, 300));
+      await tester.pumpAndSettle();
+      await tester.scrollUntilVisible(
+        find.text('track 10'),
+        600,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await _scrollBy(tester, 200);
+      expect(_railShown(tester), 1);
+    },
+    variant: TargetPlatformVariant.only(TargetPlatform.iOS),
+  );
+
+  testWidgets(
+    "on a desktop a folder's long run of tracks has its scrollbar back",
+    (tester) async {
+      await tester.pumpWidget(_folder(40, 300));
+      await tester.pumpAndSettle();
+      expect(find.byType(Scrollbar), findsNothing);
+
+      await tester.scrollUntilVisible(
+        find.text('track 10'),
+        600,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await tester.pump();
+      expect(find.byType(Scrollbar), findsOneWidget);
+      // Beside it, the index stays to jump back to the folders.
+      expect(_railSlot('A').hitTestable(), findsOneWidget);
+    },
+    variant: TargetPlatformVariant.only(TargetPlatform.linux),
+  );
 }
+
+double _pixels(WidgetTester tester) => tester
+    .state<ScrollableState>(find.byType(Scrollable).first)
+    .position
+    .pixels;

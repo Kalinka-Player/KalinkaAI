@@ -42,6 +42,7 @@ import 'package:kalinka/widgets/kiosk/kiosk_output_panel.dart';
 import 'package:kalinka/widgets/kiosk/kiosk_progress_bar.dart';
 import 'package:kalinka/widgets/kiosk/kiosk_splash.dart';
 import 'package:kalinka/widgets/kiosk/kiosk_track_text.dart';
+import 'package:kalinka/widgets/kiosk/kiosk_transport.dart';
 import 'package:kalinka/widgets/kiosk/kiosk_volume_control.dart';
 import 'package:kalinka/widgets/kiosk/local_kiosk_host.dart';
 import 'package:kalinka/widgets/keyboard/app_keyboard_navigation.dart';
@@ -203,12 +204,15 @@ PlayQueueState _queue(
   int index = 0,
   int seq = 1,
   PlaybackMode? mode,
+  String? message,
 }) {
   final tracks = [_track(1), _track(2), _track(3)];
   return PlayQueueState(
+    playbackUpdate: PlaybackUpdate.live,
     playbackState: PlaybackState(
       state: state,
       currentTrack: tracks[index],
+      message: message,
       index: index,
       mimeType: 'audio/flac',
       audioInfo: AudioInfo(
@@ -2254,6 +2258,106 @@ void main() {
     expect(find.text('Song 3'), findsNothing);
     await tester.tap(find.text('Play again'));
     expect(h.api.sent, [const QueueCommand.play(index: 0)]);
+  });
+
+  testWidgets(
+    'a live error stays on the playing screen for five seconds, then Resume retries even the last track',
+    (tester) async {
+      const reason =
+          'The audio device may be disconnected. Check its power and cable, then try again.';
+      final h = await _pump(tester, _queue(PlayerStateType.playing, index: 2));
+      h.queue.set(
+        _queue(
+          PlayerStateType.error,
+          index: 2,
+          message: 'Internal error: Poll error',
+        ),
+      );
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 4999));
+      expect(find.text(reason), findsOneWidget);
+      expect(find.byIcon(Icons.warning_rounded), findsOneWidget);
+      expect(find.byType(KioskTransport), findsOneWidget);
+      expect(find.text('Resume'), findsNothing);
+      await tester.pump(const Duration(milliseconds: 1));
+      await tester.pump(const Duration(seconds: 1));
+      expect(find.byType(KioskTransport), findsNothing);
+      expect(find.text(reason), findsOneWidget);
+      expect(find.byIcon(Icons.warning_rounded), findsOneWidget);
+      expect(find.text('Ready to play'), findsNothing);
+      expect(find.text('Play again'), findsNothing);
+      await tester.tap(find.text('Resume'));
+      expect(h.api.sent, [const QueueCommand.play()]);
+      h.queue.set(_queue(PlayerStateType.playing, index: 2));
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 1));
+      expect(find.text(reason), findsNothing);
+      expect(find.byIcon(Icons.warning_rounded), findsNothing);
+      expect(find.byType(KioskTransport), findsOneWidget);
+      h.queue.set(_queue(PlayerStateType.stopped, index: 2));
+      await tester.pump();
+      expect(find.text('Play again'), findsOneWidget);
+    },
+  );
+
+  testWidgets('kiosk explains a replayed failure on standby without a popup', (
+    tester,
+  ) async {
+    const reason = 'Output unavailable';
+    final h = await _pump(tester, _emptyQueue, size: const Size(480, 320));
+    final failure = _queue(PlayerStateType.error, message: reason);
+    h.queue.set(
+      PlayQueueState.empty.apply(
+        PlayQueueEvent.replayEvent(state: failure, serverTimeNs: 100, seq: 12),
+        101,
+      ),
+    );
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 1));
+    expect(find.text(reason), findsOneWidget);
+    expect(find.text('Resume'), findsOneWidget);
+    expect(find.byType(KioskTransport), findsNothing);
+    expect(find.byTooltip('Dismiss playback error'), findsNothing);
+    h.queue.set(_queue(PlayerStateType.stopped));
+    await tester.pump();
+    expect(find.text(reason), findsOneWidget);
+    h.queue.set(_queue(PlayerStateType.stopped, index: 1));
+    await tester.pump();
+    expect(find.text(reason), findsNothing);
+  });
+
+  testWidgets('a successful retry cancels the pending switch to standby', (
+    tester,
+  ) async {
+    final h = await _pump(tester, _queue(PlayerStateType.playing));
+    h.queue.set(_queue(PlayerStateType.error));
+    await tester.pump();
+    expect(find.text('This track couldn’t be played.'), findsOneWidget);
+    h.queue.set(_queue(PlayerStateType.playing));
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 6));
+    expect(find.text('Playback error'), findsNothing);
+    expect(find.byType(KioskTransport), findsOneWidget);
+    expect(find.text('Resume'), findsNothing);
+  });
+
+  testWidgets('dismissing a kiosk error moves to Resume and keeps the reason', (
+    tester,
+  ) async {
+    final h = await _pump(
+      tester,
+      _queue(PlayerStateType.playing),
+      size: const Size(300, 300),
+    );
+    final message = 'Output unavailable. ' * 30;
+    h.queue.set(_queue(PlayerStateType.error, message: message));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Dismiss playback error'));
+    await tester.pumpAndSettle();
+    expect(find.text('Resume').hitTestable(), findsOneWidget);
+    expect(find.text(message.trim()), findsOneWidget);
+    expect(find.byType(KioskTransport), findsNothing);
+    expect(h.api.sent, isEmpty);
   });
 
   testWidgets('stopped mid-queue, it resumes where it was', (tester) async {

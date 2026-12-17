@@ -148,6 +148,30 @@ class _KalinkaAnchoredSurfaceState extends State<KalinkaAnchoredSurface> {
   }
 
   @override
+  Widget build(BuildContext context) => KalinkaPopoverSurface(
+    anchor: _anchor?.shift(-_offset),
+    maxWidth: widget.maxWidth,
+    child: widget.child,
+  );
+}
+
+/// A pointed surface for callers that already know the control's bounds
+/// in the overlay, including controls hosted by an OverlayPortal.
+class KalinkaPopoverSurface extends StatelessWidget {
+  final Rect? anchor;
+  final double maxWidth;
+  final Widget child;
+  final bool preferAbove;
+
+  const KalinkaPopoverSurface({
+    super.key,
+    required this.anchor,
+    required this.maxWidth,
+    required this.child,
+    this.preferAbove = false,
+  });
+
+  @override
   Widget build(BuildContext context) => LayoutBuilder(
     builder: (context, constraints) {
       final media = MediaQuery.of(context);
@@ -166,9 +190,10 @@ class _KalinkaAnchoredSurfaceState extends State<KalinkaAnchoredSurface> {
         ),
       );
       final layout = _PopoverLayout(
-        anchor: _anchor?.shift(-_offset),
+        anchor: anchor,
+        preferAbove: preferAbove,
         bounds: bounds,
-        maxWidth: widget.maxWidth,
+        maxWidth: maxWidth,
       );
       return CustomSingleChildLayout(
         delegate: layout,
@@ -185,10 +210,7 @@ class _KalinkaAnchoredSurfaceState extends State<KalinkaAnchoredSurface> {
           // with the pointer. Reserve its space without a seam across its base.
           child: LayoutBuilder(
             builder: (_, _) => KalinkaPopoverContentScope(
-              child: Padding(
-                padding: layout.pointerPadding,
-                child: widget.child,
-              ),
+              child: Padding(padding: layout.pointerPadding, child: child),
             ),
           ),
         ),
@@ -221,11 +243,13 @@ class _PopoverLayout extends SingleChildLayoutDelegate {
   final Rect? anchor;
   final Rect bounds;
   final double maxWidth;
+  final bool preferAbove;
   _PointerEdge edge = _PointerEdge.none;
 
   _PopoverLayout({
     required this.anchor,
     required this.bounds,
+    required this.preferAbove,
     required this.maxWidth,
   });
 
@@ -260,7 +284,10 @@ class _PopoverLayout extends SingleChildLayoutDelegate {
     final minHeight = math.min(320.0, bounds.height * 0.5);
     // Controls at a side (rail entries, for example) open into the window.
     // Otherwise prefer below/above, leaving the calling control uncovered.
-    if (anchor.center.dx < bounds.left + 100 && right >= 320) {
+    if (preferAbove && above >= math.min(120.0, minHeight)) {
+      // Keep the rest of the transport row within reach.
+      edge = _PointerEdge.bottom;
+    } else if (anchor.center.dx < bounds.left + 100 && right >= 320) {
       edge = _PointerEdge.left;
     } else if (anchor.center.dx > bounds.right - 100 && left >= 320) {
       edge = _PointerEdge.right;

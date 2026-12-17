@@ -73,6 +73,7 @@ class _QueueMiniPlayerState extends ConsumerState<QueueMiniPlayer> {
             child: _gone
                 ? const SizedBox.shrink()
                 : MiniPlayer(
+                    showErrorPopup: showing,
                     onTap: () => ref
                         .read(playerViewProvider.notifier)
                         .show(PlayerView.nowPlaying),

@@ -1402,6 +1402,14 @@ class BrowseItem {
     );
   }
 
+  /// Mixes and stations are playable track catalogs with their own cover.
+  /// Keep their catalog IDs so opening one still browses its tracks.
+  bool get hasPlayableCover =>
+      canBrowse &&
+      canAdd &&
+      catalog?.previewConfig?.contentType == PreviewContentType.track &&
+      catalog?.image?.aspectRatio == 1;
+
   AlbumImage? get image {
     if (album != null) {
       return album?.image;

@@ -80,7 +80,7 @@ class ArtworkGridCard extends ConsumerStatefulWidget {
         count == null ? '' : '$count ${count == 1 ? 'track' : 'tracks'}',
       );
     }
-    return (item.name ?? 'Unknown', item.subname ?? '');
+    return (item.name ?? item.catalog?.title ?? 'Unknown', item.subname ?? '');
   }
 
   @override
@@ -123,7 +123,8 @@ class _ArtworkGridCardState extends ConsumerState<ArtworkGridCard> {
 
   @override
   Widget build(BuildContext context) {
-    final catalog = item.browseType == BrowseType.catalog;
+    final catalog =
+        item.browseType == BrowseType.catalog && !item.hasPlayableCover;
     final (title, detail) = catalog
         ? (
             item.catalog?.title ?? item.name ?? 'Catalog',

@@ -375,8 +375,6 @@ void main() {
       expect(find.byIcon(Icons.pause_rounded), findsNothing);
     });
 
-    // A failed track keeps a plain play button — pressing it retries. Showing
-    // a warning there read as "this control is broken".
     testWidgets('shows play icon when the track failed', (tester) async {
       await pumpMiniPlayer(
         tester,
@@ -387,50 +385,93 @@ void main() {
       );
 
       expect(find.byIcon(Icons.play_arrow_rounded), findsOneWidget);
-      expect(find.byIcon(Icons.warning_rounded), findsNothing);
+      expect(find.byIcon(Icons.error_rounded), findsOneWidget);
+      expect(find.byTooltip('Oops'), findsOneWidget);
+      expect(find.text('Playback error'), findsNothing);
       expect(find.byIcon(Icons.pause_rounded), findsNothing);
     });
 
-    testWidgets('pressing play on a failed track retries it', (tester) async {
-      final container = ProviderContainer(
-        overrides: [
-          ..._buildOverrides(
-            queueState: PlayQueueState(
-              playbackState: PlaybackState(
-                state: PlayerStateType.error,
-                message: 'Oops',
+    testWidgets(
+      'pressing play through a long error popup retries the failed track',
+      (tester) async {
+        tester.view.physicalSize = const Size(320, 480);
+        tester.view.devicePixelRatio = 1;
+        addTearDown(tester.view.reset);
+        final container = ProviderContainer(
+          overrides: [
+            ..._buildOverrides(
+              queueState: PlayQueueState(
+                playbackState: PlaybackState(state: PlayerStateType.playing),
+                trackList: [
+                  Track(
+                    id: 't0',
+                    title: 'Track',
+                    duration: 1000,
+                    performer: Artist(id: 'a', name: 'Someone'),
+                  ),
+                ],
+                playbackMode: PlaybackMode.empty,
+                seq: 0,
               ),
-              trackList: [
-                Track(
-                  id: 't0',
-                  title: 'Track',
-                  duration: 1000,
-                  performer: Artist(id: 'a', name: 'Someone'),
-                ),
-              ],
-              playbackMode: PlaybackMode.empty,
-              seq: 0,
             ),
+            kalinkaWsApiProvider.overrideWith((ref) => _FakeWsApi(ref)),
+          ],
+        );
+        addTearDown(container.dispose);
+
+        await tester.pumpWidget(
+          UncontrolledProviderScope(
+            container: container,
+            child: const MaterialApp(home: Scaffold(body: MiniPlayer())),
           ),
-          kalinkaWsApiProvider.overrideWith((ref) => _FakeWsApi(ref)),
-        ],
-      );
-      addTearDown(container.dispose);
+        );
+        await tester.pump();
 
-      await tester.pumpWidget(
-        UncontrolledProviderScope(
-          container: container,
-          child: const MaterialApp(home: Scaffold(body: MiniPlayer())),
-        ),
-      );
-      await tester.pump();
+        final queue = container.read(
+          playQueueStateStoreProvider.notifier,
+        ) as _SettableQueueNotifier;
+        final playing = container.read(playQueueStateStoreProvider);
+        final message = 'Output unavailable. ' * 60;
+        final start = tester.binding.clock.now();
+        queue.emit(
+          playing.apply(
+            PlayQueueEvent.playbackStateChanged(
+              state: PlaybackState(
+                state: PlayerStateType.error,
+                message: message,
+              ),
+              seq: 1,
+            ),
+            10,
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(find.text(message.trim()), findsOneWidget);
+        expect(
+          find.byTooltip('Dismiss playback error').hitTestable(),
+          findsOneWidget,
+        );
+        // The popup can time out between pointer down and pointer up.
+        await tester.pump(
+          const Duration(milliseconds: 4980) -
+              tester.binding.clock.now().difference(start),
+        );
+        final gesture = await tester.startGesture(
+          tester.getCenter(find.byIcon(Icons.play_arrow_rounded)),
+        );
+        await tester.pump(const Duration(milliseconds: 40));
+        expect(find.text('Playback error'), findsNothing);
+        await gesture.up();
+        await tester.pump();
 
-      await tester.tap(find.byIcon(Icons.play_arrow_rounded));
-      await tester.pump();
-
-      final api = container.read(kalinkaWsApiProvider) as _FakeWsApi;
-      expect(api.sent, [const QueueCommand.play()]);
-    });
+        final api = container.read(kalinkaWsApiProvider) as _FakeWsApi;
+        expect(api.sent, [const QueueCommand.play()]);
+        queue.emit(playing);
+        await tester.pumpAndSettle();
+        expect(find.text('Playback error'), findsNothing);
+        expect(find.byIcon(Icons.error_rounded), findsNothing);
+      },
+    );
   });
 
   group('haptics', () {
@@ -499,12 +540,6 @@ void main() {
       expect(haptics.calls, isEmpty);
     });
   });
-
-  // Note: the playback-error dialog moved out of MiniPlayer into
-  // MusicPlayerScreen (it must show in the tablet layout too, where the mini
-  // player isn't mounted). MiniPlayer now only surfaces the error as a warning
-  // icon (covered by 'play button icons' above); dialog behaviour is covered
-  // in playback_error_dialog_test.dart.
 
   group('offline dimming', () {
     testWidgets('content is dimmed when reconnecting', (tester) async {

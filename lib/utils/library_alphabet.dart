@@ -1,6 +1,7 @@
 import 'package:unorm_dart/unorm_dart.dart' as unorm;
 
 import '../data_model/data_model.dart';
+import '../widgets/alphabetical_list.dart';
 import 'catalog_casefold.dart';
 
 /// Only these localfiles endpoints order their results by the folded name.
@@ -11,8 +12,20 @@ String? Function(BrowseItem)? libraryAlphabetFor(String? id) => switch (id) {
   'kalinka:localfiles:catalog:artists' ||
   'kalinka:localfiles:catalog:tracks' ||
   'kalinka:localfiles:catalog:playlists' => _initial,
+  // Several music sources at the top are listed as configured: the index
+  // then finds them out of order and gives up.
+  'kalinka:localfiles:catalog:files' => _folderInitial,
+  final id? when id.startsWith('kalinka:localfiles:catalog:folder.') =>
+    _folderInitial,
   _ => null,
 };
+
+/// A folder lists its subfolders by folded name, then its own tracks by file
+/// name, which their titles do not show.
+String? _folderInitial(BrowseItem item) =>
+    item.browseTypeIn(folder: true) == BrowseType.folder
+    ? _initial(item)
+    : AlphabetSection.tracks;
 
 final _marks = RegExp(r'\p{M}', unicode: true);
 final _word = RegExp(r'[\p{L}\p{N}_]', unicode: true);

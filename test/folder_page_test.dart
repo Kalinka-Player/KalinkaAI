@@ -169,6 +169,12 @@ final _listings = <String, List<BrowseItem>>{
     for (var i = 0; i < 130; i++)
       _folder('${String.fromCharCode(65 + i ~/ 5)}${i % 5}'),
   ],
+  // Too few folders for the alphabet index, A0 to B4.
+  _idOf('Loose'): [
+    for (var i = 0; i < 10; i++)
+      _folder('${String.fromCharCode(65 + i ~/ 5)}${i % 5}'),
+    for (var i = 0; i < 80; i++) _track('l$i', 'Loose $i'),
+  ],
   _idOf('Fifty'): [
     _folder('Scans'),
     for (var i = 1; i <= 50; i++) _track('f$i', 'Part $i'),
@@ -1124,13 +1130,13 @@ void main() {
     tester,
   ) async {
     final api = _FolderApi(_listings);
-    await _pumpLibrary(tester, api: api, openedFolders: [_folder('Archive')]);
+    await _pumpLibrary(tester, api: api, openedFolders: [_folder('Loose')]);
     expect(_thumb, findsNothing);
 
     await tester.drag(_list, const Offset(0, -300));
     await tester.pumpAndSettle();
     expect(_thumb.hitTestable(), findsOneWidget);
-    expect(find.text('Z4'), findsNothing);
+    expect(find.text('Loose 79'), findsNothing);
 
     final hold = await tester.startGesture(tester.getCenter(_thumb));
     await hold.moveBy(const Offset(0, -40));
@@ -1143,13 +1149,23 @@ void main() {
     await hold.up();
     await tester.pumpAndSettle();
     expect(find.text('A'), findsNothing);
-    expect(find.text('Z4').hitTestable(), findsOneWidget);
+    expect(find.text('Loose 79').hitTestable(), findsOneWidget);
     // The rest loaded in one go rather than a chunk at a time.
-    expect(api.asked.where((a) => a.$1 == _idOf('Archive')), hasLength(2));
+    expect(api.asked.where((a) => a.$1 == _idOf('Loose')), hasLength(2));
 
     // It fades once the list rests.
     await tester.pump(const Duration(seconds: 2));
     await tester.pumpAndSettle();
+    expect(_thumb, findsNothing);
+  });
+
+  testWidgets('a folder of many subfolders has the alphabet index instead', (
+    tester,
+  ) async {
+    await _pumpLibrary(tester, openedFolders: [_folder('Archive')]);
+    await tester.drag(_list, const Offset(0, -300));
+    await tester.pumpAndSettle();
+    expect(find.bySemanticsLabel('Alphabet index'), findsOneWidget);
     expect(_thumb, findsNothing);
   });
 

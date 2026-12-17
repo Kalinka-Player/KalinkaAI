@@ -71,6 +71,10 @@ class InfiniteListView<T> extends StatefulWidget {
   /// then down, in equal columns, [rowGap] apart; a row is as tall as its
   /// tallest item and [separatorBuilder] is not used.
   final int columns;
+
+  /// In a grid, break the row before and after each matching item. These
+  /// items provide their own insets, like a full-width section header.
+  final bool Function(T item)? fullWidth;
   final double columnGap;
   final double rowGap;
 
@@ -115,11 +119,10 @@ class InfiniteListView<T> extends StatefulWidget {
   /// staying up, where a restart would drop them to the placeholder.
   final Object? refreshKey;
 
-  /// Told how many items are loaded once a fetch settles, and whether that
-  /// fetch only added to them, so a page can shape chrome it draws outside
-  /// the list — a header action with nothing to act on. Never called during
-  /// a build.
-  final void Function(int count, bool appended)? onLoadedCount;
+  /// The rows just accepted by the list, after stale fetches are discarded.
+  /// On append only the new rows are supplied. Otherwise these replace the
+  /// entire listing. Never called during a build.
+  final void Function(List<T> rows, bool appended)? onLoaded;
 
   /// What, of the loaded items, a row depends on beyond its own. Given, rows
   /// already built are kept while more items only arrive — a chunk landing
@@ -139,8 +142,16 @@ class InfiniteListView<T> extends StatefulWidget {
   final bool fastScroll;
 
   /// Section initial for a listing whose source guarantees alphabetical
-  /// order. A null initial keeps a pinned entry above the alphabet.
+  /// order. A null initial keeps a pinned entry above the alphabet, and
+  /// [AlphabetSection.tracks] a run after it.
   final String? Function(T)? alphabetLabel;
+
+  /// Heads each letter of an indexed list; false for rows that carry
+  /// headings of their own.
+  final bool alphabetHeadings;
+
+  /// How many items an index needs, counting only those its letters name.
+  final int alphabetMinimum;
 
   /// What the held thumb says about the item it is at.
   final String? Function(T item)? fastScrollLabel;
@@ -169,6 +180,7 @@ class InfiniteListView<T> extends StatefulWidget {
     required this.itemBuilder,
     this.separatorBuilder,
     this.columns = 1,
+    this.fullWidth,
     this.columnGap = 16,
     this.rowGap = 16,
     this.rowPadding = EdgeInsets.zero,
@@ -185,20 +197,23 @@ class InfiniteListView<T> extends StatefulWidget {
     this.prefetchExtent = 600,
     this.reloadKey,
     this.refreshKey,
-    this.onLoadedCount,
+    this.onLoaded,
     this.rowsDependOn,
     this.place,
     this.onLeave,
     this.fastScroll = false,
     this.fastScrollLabel,
     this.alphabetLabel,
+    this.alphabetHeadings = true,
+    this.alphabetMinimum = AlphabeticalList.minimumItems,
     this.fastScrollPadding = EdgeInsets.zero,
     this.pullToRefresh = false,
     this.refreshEdgeOffset = 0,
     this.onPullToRefresh,
     this.shrinkWrap = false,
   }) : assert(sideHeader == null || sideHeaderWidth > 0),
-       assert(sideHeader == null || sliverHeader == null);
+       assert(sideHeader == null || sliverHeader == null),
+       assert(fullWidth == null || alphabetLabel == null);
 
   @override
   State<InfiniteListView<T>> createState() => _InfiniteListViewState<T>();
@@ -231,6 +246,7 @@ class _InfiniteListViewState<T> extends State<InfiniteListView<T>> {
         // different sequence. Splitting that listing would give false targets.
         final previous = _sections.lastOrNull?.label;
         if (!_seenInitials.add(initial) ||
+            previous == AlphabetSection.tracks ||
             (previous != null &&
                 initial != null &&
                 _latinInitial.hasMatch(previous) &&
@@ -246,10 +262,23 @@ class _InfiniteListViewState<T> extends State<InfiniteListView<T>> {
     }
   }
 
-  bool get _indexed =>
-      _sections.isNotEmpty &&
-      math.max(_total, _items.length) >= AlphabeticalList.minimumItems &&
-      _sections.last.label != null;
+  /// The run after the letters has begun, so later pages add none.
+  bool get _alphabetEnded =>
+      _sections.lastOrNull?.label == AlphabetSection.tracks;
+
+  bool get _indexed {
+    final letters = _alphabetEnded ? _sections.length - 1 : _sections.length;
+    // Only what the letters name counts, not the run after them.
+    final named = _alphabetEnded
+        ? _sections.last.start
+        : math.max(_total, _items.length);
+    return letters > 0 &&
+        _sections[letters - 1].label != null &&
+        named >= widget.alphabetMinimum;
+  }
+
+  /// The index is in use and later pages may still hold initials.
+  bool get _indexLoading => _indexInUse && !_alphabetEnded;
 
   /// How far down the list is, kept as it scrolls: by the time the list
   /// goes, its scrollable has let go of the controller.
@@ -310,7 +339,7 @@ class _InfiniteListViewState<T> extends State<InfiniteListView<T>> {
     _controller.deferLoading = place.offset > 0;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _controller.deferLoading = false;
-      if (mounted) widget.onLoadedCount?.call(_items.length, false);
+      if (mounted) widget.onLoaded?.call(_items, false);
     });
     if (place.refreshKey != widget.refreshKey) _refresh();
     _maybeFillViewport();
@@ -414,7 +443,7 @@ class _InfiniteListViewState<T> extends State<InfiniteListView<T>> {
         _initialLoading = false;
       });
       // A listing that failed holds nothing, whatever it held before.
-      widget.onLoadedCount?.call(0, false);
+      widget.onLoaded?.call(_items, false);
     }
   }
 
@@ -454,7 +483,7 @@ class _InfiniteListViewState<T> extends State<InfiniteListView<T>> {
           _refreshing = false;
           _loadingMore = false;
         });
-        if (_indexInUse || _items.length < _wanted) _loadMore();
+        if (_indexLoading || _items.length < _wanted) _loadMore();
       }
       return;
     }
@@ -471,8 +500,8 @@ class _InfiniteListViewState<T> extends State<InfiniteListView<T>> {
       _loadingMore = false;
       _loadMoreFailed = false;
     });
-    widget.onLoadedCount?.call(_items.length, false);
-    if (_indexInUse || _items.length < _wanted) _loadMore();
+    widget.onLoaded?.call(_items, false);
+    if (_indexLoading || _items.length < _wanted) _loadMore();
     _maybeFillViewport();
   }
 
@@ -506,8 +535,8 @@ class _InfiniteListViewState<T> extends State<InfiniteListView<T>> {
       _loadingMore = false;
       _loadMoreFailed = false;
     });
-    widget.onLoadedCount?.call(_items.length, false);
-    if (_indexInUse) _loadMore();
+    widget.onLoaded?.call(_items, false);
+    if (_indexLoading) _loadMore();
     _maybeFillViewport();
   }
 
@@ -521,7 +550,7 @@ class _InfiniteListViewState<T> extends State<InfiniteListView<T>> {
     final gen = _generation;
     final limit = math.max(
       widget.chunkSize,
-      _indexInUse
+      _indexLoading
           ? _largestChunk
           : math.min(_wanted - _items.length, _largestChunk),
     );
@@ -536,9 +565,10 @@ class _InfiniteListViewState<T> extends State<InfiniteListView<T>> {
         if (chunk.items.length < widget.chunkSize) _reachedShortChunk = true;
         _loadingMore = false;
       });
-      widget.onLoadedCount?.call(_items.length, true);
+      widget.onLoaded?.call(chunk.items, true);
       // An empty chunk ends the chase, even where the total says otherwise.
-      if (chunk.items.isNotEmpty && (_indexInUse || _items.length < _wanted)) {
+      if (chunk.items.isNotEmpty &&
+          (_indexLoading || _items.length < _wanted)) {
         _loadMore();
       } else {
         _maybeFillViewport();
@@ -625,7 +655,9 @@ class _InfiniteListViewState<T> extends State<InfiniteListView<T>> {
   Widget _stateSliver(Widget body) =>
       SliverList.list(children: [?widget.header, body]);
 
-  Widget _withScrollbar(Widget list) {
+  /// [inTail] for an indexed list, whose index stands in for these except
+  /// in a long run after its letters: whether the list is in that run.
+  Widget _withScrollbar(Widget list, {bool? inTail}) {
     if (widget.fastScroll && FastScroller.wanted(context)) {
       final label = widget.fastScrollLabel;
       return FastScroller(
@@ -637,11 +669,31 @@ class _InfiniteListViewState<T> extends State<InfiniteListView<T>> {
             ? null
             : (index) => index < _items.length ? label(_items[index]) : null,
         padding: widget.fastScrollPadding,
+        active: inTail ?? true,
         child: list,
       );
     }
+    if (inTail == true && _desktop) {
+      return Scrollbar(controller: _controller, child: list);
+    }
     return list;
   }
+
+  /// Lists here have the platform's own scrollbar, which an index turns off.
+  bool get _desktop => switch (Theme.of(context).platform) {
+    TargetPlatform.linux ||
+    TargetPlatform.macOS ||
+    TargetPlatform.windows => true,
+    _ => false,
+  };
+
+  /// The run after the letters is long enough to want a thumb of its own,
+  /// and there is one to give it.
+  bool get _longTail =>
+      _alphabetEnded &&
+      (_total >= 0 ? _total : _items.length) - _sections.last.start >=
+          AlphabeticalList.minimumItems &&
+      ((widget.fastScroll && FastScroller.wanted(context)) || _desktop);
 
   @override
   Widget build(BuildContext context) {
@@ -720,7 +772,6 @@ class _InfiniteListViewState<T> extends State<InfiniteListView<T>> {
         ? 1
         : 0;
     final columns = widget.columns.clamp(1, 12);
-    final rows = (_items.length / columns).ceil();
     final dependsOn = widget.rowsDependOn;
     // A row built for the index carries its hooks, a plain row doesn't.
     final depends = (dependsOn?.call(_items), _indexed);
@@ -753,7 +804,7 @@ class _InfiniteListViewState<T> extends State<InfiniteListView<T>> {
       bool leading,
       Widget Function(int index, Widget child) item,
     ) {
-      if (columns > 1) {
+      if (columns > 1 && widget.fullWidth?.call(_items[first]) != true) {
         Widget line() => Padding(
           padding: widget.rowPadding.copyWith(
             top: widget.rowPadding.top + (leading ? 0 : widget.rowGap),
@@ -788,7 +839,7 @@ class _InfiniteListViewState<T> extends State<InfiniteListView<T>> {
           first,
           widget.itemBuilder(context, _items[first], first, _items),
         );
-        if (!leading && widget.separatorBuilder != null) {
+        if (columns == 1 && !leading && widget.separatorBuilder != null) {
           return Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
@@ -824,20 +875,44 @@ class _InfiniteListViewState<T> extends State<InfiniteListView<T>> {
         railPadding: widget.fastScrollPadding,
         loadIndex: (active) {
           _indexInUse = active;
-          if (active) _loadMore();
+          if (_indexLoading) _loadMore();
         },
-        hasMore: _hasMore && !_loadMoreFailed,
+        hasMore: _hasMore && !_loadMoreFailed && !_alphabetEnded,
+        headings: widget.alphabetHeadings,
+        tailScrollbar: _longTail
+            ? (list, active) => _withScrollbar(list, inTail: active)
+            : null,
       );
     }
 
+    // Only mixed grids need a map from visual rows to source indices.
+    // A partial row can fill out when the next chunk arrives.
+    final fullWidth = widget.fullWidth;
+    final starts = <int>[];
+    if (columns > 1 && fullWidth != null) {
+      var column = 0;
+      for (var i = 0; i < _items.length; i++) {
+        final spansRow = fullWidth(_items[i]);
+        if (column == 0 || spansRow) starts.add(i);
+        column = spansRow ? 0 : (column + 1) % columns;
+      }
+      starts.add(_items.length);
+    }
+    final rows = starts.isEmpty
+        ? (_items.length / columns).ceil()
+        : starts.length - 1;
+
     Widget buildItem(BuildContext context, int index) {
       if (hasHeader && index == 0) return widget.header!;
-      final first = (index - headerCount) * columns;
-      if (first >= _items.length) return footer();
+      final row = index - headerCount;
+      if (row >= rows) return footer();
+      final first = starts.isEmpty ? row * columns : starts[row];
       return buildRow(
         context,
         first,
-        math.min(first + columns, _items.length),
+        starts.isEmpty
+            ? math.min(first + columns, _items.length)
+            : starts[row + 1],
         first == 0,
         (_, child) => child,
       );
