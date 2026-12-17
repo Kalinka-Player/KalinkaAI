@@ -31,7 +31,7 @@ jobs:
   analyze:
     name: Analyze
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
       - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2.23.0
@@ -54,22 +54,21 @@ jobs:
             echo "::error::flutter analyze reported the infos above"
             exit 1
           fi
-
-  # The kiosk .deb builds on KIOSK_FLUTTER_VERSION (see release.yml), so the
-  # code must keep compiling there too.
-  analyze-kiosk-sdk:
-    name: Analyze on the kiosk's Flutter
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-    steps:
-      - uses: actions/checkout@v4
-      - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2.23.0
+      # The kiosk .deb builds on KIOSK_FLUTTER_VERSION (see release.yml), so the
+      # code must keep compiling there too. Steps here rather than a job of
+      # their own, so the required Analyze check covers them.
+      - if: ${{ !cancelled() }}
+        uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2.23.0
         with:
           flutter-version: ${{ env.KIOSK_FLUTTER_VERSION }}
           channel: stable
           cache: true
-      - run: flutter pub get
-      - run: flutter analyze
+      - name: flutter analyze on the kiosk's Flutter
+        if: ${{ !cancelled() }}
+        run: |
+          flutter --version
+          flutter pub get
+          flutter analyze
 
   test:
     name: Unit and widget tests
