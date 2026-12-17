@@ -26,7 +26,11 @@ permissions:
   contents: write # required to create the GitHub Release
 
 env:
-  FLUTTER_VERSION: "3.47.9"
+  FLUTTER_VERSION: "3.50.3"
+  # The kiosk .deb alone stays on 3.47.9: flutterpi_tool has no release that
+  # activates on 3.50 yet (ardera/flutterpi_tool#100). Move it to
+  # FLUTTER_VERSION together with the flutterpi_tool pin below.
+  KIOSK_FLUTTER_VERSION: "3.47.9"
 
 jobs:
   # Fail fast if the tag and pubspec version disagree, before any build runs.
@@ -265,13 +269,13 @@ jobs:
           fetch-depth: 0
       - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2.23.0
         with:
-          flutter-version: ${{ env.FLUTTER_VERSION }}
+          flutter-version: ${{ env.KIOSK_FLUTTER_VERSION }}
           channel: stable
           cache: true
       - run: flutter pub get
       # Pinned: each flutterpi_tool release supports a narrow range of
       # Flutter versions. 0.13.0 builds against 3.47; it fails to activate on
-      # 3.50 (ardera/flutterpi_tool#100), so bump the two together.
+      # 3.50 (ardera/flutterpi_tool#100), so bump it with KIOSK_FLUTTER_VERSION.
       - run: flutter pub global activate flutterpi_tool 0.13.0
       - name: Build kiosk .deb
         run: |
