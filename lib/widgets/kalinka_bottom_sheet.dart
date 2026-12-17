@@ -327,7 +327,15 @@ class SheetHeader extends StatelessWidget {
   final String title;
   final String summary;
 
-  const SheetHeader({super.key, required this.title, this.summary = ''});
+  /// Buttons acting on the whole sheet, such as refreshing it, before the ×.
+  final List<Widget> actions;
+
+  const SheetHeader({
+    super.key,
+    required this.title,
+    this.summary = '',
+    this.actions = const [],
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -349,6 +357,7 @@ class SheetHeader extends StatelessWidget {
             ),
           ),
           const SizedBox(width: 6),
+          ...actions,
           OverlayCloseButton(
             onTap: () => Navigator.of(context).pop(),
             label: 'Close',

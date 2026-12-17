@@ -18,41 +18,10 @@ import 'package:kalinka/widgets/settings_controls/option_picker.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'support/focus.dart';
+import 'support/setup_api_fake.dart';
 import 'support/home_shell.dart';
 import 'support/field_text.dart';
 import 'support/prefs_scope.dart';
-
-class FakeSetupApi extends NetworkSetupApi {
-  final Map<String, dynamic> response;
-  final List<String> commands = [];
-  final List<Map<String, Object>> payloads = [];
-  Future<Map<String, dynamic>> Function()? readStatus;
-  Future<void> Function(String)? sendCommand;
-  FakeSetupApi(this.response) : super(Uri.parse('http://192.168.4.1'));
-  @override
-  Future<Map<String, dynamic>> status() async =>
-      readStatus == null ? response : await readStatus!();
-  @override
-  Future<void> command(
-    String operation, [
-    Map<String, Object> fields = const {},
-  ]) async {
-    commands.add(operation);
-    payloads.add(fields);
-    await sendCommand?.call(operation);
-    if (operation == 'scan') {
-      response['setup'] = {...response['setup'] as Map, 'scan_state': 'ready'};
-    } else if (operation == 'join') {
-      response['setup'] = {...response['setup'] as Map, 'state': 1};
-    } else if (operation == 'change_network') {
-      response['setup'] = {'state': 0, 'scan_state': 'idle', 'networks': []};
-    } else if (operation == 'set_server_name') {
-      response['server_name'] = fields['name'];
-    } else if (operation == 'set_host_name') {
-      response['host_name'] = fields['name'];
-    }
-  }
-}
 
 Map<String, dynamic> status({
   String? kind,

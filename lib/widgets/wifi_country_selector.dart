@@ -46,7 +46,15 @@ class WifiCountrySelector extends StatefulWidget {
   final String? country;
   final ValueChanged<String>? onChanged;
 
-  const WifiCountrySelector({super.key, this.country, required this.onChanged});
+  /// What the region decides, under the one chosen.
+  final String? hint;
+
+  const WifiCountrySelector({
+    super.key,
+    this.country,
+    required this.onChanged,
+    this.hint,
+  });
 
   @override
   State<WifiCountrySelector> createState() => _WifiCountrySelectorState();
@@ -69,9 +77,12 @@ class _WifiCountrySelectorState extends State<WifiCountrySelector> {
   @override
   Widget build(BuildContext context) {
     final name = wifiCountries[widget.country];
+    final chosen = name == null
+        ? 'Choose a country'
+        : '$name (${widget.country})';
     return SettingsActionRow(
       label: 'Wi-Fi region',
-      sublabel: name == null ? 'Choose a country' : '$name (${widget.country})',
+      sublabel: [chosen, ?widget.hint].join('\n'),
       onTap: widget.onChanged == null ? null : _choose,
     );
   }

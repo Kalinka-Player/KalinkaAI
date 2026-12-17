@@ -20,6 +20,7 @@ import '../providers/toast_provider.dart';
 import '../theme/app_theme.dart';
 import '../widgets/connection_banner.dart';
 import '../widgets/demo_read_only_dialog.dart';
+import '../widgets/network/network_settings.dart';
 import '../widgets/kalinka_button.dart';
 import '../widgets/kalinka_dialog.dart';
 import '../widgets/configuration_appearance.dart';
@@ -27,7 +28,6 @@ import '../widgets/pending_changes.dart';
 import '../widgets/configuration_page.dart';
 import '../widgets/expert_mode_toggle.dart';
 import '../widgets/expert_settings_screen.dart';
-import '../widgets/onboarding/step_network.dart';
 import 'drives_and_shares_screen.dart';
 import 'log_export_screen.dart';
 import 'configuration_review_screen.dart';
@@ -295,6 +295,12 @@ class PluginCatalogScreenState extends ConsumerState<PluginCatalogScreen> {
 
   @override
   Widget build(BuildContext context) {
+    // Watched: a fixed address the server is followed to moves the supervisor too.
+    final supervisor = ref.watch(
+      connectionSettingsProvider.select(
+        (s) => s.baseUrl.replace(port: supervisorPort),
+      ),
+    );
     // Home's gear asks for Music sources even while another tab is open.
     ref.listen(musicSourcesSettingsRequestProvider, (_, _) {
       setState(() {
@@ -403,9 +409,6 @@ class PluginCatalogScreenState extends ConsumerState<PluginCatalogScreen> {
                   ConfigurationPage(
                     key: const ValueKey('server-network'),
                     title: 'Network',
-                    description:
-                        'How your streamer connects to your home network, '
-                        'and the Wi-Fi network it joins.',
                     onClose: () => setState(() => _networkOpen = false),
                     handlesBack:
                         widget.handlesBack &&
@@ -416,18 +419,7 @@ class PluginCatalogScreenState extends ConsumerState<PluginCatalogScreen> {
                       padding: const EdgeInsets.only(bottom: 32),
                       children: [
                         heading,
-                        // The panel brings its own 20dp inset.
-                        Padding(
-                          padding: EdgeInsets.symmetric(
-                            horizontal: gutter - 20,
-                          ),
-                          child: NetworkSetupPanel(
-                            endpoint: ref
-                                .read(connectionSettingsProvider)
-                                .baseUrl
-                                .replace(port: supervisorPort),
-                          ),
-                        ),
+                        NetworkSettings(endpoint: supervisor, inPanel: true),
                       ],
                     ),
                   ),
