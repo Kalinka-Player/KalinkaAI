@@ -100,9 +100,6 @@
         canvasKitBaseUrl: "canvaskit/",
         wasmAllowList: { blink: true, webkit: true, gecko: true },
         ...(useWasm ? {} : { renderer: "canvaskit" }),
-        // Multi-threaded skwasm corrupted icons and artwork. Skwasm is the
-        // default now, so every web user runs this single-threaded path.
-        forceSingleThreadedSkwasm: true,
       },
     });
   </script>
