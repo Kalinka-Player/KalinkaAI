@@ -938,7 +938,7 @@ class _KeyboardEditorState extends State<_KeyboardEditor> {
         ? 'Text entry navigation'
         : 'Slider navigation',
   );
-  final _hint = GlobalKey<TooltipState>();
+  final _hint = GlobalKey<_KeyboardHintState>();
   bool _editing = false;
   bool _pendingNativeFocus = false;
   // Desktop focus highlights also fire for mouse clicks. Only show this
@@ -960,7 +960,7 @@ class _KeyboardEditorState extends State<_KeyboardEditor> {
   void _showHint() {
     if (widget.inlineHint) return;
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted && _keyboardCues) _hint.currentState?.ensureTooltipVisible();
+      if (mounted && _keyboardCues) _hint.currentState?.show();
     });
   }
 
@@ -1161,14 +1161,7 @@ class _KeyboardEditorState extends State<_KeyboardEditor> {
                       if (_keyboardCues && !widget.inlineHint)
                         Positioned.fill(
                           child: IgnorePointer(
-                            child: Tooltip(
-                              key: _hint,
-                              message: hint,
-                              excludeFromSemantics: true,
-                              preferBelow: false,
-                              triggerMode: TooltipTriggerMode.manual,
-                              child: const SizedBox.expand(),
-                            ),
+                            child: _KeyboardHint(key: _hint, message: hint),
                           ),
                         ),
                     ],
@@ -1181,4 +1174,137 @@ class _KeyboardEditorState extends State<_KeyboardEditor> {
       ),
     );
   }
+}
+
+/// The editor's keyboard hint, drawn as a [Tooltip] would be. Not a tooltip:
+/// from Flutter 3.50 an open tooltip takes Escape to close itself, so while
+/// the hint showed Escape would neither finish editing nor go Back.
+class _KeyboardHint extends StatefulWidget {
+  const _KeyboardHint({super.key, required this.message});
+
+  final String message;
+
+  @override
+  State<_KeyboardHint> createState() => _KeyboardHintState();
+}
+
+class _KeyboardHintState extends State<_KeyboardHint> {
+  final _overlay = OverlayPortalController();
+
+  /// Shows the hint until the next pointer down anywhere, like a tooltip.
+  void show() => _overlay.show();
+
+  void _pointer(PointerEvent event) {
+    if (event is PointerDownEvent && _overlay.isShowing) _overlay.hide();
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    GestureBinding.instance.pointerRouter.addGlobalRoute(_pointer);
+  }
+
+  @override
+  void dispose() {
+    GestureBinding.instance.pointerRouter.removeGlobalRoute(_pointer);
+    super.dispose();
+  }
+
+  // Material's tooltip defaults, so the hint looks as it did.
+  Widget _bubble(BuildContext context, OverlayChildLayoutInfo layout) {
+    if (layout.childPaintTransform.determinant() == 0) {
+      return const SizedBox.shrink();
+    }
+    final target = MatrixUtils.transformPoint(
+      layout.childPaintTransform,
+      layout.childSize.center(Offset.zero),
+    );
+    final theme = Theme.of(context);
+    final tooltip = TooltipTheme.of(context);
+    final desktop = switch (theme.platform) {
+      TargetPlatform.macOS ||
+      TargetPlatform.linux ||
+      TargetPlatform.windows => true,
+      _ => false,
+    };
+    final dark = theme.brightness == Brightness.dark;
+    final style =
+        tooltip.textStyle ??
+        theme.textTheme.bodyMedium!.copyWith(
+          color: dark ? Colors.black : Colors.white,
+          fontSize: desktop ? 12 : 14,
+        );
+    return Positioned.fill(
+      bottom: MediaQuery.maybeViewInsetsOf(context)?.bottom ?? 0,
+      child: CustomSingleChildLayout(
+        delegate: _KeyboardHintPosition(target, tooltip.verticalOffset ?? 24),
+        child: IgnorePointer(
+          child: ExcludeSemantics(
+            child: ConstrainedBox(
+              constraints:
+                  tooltip.constraints ??
+                  BoxConstraints(minHeight: desktop ? 24 : 32),
+              child: Container(
+                decoration:
+                    tooltip.decoration ??
+                    BoxDecoration(
+                      color: (dark ? Colors.white : Colors.grey[700]!)
+                          .withValues(alpha: 0.9),
+                      borderRadius: const BorderRadius.all(Radius.circular(4)),
+                    ),
+                padding:
+                    tooltip.padding ??
+                    EdgeInsets.symmetric(
+                      horizontal: desktop ? 8 : 16,
+                      vertical: 4,
+                    ),
+                margin: tooltip.margin,
+                child: Center(
+                  widthFactor: 1,
+                  heightFactor: 1,
+                  child: Text(
+                    widget.message,
+                    style: style,
+                    textAlign: tooltip.textAlign ?? TextAlign.start,
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) => OverlayPortal.overlayChildLayoutBuilder(
+    controller: _overlay,
+    overlayChildBuilder: _bubble,
+    child: const SizedBox.expand(),
+  );
+}
+
+class _KeyboardHintPosition extends SingleChildLayoutDelegate {
+  const _KeyboardHintPosition(this.target, this.verticalOffset);
+
+  final Offset target;
+  final double verticalOffset;
+
+  @override
+  BoxConstraints getConstraintsForChild(BoxConstraints constraints) =>
+      constraints.loosen();
+
+  @override
+  Offset getPositionForChild(Size size, Size childSize) => positionDependentBox(
+    size: size,
+    childSize: childSize,
+    target: target,
+    verticalOffset: verticalOffset,
+    preferBelow: false,
+  );
+
+  @override
+  bool shouldRelayout(_KeyboardHintPosition oldDelegate) =>
+      target != oldDelegate.target ||
+      verticalOffset != oldDelegate.verticalOffset;
 }
