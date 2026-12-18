@@ -13,7 +13,6 @@ import '../providers/plugin_catalog_provider.dart'
 import '../providers/plugin_state.dart';
 import '../theme/app_theme.dart';
 import '../utils/schema_icons.dart';
-import 'configuration_appearance.dart';
 import 'failure_note.dart';
 import 'module_artwork.dart';
 import 'settings_controls/module_status_badge.dart';
@@ -130,9 +129,8 @@ ModuleStatusBadge? pluginBadge(PluginState state, {bool notInstalled = false}) {
   );
 }
 
-/// A plugin's row on the overview, ruled off below, all of it one way in:
-/// an installed plugin's opens its configuration page, any other's its About
-/// page, with Add or Update before the chevron.
+/// The whole row opens settings or About. Install and Update have their
+/// own targets, separate from the information and status.
 class PluginRow extends StatelessWidget {
   final CatalogPlugin plugin;
   final PluginState state;
@@ -168,129 +166,150 @@ class PluginRow extends StatelessWidget {
       if (plugin.maturity == 'deprecated') const _Badge('Deprecated'),
     ];
     final open = installed ? actions.onOpenSettings : actions.onOpenAbout;
-    final body = Row(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        ConfigurationItemIcon(
-          icon: pluginIcon(plugin, state),
-          artwork: ModuleArtwork(
-            icons: state.live?.icons ?? state.module?.icons ?? plugin.icons,
-            size: 40,
-            fallback: Icon(
-              pluginIcon(plugin, state),
-              size: 32,
-              color: KalinkaColors.textSecondary,
+    final body = ExcludeSemantics(
+      child: Row(
+        children: [
+          SizedBox.square(
+            dimension: 32,
+            child: Center(
+              child: ModuleArtwork(
+                icons: state.live?.icons ?? state.module?.icons ?? plugin.icons,
+                size: 28,
+                fallback: Icon(
+                  pluginIcon(plugin, state),
+                  size: 26,
+                  color: KalinkaColors.textPrimary,
+                ),
+              ),
             ),
           ),
-        ),
-        const SizedBox(width: 12),
-        Expanded(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Wrap(
-                spacing: 8,
-                runSpacing: 4,
-                crossAxisAlignment: WrapCrossAlignment.center,
-                children: [
-                  Text(plugin.name, style: KalinkaTextStyles.trayRowLabel),
-                  ?badge,
-                ],
-              ),
-              if (summary != null && summary!.isNotEmpty) ...[
-                const SizedBox(height: 4),
-                Text(
-                  summary!,
-                  key: const ValueKey('plugin-summary'),
-                  style: KalinkaTextStyles.trayRowSublabel,
-                  softWrap: true,
-                ),
-              ],
-              if (badges.isNotEmpty) ...[
-                const SizedBox(height: 6),
-                Wrap(spacing: 8, runSpacing: 4, children: badges),
-              ],
-              if (detail != null)
-                Padding(
-                  padding: const EdgeInsets.only(top: 8),
-                  child: _StatusLine(
-                    badge: null,
-                    detail: detail,
-                    detailColor: state.hasPendingChanges || state.staged
-                        ? KalinkaColors.statusPendingLight
-                        : installed || state.operation != null
-                        ? KalinkaColors.textSecondary
-                        : KalinkaColors.textMuted,
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(plugin.name, style: KalinkaTextStyles.trayRowLabel),
+                if (summary != null && summary!.isNotEmpty) ...[
+                  const SizedBox(height: 4),
+                  Text(
+                    summary!,
+                    key: const ValueKey('plugin-summary'),
+                    style: KalinkaTextStyles.trayRowSublabel,
+                    softWrap: true,
                   ),
-                ),
-            ],
+                ],
+                if (detail != null)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 8),
+                    child: _StatusLine(
+                      badge: null,
+                      detail: detail,
+                      detailColor: state.hasPendingChanges || state.staged
+                          ? KalinkaColors.statusPendingLight
+                          : installed || state.operation != null
+                          ? KalinkaColors.textSecondary
+                          : KalinkaColors.textMuted,
+                    ),
+                  ),
+              ],
+            ),
           ),
-        ),
-      ],
+        ],
+      ),
     );
-    Widget content({required bool beside}) {
-      final button = primary == null
-          ? null
-          : Semantics(
+    final install = primary?.operation == PluginOperation.install;
+    final showChevron = !install || primary?.reason != null;
+    // Keep the status and arrow together if publisher tags wrap.
+    final statusArrow = badge != null && primary == null;
+    const arrow = ExcludeSemantics(
+      child: Padding(
+        padding: EdgeInsets.only(left: 6),
+        child: Icon(
+          Icons.chevron_right,
+          key: ValueKey('plugin-chevron'),
+          size: 24,
+          color: KalinkaColors.accentTint,
+        ),
+      ),
+    );
+    Widget content(BuildContext context, BoxConstraints constraints) {
+      final width = constraints.maxWidth - (showChevron ? 30 : 0);
+      final scale = MediaQuery.textScalerOf(context);
+      final buttonWidth = primary == null
+          ? 0.0
+          : _buttonWidth(context, primary.operation);
+      final trailingWidth = math.max(width * .48, buttonWidth);
+      final beside = width - trailingWidth - 56 >= scale.scale(92);
+      final trailing = Wrap(
+        alignment: WrapAlignment.end,
+        crossAxisAlignment: WrapCrossAlignment.center,
+        spacing: 10,
+        runSpacing: 6,
+        children: [
+          for (final tag in badges) ExcludeSemantics(child: tag),
+          if (statusArrow)
+            Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Flexible(child: ExcludeSemantics(child: badge)),
+                arrow,
+              ],
+            )
+          else if (badge != null)
+            ExcludeSemantics(child: badge),
+          if (primary != null)
+            Semantics(
               container: true,
               button: true,
-              child: SizedBox(
-                height: 40,
-                child: _actionButton(
-                  ValueKey(
-                    primary.operation == PluginOperation.update
-                        ? 'plugin-row-update-${plugin.id}'
-                        : 'plugin-install-${plugin.id}',
-                  ),
-                  primary,
-                  state,
-                  actions,
-                  // Under the text it takes the width there, and cuts a long
-                  // label short rather than overflow.
-                  fullWidth: !beside,
+              child: _actionButton(
+                ValueKey(
+                  install
+                      ? 'plugin-install-${plugin.id}'
+                      : 'plugin-row-update-${plugin.id}',
                 ),
+                primary,
+                state,
+                actions,
+                variant: install
+                    ? KalinkaButtonVariant.neutral
+                    : KalinkaButtonVariant.accent,
+                showPlus: install,
+                fullWidth: width < buttonWidth,
               ),
-            );
+            ),
+        ],
+      );
+      final hasTrailing = primary != null || badge != null || badges.isNotEmpty;
       return Row(
         children: [
           Expanded(
-            child: beside
-                ? ExcludeSemantics(child: body)
+            child: beside || !hasTrailing
+                ? body
                 : Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      ExcludeSemantics(child: body),
-                      Padding(
-                        padding: const EdgeInsets.only(left: 52, top: 12),
-                        child: button,
-                      ),
-                    ],
+                    crossAxisAlignment: CrossAxisAlignment.end,
+                    children: [body, const SizedBox(height: 8), trailing],
                   ),
           ),
-          if (beside && button != null)
-            Padding(padding: const EdgeInsets.only(left: 12), child: button),
-          const SizedBox(width: 6),
-          const ExcludeSemantics(
-            child: Icon(
-              Icons.chevron_right,
-              key: ValueKey('plugin-chevron'),
-              size: 24,
-              color: KalinkaColors.textSecondary,
+          if (beside && hasTrailing) ...[
+            const SizedBox(width: 12),
+            ConstrainedBox(
+              constraints: BoxConstraints(
+                maxWidth: trailingWidth + (statusArrow ? 30 : 0),
+              ),
+              child: trailing,
             ),
-          ),
+          ],
+          if (showChevron && !statusArrow) arrow,
         ],
       );
     }
 
-    return DecoratedBox(
-      decoration: const BoxDecoration(
-        border: Border(bottom: BorderSide(color: KalinkaColors.borderSubtle)),
-      ),
+    return Material(
+      color: Colors.transparent,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          // The row's own node, with Add inside it as a button of its
-          // own.
+          // Install and Update each have their own accessible button.
           Semantics(
             key: ValueKey('plugin-${plugin.id}'),
             container: true,
@@ -305,33 +324,22 @@ class PluginRow extends StatelessWidget {
             value: summary,
             onTap: open,
             child: InkWell(
+              hoverDuration: Duration.zero,
               mouseCursor: WidgetStateMouseCursor.clickable,
               onTap: open,
               excludeFromSemantics: true,
               child: Padding(
-                padding: const EdgeInsets.symmetric(vertical: 16),
-                // Without a button nothing here depends on the width, so it
-                // skips the LayoutBuilder and the layout-time build that
-                // comes with it.
-                child: primary == null
-                    ? content(beside: true)
-                    : LayoutBuilder(
-                        builder: (context, constraints) => content(
-                          // Beside the text where both fit; under it on a
-                          // narrow phone or at large text sizes.
-                          beside: _buttonFitsBeside(
-                            context,
-                            constraints.maxWidth,
-                            primary.operation,
-                          ),
-                        ),
-                      ),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 16,
+                  vertical: 14,
+                ),
+                child: LayoutBuilder(builder: content),
               ),
             ),
           ),
           if (state.failure case final failure?)
             Padding(
-              padding: const EdgeInsets.only(left: 52, bottom: 14),
+              padding: const EdgeInsets.fromLTRB(60, 0, 16, 14),
               child: PluginFailureNote(
                 failure: failure,
                 onDismiss: actions.onDismissFailure,
@@ -353,14 +361,8 @@ final _buttonLabelWidths = () {
   return widths;
 }();
 
-/// Whether Install or Update, at its widest, leaves the text beside it room
-/// to read. Measured at its widest so it stays put once the operation starts,
-/// or fails.
-bool _buttonFitsBeside(
-  BuildContext context,
-  double width,
-  PluginOperation operation,
-) {
+/// Reserve room for progress and failure labels as well as the idle action.
+double _buttonWidth(BuildContext context, PluginOperation operation) {
   final scaler = MediaQuery.textScalerOf(context);
   final direction = Directionality.of(context);
   // KalinkaButton's compact label.
@@ -385,13 +387,15 @@ bool _buttonFitsBeside(
       final (idle, busy) = operation == PluginOperation.update
           ? ('Update', 'Updating…')
           : ('Install', 'Installing…');
-      return [idle, busy, 'Failed…'].map(widthOf).reduce(math.max);
+      final icon = operation == PluginOperation.install ? 26.0 : 0.0;
+      return [
+        widthOf(idle) + icon,
+        widthOf(busy),
+        widthOf('Failed…'),
+      ].reduce(math.max);
     },
   );
-  // Padding and border.
-  final button = label + 30;
-  // The gap before it, the chevron after it, the icon tile before the text.
-  return width - 12 - button - 30 - 52 >= scaler.scale(100);
+  return label.ceilToDouble() + 36;
 }
 
 String _unstopped(String text) =>
@@ -485,7 +489,7 @@ class PluginStatusSummary extends StatelessWidget {
   }
 }
 
-/// Publisher and maturity metadata, below what a plugin does.
+/// Publisher and maturity information in the status column.
 class _Badge extends StatelessWidget {
   final String label;
 
@@ -621,16 +625,24 @@ KalinkaButton _actionButton(
   KalinkaButtonVariant variant = KalinkaButtonVariant.accent,
   KalinkaButtonSize size = KalinkaButtonSize.compact,
   bool fullWidth = false,
+  bool showPlus = false,
 }) => KalinkaButton(
   key: key,
   label: action.label,
   size: size,
   fullWidth: fullWidth,
+  leading: showPlus && !action.busy && !action.failed
+      ? const Icon(Icons.add, size: 18, color: KalinkaColors.textPrimary)
+      : null,
   variant: action.busy || action.failed
       ? KalinkaButtonVariant.neutral
       : variant,
   progress: action.busy ? state.progress : null,
-  labelColor: action.failed ? KalinkaColors.statusPending : null,
+  labelColor: action.failed
+      ? KalinkaColors.statusPending
+      : showPlus
+      ? KalinkaColors.textPrimary
+      : null,
   enabled: action.reason == null && (state.operation == null || action.busy),
   onTap: action.busy || state.operation != null
       ? null
@@ -890,7 +902,7 @@ class PluginAbout extends StatelessWidget {
             ),
           ),
         if (plugin.isDevice) ...[
-          Text('HIFI CONTROL', style: KalinkaTextStyles.sectionHeaderMuted),
+          Text('HiFi control', style: KalinkaTextStyles.settingsHeading),
           const SizedBox(height: 8),
         ],
         Row(
@@ -918,7 +930,7 @@ class PluginAbout extends StatelessWidget {
           const SizedBox(height: 14),
           Text(
             'Controls and limitations',
-            style: KalinkaTextStyles.trayRowLabel,
+            style: KalinkaTextStyles.settingsHeading,
           ),
           for (final note in plugin.deviceNotes)
             Padding(
@@ -981,7 +993,7 @@ class PluginAbout extends StatelessWidget {
             const SizedBox(height: 14),
             Text(
               'Packages and platforms',
-              style: KalinkaTextStyles.trayRowLabel,
+              style: KalinkaTextStyles.settingsHeading,
             ),
             for (final package in release.packages)
               Padding(
@@ -991,7 +1003,7 @@ class PluginAbout extends StatelessWidget {
           ],
           if (release.notes.isNotEmpty) ...[
             const SizedBox(height: 14),
-            Text('Requirements', style: KalinkaTextStyles.trayRowLabel),
+            Text('Requirements', style: KalinkaTextStyles.settingsHeading),
             for (final note in release.notes)
               Padding(
                 padding: const EdgeInsets.only(top: 6),
@@ -1234,7 +1246,7 @@ class _ModelCoverageState extends State<_ModelCoverage> {
         children: [
           Text(
             'Will it work with my device?',
-            style: KalinkaTextStyles.trayRowLabel,
+            style: KalinkaTextStyles.settingsHeading,
           ),
           const SizedBox(height: 10),
           AppKeyboardTextEntry(

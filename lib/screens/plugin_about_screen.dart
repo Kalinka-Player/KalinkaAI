@@ -10,16 +10,11 @@ import '../widgets/plugin_page.dart';
 class PluginAboutScreen extends StatelessWidget {
   final CatalogPlugin plugin;
   final PluginEntryActions actions;
-  final VoidCallback onClose;
-
-  final bool handlesBack;
 
   const PluginAboutScreen({
     super.key,
     required this.plugin,
     required this.actions,
-    required this.onClose,
-    this.handlesBack = true,
   });
 
   @override
@@ -28,8 +23,6 @@ class PluginAboutScreen extends StatelessWidget {
     title: 'About ${plugin.name}',
     description: plugin.description,
     id: 'about',
-    onClose: onClose,
-    handlesBack: handlesBack,
     trailing: (state) => pluginAboutAction(plugin, state, actions),
     builder: (state, gutter) => [
       Padding(

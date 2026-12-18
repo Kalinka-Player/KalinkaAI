@@ -4,6 +4,7 @@ import 'package:file_selector/file_selector.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../widgets/settings_search_anchor.dart';
 import '../data_model/presentation_schema.dart';
 import '../data_model/renderer_config.dart';
 import '../data_model/room_eq.dart';
@@ -27,6 +28,7 @@ import '../widgets/room_eq/eq_card.dart';
 import '../widgets/room_eq/filter_inspector.dart';
 import '../widgets/room_eq/filter_shape_icon.dart';
 import '../widgets/room_eq/response_graph.dart';
+import '../widgets/settings_navigation.dart';
 import '../widgets/settings_top_bar.dart';
 import '../widgets/settings_controls/settings_jump_target.dart';
 import '../widgets/tap_highlight.dart'
@@ -43,15 +45,6 @@ class RoomEqScreen extends ConsumerStatefulWidget {
   final String rendererId, rendererName;
   final RoomEqSection? initialSection;
   static const firPath = RendererConfigField.rewFirProfile;
-  static const fieldPaths = {
-    firPath,
-    'dsp.profile',
-    'dsp.enabled',
-    'dsp.bypass',
-    'dsp.preamp_enabled',
-    'dsp.preamp',
-    'dsp.preamp_db',
-  };
   @override
   ConsumerState<RoomEqScreen> createState() => RoomEqScreenState();
 }
@@ -63,10 +56,25 @@ class RoomEqScreenState extends ConsumerState<RoomEqScreen> {
   final inspectorKey = GlobalKey();
   final _initialTarget = GlobalKey<SettingsJumpTargetState>();
 
-  Widget _section(RoomEqSection? section, Widget child) =>
-      section != null && widget.initialSection == section
-      ? SettingsJumpTarget(key: _initialTarget, child: child)
-      : child;
+  // The preset inserts the band editor above these cards on compact displays.
+  // Wait for that layout before revealing the selected card, including when
+  // search was opened from Room EQ itself.
+  Widget _searchCard(String id, Widget child) => SettingsSearchAnchor(
+    SettingsSearchResult.roomEqCard(id),
+    ready: !busy,
+    radius: 14,
+    child: child,
+  );
+
+  Widget _section(RoomEqSection? section, Widget child) {
+    if (section == RoomEqSection.bands) {
+      child = _searchCard('Parametric bands', child);
+    }
+    return section != null && widget.initialSection == section
+        ? SettingsJumpTarget(key: _initialTarget, child: child)
+        : child;
+  }
+
   EqBand? sliderPreview;
   bool dirty = false, busy = true, readFailed = false;
   bool running = false;
@@ -75,8 +83,7 @@ class RoomEqScreenState extends ConsumerState<RoomEqScreen> {
   RendererSettingsState get settings =>
       ref.read(rendererSettingsProvider(widget.rendererId));
   KalinkaPlayerProxy get api => ref.read(kalinkaProxyProvider);
-  bool writable(String path) =>
-      settings.expertFields.any((f) => f.path == path && !f.readonly);
+  bool writable(String path) => settings.writable(path);
   String get presetId => settings.values['dsp.profile']?.toString() ?? 'none';
 
   @override
@@ -354,6 +361,7 @@ class RoomEqScreenState extends ConsumerState<RoomEqScreen> {
     void toggle(bool value) => changeSetting({path: value.toString()});
     return MergeSemantics(
       child: InkWell(
+        hoverDuration: Duration.zero,
         onTap: canToggle ? () => toggle(!enabled) : null,
         borderRadius: BorderRadius.circular(8),
         child: ConstrainedBox(
@@ -795,7 +803,41 @@ class RoomEqScreenState extends ConsumerState<RoomEqScreen> {
     );
   }
 
+  Widget _bypassRow(RendererSettingsState s) => LayoutBuilder(
+    builder: (context, box) {
+      final scale = MediaQuery.textScalerOf(context).scale(14) / 14;
+      final showHint = box.maxWidth >= 290 * scale;
+      return Row(
+        mainAxisAlignment: MainAxisAlignment.end,
+        children: [
+          if (showHint)
+            Expanded(
+              child: Text(
+                box.maxWidth >= 560 * scale
+                    ? 'Applies immediately to this renderer'
+                    : 'Applies immediately',
+                style: KalinkaTextStyles.trayRowSublabel,
+              ),
+            ),
+          ConstrainedBox(
+            constraints: BoxConstraints(
+              maxWidth: box.maxWidth * (showHint ? .55 : 1),
+            ),
+            child: Tooltip(
+              message: 'Bypass FIR, parametric EQ and headroom adjustment',
+              excludeFromSemantics: true,
+              child: settingSwitch(s, 'Bypass DSP', 'dsp.bypass'),
+            ),
+          ),
+        ],
+      );
+    },
+  );
+
   Widget workspace(RendererSettingsState s, BoxConstraints box) {
+    final bypass = s.values.containsKey('dsp.bypass')
+        ? _searchCard('Bypass DSP', _bypassRow(s))
+        : null;
     final fir = s.expertFields
         .where((f) => f.path == RoomEqScreen.firPath)
         .firstOrNull;
@@ -822,22 +864,29 @@ class RoomEqScreenState extends ConsumerState<RoomEqScreen> {
               ],
             ),
           );
-    final headroom = s.hasHeadroom
-        ? _section(RoomEqSection.preamp, preampCard(s))
-        : null;
+    final correction = [
+      if (s.hasHeadroom)
+        _section(RoomEqSection.preamp, _searchCard('Headroom', preampCard(s))),
+      if (firControl != null)
+        _section(RoomEqSection.fir, _searchCard('FIR Convolution', firControl)),
+    ];
+    final inset = settingsFrameInset;
     if (!s.values.containsKey('dsp.profile')) {
       return SingleChildScrollView(
-        padding: const EdgeInsets.all(16),
+        padding: EdgeInsets.fromLTRB(inset, bypass == null ? 16 : 4, inset, 16),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           spacing: 12,
           children: [
+            ?bypass,
             if (s.firResponse != null)
-              EqCard(
-                child: graph(plotted: const [], height: 186, settings: s),
+              _searchCard(
+                'Filter response',
+                EqCard(
+                  child: graph(plotted: const [], height: 186, settings: s),
+                ),
               ),
-            ?headroom,
-            if (firControl != null) _section(RoomEqSection.fir, firControl),
+            ...correction,
           ],
         ),
       );
@@ -848,16 +897,22 @@ class RoomEqScreenState extends ConsumerState<RoomEqScreen> {
     );
     final wide = box.maxWidth >= 760 * scale;
     final gutter = wide ? 16.0 : 12.0;
+    final top = bypass == null ? gutter : 4.0;
     final hasSwitch = s.values.containsKey('dsp.enabled');
     final editable = writable('dsp.profile');
     final plotted = sliderPreview == null
         ? bands
         : ([...bands]..[selected] = sliderPreview!);
+    final height =
+        box.maxHeight -
+        (wide && bypass != null ? kMinInteractiveDimension + top : 0);
+    // On short, single-column displays let the plot give some space to
+    // the controls below the fixed renderer indicator.
     final graphHeight = wide
-        ? (box.maxHeight * .36).clamp(216.0, 352.0)
-        : 186.0;
+        ? (height * .36).clamp(216.0, 352.0)
+        : (height * .30).clamp(148.0, 186.0);
     // Leave room for the graph header, bands and parameter editor at this text size.
-    final compactBands = !wide || box.maxHeight - graphHeight < 470 * scale;
+    final compactBands = !wide || height - graphHeight < 470 * scale;
     final plot = EqCard(
       child: graph(
         plotted: plotted,
@@ -868,19 +923,19 @@ class RoomEqScreenState extends ConsumerState<RoomEqScreen> {
             : null,
       ),
     );
-    final processing = [
-      ?headroom,
-      if (firControl != null) _section(RoomEqSection.fir, firControl),
-      presetCard(s),
-    ];
+    final processing = [...correction, _searchCard('EQ preset', presetCard(s))];
     final main = SingleChildScrollView(
       key: const PageStorageKey('eq-workspace'),
-      padding: EdgeInsets.all(gutter),
+      padding: EdgeInsets.fromLTRB(inset, top, wide ? gutter : inset, gutter),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         spacing: 12,
         children: [
-          _section(readFailed || !editable ? RoomEqSection.bands : null, plot),
+          if (!wide && bypass != null) bypass,
+          _section(
+            readFailed || !editable ? RoomEqSection.bands : null,
+            _searchCard('Filter response', plot),
+          ),
           if (!readFailed)
             _section(
               editable ? RoomEqSection.bands : null,
@@ -901,17 +956,26 @@ class RoomEqScreenState extends ConsumerState<RoomEqScreen> {
         ],
       ),
     );
+    if (!wide) return AbsorbPointer(absorbing: busy, child: main);
     return AbsorbPointer(
       absorbing: busy,
-      child: wide
-          ? Row(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          if (bypass != null)
+            Padding(
+              padding: EdgeInsets.fromLTRB(inset, top, inset, 0),
+              child: bypass,
+            ),
+          Expanded(
+            child: Row(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 Expanded(child: main),
                 SizedBox(
                   width: (box.maxWidth * .26).clamp(210 * scale, 340 * scale),
                   child: SingleChildScrollView(
-                    padding: EdgeInsets.fromLTRB(0, gutter, gutter, gutter),
+                    padding: EdgeInsets.fromLTRB(0, top, inset, gutter),
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       spacing: 12,
@@ -920,8 +984,10 @@ class RoomEqScreenState extends ConsumerState<RoomEqScreen> {
                   ),
                 ),
               ],
-            )
-          : main,
+            ),
+          ),
+        ],
+      ),
     );
   }
 
@@ -952,9 +1018,7 @@ class RoomEqScreenState extends ConsumerState<RoomEqScreen> {
         },
       );
     }
-    final available =
-        s.values.containsKey('dsp.profile') ||
-        s.values.containsKey(RoomEqScreen.firPath);
+    final available = s.hasRoomEq;
     final message = error ?? s.error;
     final theme = Theme.of(context);
     return Theme(
@@ -999,16 +1063,9 @@ class RoomEqScreenState extends ConsumerState<RoomEqScreen> {
               Stack(
                 fit: StackFit.passthrough,
                 children: [
-                  SettingsTopBar(
+                  const SettingsTopBar(
                     title: 'Room EQ',
                     entryFocus: KeyboardEntryFocus.scope,
-                    action: s.values.containsKey('dsp.bypass')
-                        ? Tooltip(
-                            message: 'Bypass FIR, parametric EQ and headroom adjustment',
-                            excludeFromSemantics: true,
-                            child: settingSwitch(s, 'Bypass DSP', 'dsp.bypass'),
-                          )
-                        : null,
                   ),
                   if (busy || s.saving)
                     const Positioned(
@@ -1028,7 +1085,7 @@ class RoomEqScreenState extends ConsumerState<RoomEqScreen> {
               const ConnectionBanner(),
               if (message != null && available)
                 Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 16),
+                  padding: EdgeInsets.symmetric(horizontal: settingsFrameInset),
                   child: Row(
                     children: [
                       Expanded(

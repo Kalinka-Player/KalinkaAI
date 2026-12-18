@@ -1,8 +1,12 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../data_model/settings_destination.dart';
+
 /// The renderer whose settings panel is open.
 class RendererSettingsRoute {
   final String rendererId;
+  final bool fromSettings;
+  final SettingsSearchResult? searchResult;
 
   /// Friendly name, carried so the panel can title itself before its first
   /// config fetch lands.
@@ -10,6 +14,8 @@ class RendererSettingsRoute {
 
   const RendererSettingsRoute({
     required this.rendererId,
+    this.fromSettings = false,
+    this.searchResult,
     required this.rendererName,
   });
 }
@@ -28,9 +34,16 @@ class RendererSettingsRouteNotifier extends Notifier<RendererSettingsRoute?> {
   /// The page open now, read where the provider can no longer be watched.
   RendererSettingsRoute? get current => state;
 
-  void open(String rendererId, String rendererName) {
+  void open(
+    String rendererId,
+    String rendererName, {
+    bool fromSettings = false,
+    SettingsSearchResult? searchResult,
+  }) {
     state = RendererSettingsRoute(
       rendererId: rendererId,
+      fromSettings: fromSettings,
+      searchResult: searchResult,
       rendererName: rendererName,
     );
   }

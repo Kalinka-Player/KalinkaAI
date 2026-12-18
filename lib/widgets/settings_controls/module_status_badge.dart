@@ -69,10 +69,10 @@ class ModuleStatusBadge extends StatelessWidget {
       final icon =
           this.icon ??
           switch (label) {
-            'READY' => Icons.check_circle_outline,
+            'READY' => Icons.check_rounded,
             'ERROR' => Icons.error_outline,
             'WARNING' => Icons.warning_amber_rounded,
-            'DISABLED' => Icons.pause_circle_outline,
+            'DISABLED' => Icons.visibility_off_outlined,
             'INSTALLING' || 'UPDATING' || 'UNINSTALLING' => Icons.sync,
             _ => Icons.radio_button_unchecked,
           };

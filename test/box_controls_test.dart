@@ -619,7 +619,16 @@ void main() {
                   ? const ExpertSettingsScreen()
                   : SingleChildScrollView(
                       child: configuration
-                          ? const ConfigurationAppearance(child: BoxSection())
+                          ? ConfigurationAppearance(
+                              child: Consumer(
+                                builder: (_, ref, _) => Column(
+                                  children: [
+                                    ?StreamerDashboardRow.forDevice(ref),
+                                    const BoxSection(),
+                                  ],
+                                ),
+                              ),
+                            )
                           : const BoxSection(),
                     ),
             ),
@@ -633,7 +642,7 @@ void main() {
     testWidgets('offers the dashboard and the box actions', (tester) async {
       await pump(tester, answer: _info(), configuration: true);
 
-      expect(find.text('STREAMER'), findsOneWidget);
+      expect(find.text('Streamer'), findsOneWidget);
       expect(find.text('Streamer dashboard'), findsOneWidget);
       expect(find.text('Restart streamer'), findsOneWidget);
       expect(find.text('Power off streamer'), findsOneWidget);
@@ -681,7 +690,7 @@ void main() {
 
     testWidgets('is absent without a supervisor', (tester) async {
       await pump(tester);
-      expect(find.text('STREAMER'), findsNothing);
+      expect(find.text('Streamer'), findsNothing);
     });
 
     testWidgets('stages the timer and minutes beside power off', (

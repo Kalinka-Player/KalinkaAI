@@ -3,14 +3,15 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'room_eq_screen.dart';
 
+import '../widgets/settings_navigation.dart';
 import '../data_model/presentation_schema.dart' show SectionSpec;
 import '../data_model/renderer_config.dart'
     show RendererApplyCost, RendererConfigField;
 import '../providers/kalinka_player_api_provider.dart';
 import '../providers/renderer_provider.dart';
+import '../providers/renderer_dashboard_sections.dart';
 import '../providers/renderer_settings_provider.dart';
 import '../providers/renderer_settings_route_provider.dart';
-import '../providers/settings_provider.dart' show expertModeProvider;
 import '../providers/soundcard_provider.dart';
 import '../providers/supervisor_api.dart';
 import '../providers/toast_provider.dart';
@@ -23,7 +24,6 @@ import '../widgets/renderer_settings_dashboard.dart';
 import '../widgets/room_eq/eq_card.dart';
 import '../widgets/expert_field_list.dart';
 import '../widgets/demo_read_only_dialog.dart';
-import '../widgets/expert_mode_toggle.dart';
 import '../widgets/kalinka_button.dart';
 import '../widgets/kalinka_dialog.dart' show showKalinkaDialog;
 import '../widgets/onboarding/soundcard_restart_overlay.dart';
@@ -47,6 +47,12 @@ import '../widgets/speaker_routing.dart';
 /// over the whole screen on phone and inside the browsing pane on tablet.
 class RendererSettingsScreen extends ConsumerStatefulWidget {
   final String rendererId;
+  final SettingsSelection? onNavigate;
+  final SettingsSearchResult? initialSearch;
+
+  /// Supplied when Audio output was selected in Settings, not from the
+  /// standalone output gear. The shell owns the streamer exit guard.
+  final ValueChanged<bool>? onSectionBack;
   final String rendererName;
 
   /// Close callback for overlay mode. When null the panel behaves as a route
@@ -62,6 +68,9 @@ class RendererSettingsScreen extends ConsumerStatefulWidget {
     required this.rendererId,
     required this.rendererName,
     this.onClose,
+    this.onNavigate,
+    this.initialSearch,
+    this.onSectionBack,
     this.onCoverageChanged,
   });
 
@@ -88,11 +97,10 @@ enum _RendererTool { roomEq, speakerRouting }
 
 class RendererSettingsScreenState
     extends ConsumerState<RendererSettingsScreen> {
+  // A direct renderer shortcut can subsequently enter the Settings menu.
+  bool _returnToOverview = false;
+  bool _expertShortcut = false;
   String? _section;
-  void _openSection(String? id) {
-    setState(() => _section = id);
-    _focusBody();
-  }
 
   void _focusBody() {
     final body = _bodyKey.currentContext;
@@ -101,11 +109,84 @@ class RendererSettingsScreenState
     }
   }
 
+  // Empty query is the complete expert page. A signal-path shortcut may
+  // instead open it filtered to a single path.
   String? _expertField;
+  late SettingsSearchResult? _searchResult = widget.initialSearch;
+
+  Future<void> _select(
+    SettingsDestination destination, {
+    SettingsSearchResult? result,
+    String? expertPath,
+    _RendererTool? tool,
+    String? section,
+    RoomEqSection? roomEqSection,
+    bool revealCrossover = false,
+    bool fromMenu = true,
+  }) async {
+    if (destination != SettingsDestination.output &&
+        destination != SettingsDestination.expert) {
+      // The shell guards all exits from this renderer, including EQ drafts.
+      widget.onNavigate?.call(destination, result: result);
+      return;
+    }
+    // Recheck the live configuration. The selected output can change
+    // between searching from Overview and opening the editor.
+    if (result?.rendererPage case final page?) {
+      final state = ref.read(rendererSettingsProvider(widget.rendererId));
+      final groups = rendererDashboardSections(state);
+      if (page == 'speakers' && groups.subwoofer.isNotEmpty) {
+        tool = _RendererTool.speakerRouting;
+      } else if (page == 'room-eq' && state.hasRoomEq && !groups.direct) {
+        tool = _RendererTool.roomEq;
+      } else {
+        section = groups.extra
+            .where((s) => 'renderer-${s.id}' == page)
+            .firstOrNull
+            ?.id;
+      }
+    }
+    if (tool != null && tool == _tool) {
+      // A new anchor on the same page must leave an EQ draft intact.
+      if (result != null) setState(() => _searchResult = result);
+      return;
+    }
+    if (!_mayClose(
+          ref
+              .read(restartingBoxesProvider)
+              .where((b) => b.rendererId == widget.rendererId)
+              .firstOrNull,
+        ) ||
+        ref.read(rendererSettingsProvider(widget.rendererId)).saving) {
+      return;
+    }
+    if (_tool == _RendererTool.roomEq &&
+        !(await _eqKey.currentState?.mayLeave() ?? false)) {
+      return;
+    }
+    if (!mounted) return;
+    setState(() {
+      _returnToOverview |= fromMenu;
+      _searchResult = result;
+      _expertShortcut = !fromMenu && expertPath != null;
+      _tool = tool;
+      _roomEqSection = roomEqSection;
+      _section = section;
+      _expertField = destination == SettingsDestination.expert
+          ? (expertPath ?? '')
+          : null;
+    });
+    if (revealCrossover) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        _crossoverKey.currentState?.reveal();
+      });
+    } else {
+      _focusBody();
+    }
+  }
+
   RoomEqSection? _roomEqSection;
   _RendererTool? _tool;
-  bool _toolCovered = false;
-  bool _revealCrossover = false;
   final _crossoverKey = GlobalKey<SettingsJumpTargetState>();
   final _eqKey = GlobalKey<RoomEqScreenState>();
   final _bodyKey = GlobalKey();
@@ -113,8 +194,15 @@ class RendererSettingsScreenState
   @override
   void initState() {
     super.initState();
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) _notifier.load();
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
+      if (!mounted) return;
+      final initial = widget.initialSearch;
+      await _notifier.load();
+      if (mounted &&
+          initial?.rendererPage != null &&
+          _searchResult == initial) {
+        await _select(SettingsDestination.output, result: initial);
+      }
     });
   }
 
@@ -233,34 +321,101 @@ class RendererSettingsScreenState
   @override
   Widget build(BuildContext context) {
     final state = ref.watch(rendererSettingsProvider(widget.rendererId));
-    final expertMode = ref.watch(expertModeProvider);
 
+    final hasEq = state.hasRoomEq;
+    final eqFields = state.roomEqFields;
+    final sections = rendererDashboardSections(state);
+    final subpages = <SettingsSubpage>[
+      if (_expertField == null) ...[
+        if (sections.subwoofer.isNotEmpty)
+          SettingsSubpage(
+            'speakers',
+            'Speaker configuration',
+            active: _tool == _RendererTool.speakerRouting,
+            open: () => _select(
+              SettingsDestination.output,
+              tool: _RendererTool.speakerRouting,
+            ),
+          ),
+        if (hasEq)
+          SettingsSubpage(
+            'room-eq',
+            'Room EQ',
+            active: _tool == _RendererTool.roomEq,
+            open: sections.direct
+                ? null
+                : () => _select(
+                    SettingsDestination.output,
+                    tool: _RendererTool.roomEq,
+                  ),
+          ),
+        for (final section in sections.extra)
+          SettingsSubpage(
+            'renderer-${section.id}',
+            section.title,
+            active: _section == section.id,
+            open: () =>
+                _select(SettingsDestination.output, section: section.id),
+          ),
+      ],
+    ];
     final section = state.sections.where((s) => s.id == _section).firstOrNull;
     final name = state.configuredName ?? widget.rendererName;
     final title = _expertField != null
         ? 'Expert settings'
-        : expertMode
-        ? name
-        : section?.title ?? name;
-    final content = Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        // The renderer is what the page is for, so it is the title.
-        SettingsTopBar(
-          title: title,
-          entryFocus: KeyboardEntryFocus.scope,
-          action: _expertField == null ? const ExpertModeToggle() : null,
+        : section?.title ?? 'Audio output';
+    final content = switch (_tool) {
+      _RendererTool.speakerRouting => _speakerRoutingPage(state),
+      _RendererTool.roomEq => SettingsScope(
+        binding: RendererSettingsBinding(state, _edit),
+        child: RoomEqScreen(
+          key: _eqKey,
+          initialSection: _roomEqSection,
+          rendererId: widget.rendererId,
+          rendererName: name,
         ),
-        const ConnectionBanner(),
-        if (state.saving) const LinearProgressIndicator(minHeight: 2),
-        Expanded(
-          child: AbsorbPointer(
-            absorbing: state.saving,
-            child: _buildBody(state, expertMode),
+      ),
+      null => Material(
+        color: KalinkaColors.background,
+        child: ConfigurationAppearance(
+          child: Actions(
+            actions: {
+              OpenSpeakerRouting: CallbackAction<OpenSpeakerRouting>(
+                onInvoke: (intent) {
+                  _select(
+                    SettingsDestination.output,
+                    tool: _RendererTool.speakerRouting,
+                    revealCrossover: intent.crossover,
+                    fromMenu: false,
+                  );
+                  return null;
+                },
+              ),
+            },
+            child: SafeArea(
+              top: false,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  SettingsTopBar(
+                    title: title,
+                    entryFocus: KeyboardEntryFocus.scope,
+                  ),
+                  const ConnectionBanner(),
+                  if (state.saving) const LinearProgressIndicator(minHeight: 2),
+                  Expanded(
+                    child: AbsorbPointer(
+                      absorbing: state.saving,
+                      child: _buildBody(state, sections, eqFields),
+                    ),
+                  ),
+                ],
+              ),
+            ),
           ),
         ),
-      ],
-    );
+      ),
+    };
     // A sound card change that restarts the box takes the output away: the
     // page waits under the restart, as it does under the server's.
     final box = ref.watch(
@@ -274,100 +429,62 @@ class RendererSettingsScreenState
         : ref.read(soundcardChangeProvider(box).notifier);
     final card = change?.card;
 
-    return PendingChangesScope(
-      changes: PendingChanges(
-        count: state.pendingCount,
-        consequence: state.pendingCost.warning,
-        busy: state.saving,
-        onDiscard: _notifier.discard,
-        onApply: _apply,
-      ),
-      child: SlideInPanel(
-        contentEntryFocus: KeyboardEntryFocus.none,
-        onClose: widget.onClose,
-        handlesBack: _tool == null,
-        beforeClose: () async {
-          if (_expertField != null) {
-            if (_mayClose(box) && !state.saving) {
-              setState(() => _expertField = null);
-              _focusBody();
-            }
-            return false;
-          }
-          if (!expertMode && _section != null) {
-            if (_mayClose(box) && !state.saving) _openSection(null);
-            return false;
-          }
-          return _beforeClose(box);
-        },
-        onCoverageChanged: widget.onCoverageChanged,
-        overlays: [
-          if (_tool case final tool?)
-            SlideInPanel(
-              key: ValueKey(tool),
-              contentEntryFocus: tool == _RendererTool.speakerRouting
-                  ? KeyboardEntryFocus.firstControlOnKiosk
-                  : KeyboardEntryFocus.none,
-              handlesBack: box == null || card == null,
-              beforeClose: () async => tool == _RendererTool.roomEq
-                  ? await _eqKey.currentState?.mayLeave() ?? false
-                  : _mayClose(box) && !state.saving,
-              onCoverageChanged: (covered) {
-                setState(() => _toolCovered = covered);
-                if (covered && _revealCrossover) {
-                  _revealCrossover = false;
-                  _crossoverKey.currentState?.reveal();
-                }
-              },
-              onClose: () {
-                setState(() => _tool = null);
-                _focusBody();
-              },
-              child: tool == _RendererTool.speakerRouting
-                  ? _speakerRoutingPage(state)
-                  : SettingsScope(
-                      binding: RendererSettingsBinding(state, _edit),
-                      child: RoomEqScreen(
-                        key: _eqKey,
-                        initialSection: _roomEqSection,
-                        rendererId: widget.rendererId,
-                        rendererName: name,
-                      ),
-                    ),
-            ),
-          if (box != null && change != null && card != null)
-            SoundcardRestartOverlay(
-              box: box,
-              card: card,
-              afterwards: 'The output comes back by itself.',
-              onKeepWaiting: () => _keepWaiting(box, card),
-              onContinue: change.stopWaiting,
-              continueLabel: 'Continue',
-            ),
-        ],
-        child: SizedBox.expand(
-          child: Offstage(
-            offstage: _toolCovered,
-            child: IgnorePointer(
-              ignoring: _tool != null,
-              child: Material(
-                color: KalinkaColors.background,
-                child: ConfigurationAppearance(
-                  child: Actions(
-                    actions: {
-                      OpenSpeakerRouting: CallbackAction<OpenSpeakerRouting>(
-                        onInvoke: (intent) {
-                          _revealCrossover = intent.crossover;
-                          setState(() => _tool = _RendererTool.speakerRouting);
-                          return null;
-                        },
-                      ),
-                    },
-                    child: SafeArea(top: false, child: content),
-                  ),
+    return SettingsWorkspace(
+      current: _expertField == null
+          ? SettingsDestination.output
+          : SettingsDestination.expert,
+      onSelect: _select,
+      subpages: subpages,
+      rendererOnly: widget.onNavigate == null,
+      rendererId: widget.rendererId,
+      searchResult: _searchResult,
+      rendererName: name,
+      child: Builder(
+        builder: (navContext) => PendingChangesScope(
+          changes: PendingChanges(
+            count: state.pendingCount,
+            consequence: state.pendingCost.warning,
+            busy: state.saving,
+            onDiscard: _notifier.discard,
+            onApply: _apply,
+          ),
+          child: SlideInPanel(
+            contentEntryFocus: KeyboardEntryFocus.none,
+            onClose: widget.onClose,
+            handlesBack: box == null || card == null,
+            slides: widget.onSectionBack == null,
+            beforeClose: () async {
+              final wide = SettingsNavigation.maybeOf(navContext)!.wide;
+              // A child is a selection within Audio output. Only compact
+              // navigation needs a Back step to expose its parent.
+              if (!wide &&
+                  (_tool != null || _section != null || _expertShortcut)) {
+                await _select(SettingsDestination.output, fromMenu: false);
+                return false;
+              }
+              if (widget.onSectionBack case final back?) {
+                back(wide);
+                return false;
+              }
+              if (_returnToOverview && !wide && widget.onNavigate != null) {
+                widget.onNavigate!(SettingsDestination.overview);
+                return false;
+              }
+              return _beforeClose(box);
+            },
+            onCoverageChanged: widget.onCoverageChanged,
+            overlays: [
+              if (box != null && change != null && card != null)
+                SoundcardRestartOverlay(
+                  box: box,
+                  card: card,
+                  afterwards: 'The output comes back by itself.',
+                  onKeepWaiting: () => _keepWaiting(box, card),
+                  onContinue: change.stopWaiting,
+                  continueLabel: 'Continue',
                 ),
-              ),
-            ),
+            ],
+            child: SettingsPane(key: _bodyKey, child: content),
           ),
         ),
       ),
@@ -390,24 +507,24 @@ class RendererSettingsScreenState
             Expanded(
               child: ConfigurationAppearance(
                 child: SingleChildScrollView(
-                  padding: const EdgeInsets.fromLTRB(12, 16, 12, 24),
-                  child: Center(
-                    child: ConstrainedBox(
-                      constraints: const BoxConstraints(maxWidth: 1000),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: [
-                          if (state.error != null)
-                            _ErrorNote(message: state.error!),
-                          SpeakerSetup(
-                            fields: state.expertFields,
-                            binding: RendererSettingsBinding(state, _edit),
-                            saving: state.saving,
-                            crossoverKey: _crossoverKey,
-                          ),
-                        ],
+                  padding: EdgeInsets.fromLTRB(
+                    settingsFrameInset,
+                    16,
+                    settingsFrameInset,
+                    24,
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      if (state.error != null)
+                        _ErrorNote(message: state.error!),
+                      SpeakerSetup(
+                        fields: state.expertFields,
+                        binding: RendererSettingsBinding(state, _edit),
+                        saving: state.saving,
+                        crossoverKey: _crossoverKey,
                       ),
-                    ),
+                    ],
                   ),
                 ),
               ),
@@ -418,7 +535,11 @@ class RendererSettingsScreenState
     );
   }
 
-  Widget _buildBody(RendererSettingsState state, bool expertMode) {
+  Widget _buildBody(
+    RendererSettingsState state,
+    RendererDashboardSections sections,
+    Set<String> eqFields,
+  ) {
     if (state.loading && !state.loaded) {
       return const Center(
         child: CircularProgressIndicator(
@@ -433,16 +554,16 @@ class RendererSettingsScreenState
     // Expert: every field the renderer declared, by path, searchable — the
     // same list the server's settings show, pointed at this renderer. No
     // speaker test here; it belongs with the page, not the flat list.
-    if (expertMode || _expertField != null) {
+    if (_expertField != null) {
       if (state.expertFields.isEmpty) return _buildLoadFailure(state.error);
       return Column(
-        key: _bodyKey,
         children: [
           if (state.error != null) _ErrorNote(message: state.error!),
           Expanded(
             child: SettingsScope(
               binding: binding,
               child: ExpertFieldList(
+                key: ValueKey(_expertField),
                 initialQuery: _expertField ?? '',
                 fields: state.expertFields,
                 binding: binding,
@@ -453,14 +574,34 @@ class RendererSettingsScreenState
       );
     }
 
-    final hasPeq = state.values.containsKey('dsp.profile');
-    final hasFir = state.values.containsKey(RoomEqScreen.firPath);
-    final hasEq = hasPeq || hasFir || state.hasHeadroom;
-    if (state.sections.isEmpty && !hasEq) {
+    if (state.sections.isEmpty && eqFields.isEmpty) {
       // Told apart from "nothing at all": the renderer does have settings,
-      // they are just all expert-tier, so point at the switch that shows them.
-      if (state.expertFields.isNotEmpty) return _buildExpertOnlyNote();
-      return _buildLoadFailure(state.error);
+      // they are just all expert-tier, so point at the Expert settings page.
+      final info = ref.watch(
+        rendererListProvider.select(
+          (s) => s.renderers
+              .where((r) => r.rendererId == widget.rendererId)
+              .firstOrNull,
+        ),
+      );
+      return ListView(
+        children: [
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: 4),
+            child: RendererSettingsPicker(
+              info: info,
+              name:
+                  state.configuredName ??
+                  info?.friendlyName ??
+                  widget.rendererName,
+            ),
+          ),
+          if (state.expertFields.isNotEmpty)
+            _buildExpertOnlyNote()
+          else
+            _buildLoadFailure(state.error),
+        ],
+      );
     }
 
     final section = state.sections.where((s) => s.id == _section).firstOrNull;
@@ -471,43 +612,54 @@ class RendererSettingsScreenState
         ? null
         : ref.watch(soundcardReportProvider(cardBox)).value;
     return SettingsScope(
-      key: _bodyKey,
       binding: binding,
       splitEditableRows: true,
-      child: ListView(
-        key: PageStorageKey(_section ?? 'renderer-index'),
-        padding: const EdgeInsets.symmetric(vertical: 20),
-        children: [
-          if (state.error != null) _ErrorNote(message: state.error!),
-          if (section != null)
-            SchemaSectionRenderer(
-              section: section,
-              isTopLevel: true,
-              showHeading: false,
-              replaced: {
-                ...RendererConfigField.subwooferFields,
-                if (hasEq) ...RoomEqScreen.fieldPaths,
-              },
-              subtitle: section.id == 'renderer'
-                  ? _RendererAddressBadge(rendererId: widget.rendererId)
-                  : null,
+      child: section != null
+          ? ListView(
+              key: PageStorageKey(_section ?? 'renderer-index'),
+              padding: const EdgeInsets.symmetric(vertical: 20),
+              children: [
+                if (state.error != null) _ErrorNote(message: state.error!),
+                SchemaSectionRenderer(
+                  section: section,
+                  isTopLevel: true,
+                  showHeading: false,
+                  replaced: {
+                    ...RendererConfigField.subwooferFields,
+                    ...eqFields,
+                  },
+                  subtitle: section.id == 'renderer'
+                      ? _RendererAddressBadge(rendererId: widget.rendererId)
+                      : null,
+                ),
+              ],
             )
-          else
-            RendererSettingsDashboard(
+          : RendererSettingsDashboard(
+              error: state.error != null
+                  ? _ErrorNote(message: state.error!)
+                  : null,
               state: state,
               rendererId: widget.rendererId,
               rendererName: widget.rendererName,
-              onSection: _openSection,
-              roomEqFields: hasEq ? RoomEqScreen.fieldPaths : const {},
+              onSection: (section) => _select(
+                SettingsDestination.output,
+                section: section,
+                fromMenu: false,
+              ),
+              roomEqFields: eqFields,
+              sections: sections,
               firPath: RoomEqScreen.firPath,
-              onRoomEq: (section) => setState(() {
-                _roomEqSection = section;
-                _tool = _RendererTool.roomEq;
-              }),
-              onExpertField: (path) {
-                setState(() => _expertField = path);
-                _focusBody();
-              },
+              onRoomEq: (section) => _select(
+                SettingsDestination.output,
+                tool: _RendererTool.roomEq,
+                roomEqSection: section,
+                fromMenu: false,
+              ),
+              onExpertField: (path) => _select(
+                SettingsDestination.expert,
+                expertPath: path,
+                fromMenu: false,
+              ),
               onSpeakerTest: () => showKalinkaDialog<void>(
                 context: context,
                 builder: (_) => SpeakerTestDialog(
@@ -525,8 +677,6 @@ class RendererSettingsScreenState
                     )
                   : null,
             ),
-        ],
-      ),
     );
   }
 
@@ -540,7 +690,7 @@ class RendererSettingsScreenState
           mainAxisSize: MainAxisSize.min,
           children: [
             const Icon(
-              ExpertModeToggle.icon,
+              Icons.data_object_rounded,
               color: KalinkaColors.textSecondary,
               size: 32,
             ),
@@ -548,8 +698,7 @@ class RendererSettingsScreenState
             Text('Expert settings only', style: KalinkaTextStyles.cardTitle),
             const SizedBox(height: 8),
             Text(
-              'This output keeps all of its settings in expert view. Turn on '
-              'Expert settings at the top to see them by path.',
+              'Open Expert settings to see all the settings for this output by path.',
               textAlign: TextAlign.center,
               style: KalinkaTextStyles.trayRowSublabel,
             ),

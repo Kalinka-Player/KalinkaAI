@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../widgets/settings_navigation.dart';
 import '../data_model/data_model.dart';
 import '../providers/catalog_sources_provider.dart';
 import '../providers/collections_provider.dart';
@@ -130,6 +131,9 @@ class _MusicPlayerScreenState extends ConsumerState<MusicPlayerScreen>
   /// Configuration slides in over what it was opened from, but is switched
   /// to in place from the rail or Customise Home, as destinations are.
   bool _pluginsSlide = true;
+  SettingsDestination _initialSettings = SettingsDestination.overview;
+  bool _initialFromMenu = false;
+  SettingsSearchResult? _initialSearch;
   // True once the settings panel fully covers the content behind it (after its
   // slide-in). Used to Offstage the occluded content so it isn't painted while
   // hidden — but only after the animation, so the slide-in still shows it.
@@ -453,7 +457,11 @@ class _MusicPlayerScreenState extends ConsumerState<MusicPlayerScreen>
     );
   }
 
-  Future<void> _openPlugins({bool slide = true}) async {
+  Future<void> _openPlugins({
+    bool slide = true,
+    SettingsDestination initial = SettingsDestination.overview,
+    SettingsSearchResult? result,
+  }) async {
     if (!ref.read(configurationAvailableProvider)) return;
     // Settings takes the output settings' place, and their staged edits.
     final output = ref.read(rendererSettingsRouteProvider);
@@ -462,15 +470,20 @@ class _MusicPlayerScreenState extends ConsumerState<MusicPlayerScreen>
       return;
     }
     ref.read(rendererSettingsRouteProvider.notifier).close();
+    if (_pluginsOpen) _pluginsKey.currentState?.select(initial, result: result);
     setState(() {
       _settingsCovering = false;
-      if (!_pluginsOpen) _pluginsSlide = slide;
+      if (!_pluginsOpen) {
+        _pluginsSlide = slide;
+        _initialSettings = initial;
+        _initialSearch = result;
+        _initialFromMenu = output != null;
+      }
       _pluginsOpen = true;
     });
   }
 
-  /// Beside the rail it is left by another destination, so it offers no
-  /// Back of its own; the system back still returns where it came from.
+  /// Reuse the panel while its inputs stand, including across shell rebuilds.
   Widget _buildPlugins({
     required bool covered,
     required bool navigationVisible,
@@ -482,10 +495,16 @@ class _MusicPlayerScreenState extends ConsumerState<MusicPlayerScreen>
           cached != null &&
               cached.handlesBack == !covered &&
               cached.showBack == !navigationVisible &&
+              cached.initial == _initialSettings &&
+              cached.initialSearch == _initialSearch &&
+              cached.fromMenu == _initialFromMenu &&
               cached.slides == _pluginsSlide
           ? cached
           : _plugins = PluginCatalogScreen(
               key: _pluginsKey,
+              initial: _initialSettings,
+              initialSearch: _initialSearch,
+              fromMenu: _initialFromMenu,
               handlesBack: !covered,
               showBack: !navigationVisible,
               slides: _pluginsSlide,
@@ -760,9 +779,13 @@ class _MusicPlayerScreenState extends ConsumerState<MusicPlayerScreen>
   );
 
   Widget _buildScreen(BuildContext context) {
+    ref.listen(settingsOverviewRequestProvider, (_, _) => _openPlugins());
     ref.listen(
       musicSourcesSettingsRequestProvider,
-      (_, _) => _openPlugins(slide: !ref.read(homeCustomisationProvider)),
+      (_, _) => _openPlugins(
+        slide: !ref.read(homeCustomisationProvider),
+        initial: SettingsDestination.sources,
+      ),
     );
     final customise = _buildCustomiseHome();
     // Arm the failure recorder from app start. Left to the queue rows that
@@ -1062,6 +1085,18 @@ class _MusicPlayerScreenState extends ConsumerState<MusicPlayerScreen>
       // [_pluginsKey], while switching targets rebuilds rather than reusing
       // the previous renderer's page and its staged edits.
       key: RendererSettingsScreen.keyFor(route),
+      initialSearch: route.searchResult,
+      onNavigate: (dest, {result}) =>
+          _openPlugins(slide: false, initial: dest, result: result),
+      onSectionBack: route.fromSettings
+          ? (wide) {
+              if (wide) {
+                _navigateBrowsing(() {});
+              } else {
+                _openPlugins(slide: false);
+              }
+            }
+          : null,
       rendererId: route.rendererId,
       rendererName: route.rendererName,
       onClose: () {

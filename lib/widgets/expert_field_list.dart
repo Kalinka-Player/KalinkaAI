@@ -9,10 +9,8 @@ import '../theme/app_theme.dart';
 import 'settings_controls/settings_binding.dart';
 import 'keyboard/keyboard_presentation_scope.dart';
 import 'settings_renderer.dart' show buildFieldControl;
-import 'settings_controls/settings_help_button.dart';
 import 'configuration_appearance.dart';
-import 'settings_controls/issue_notes.dart';
-import 'settings_controls/settings_row.dart' show kSettingsGutter;
+import 'settings_controls/settings_row.dart' show SettingsRow;
 import 'keyboard/app_keyboard_navigation.dart';
 
 /// About:config-style flat search across every settable field of one store.
@@ -27,6 +25,10 @@ import 'keyboard/app_keyboard_navigation.dart';
 /// mono under its name, which is what this view is for. Editing semantics are
 /// identical to simple settings: same control widgets, same staging flow.
 class ExpertFieldList extends StatefulWidget {
+  // Keep nearby editors alive when scrolling back and forth, both here
+  // and when embedded in the main Settings scroll view.
+  static const cacheExtent = ScrollCacheExtent.pixels(600);
+
   /// Every settable field, both tiers, in the order they should be listed.
   final List<FieldSpec> fields;
 
@@ -35,7 +37,7 @@ class ExpertFieldList extends StatefulWidget {
   final SettingsBinding binding;
 
   /// Built as a sliver, for a scroll view of the host's own (its search bar
-  /// pinned under whatever the host pins); else a scroll view of its own.
+  /// pinned under whatever the host pins). The host supplies the SelectionArea.
   final bool sliver;
   final String initialQuery;
 
@@ -52,6 +54,8 @@ class ExpertFieldList extends StatefulWidget {
 }
 
 class _ExpertFieldListState extends State<ExpertFieldList> {
+  // Keep each editor from restoring the outer list's vertical scroll offset.
+  final _fieldStorage = PageStorageBucket();
   final _searchController = TextEditingController();
   final _searchFocusNode = SettingsEditingFocusNode();
   String _query = '';
@@ -149,40 +153,53 @@ class _ExpertFieldListState extends State<ExpertFieldList> {
                 borderRadius: BorderRadius.circular(_cardRadius),
                 border: Border.all(color: KalinkaColors.borderSubtle),
               ),
-              sliver: SliverList.separated(
+              sliver: SliverList.builder(
                 itemCount: filtered.length,
-                separatorBuilder: (_, _) => const Divider(
-                  height: 1,
-                  thickness: 1,
-                  color: KalinkaColors.borderSubtle,
-                ),
-                itemBuilder: (_, i) => ClipRRect(
-                  // Inside the card's rounded ends, so a staged row's tint
-                  // keeps to them.
-                  borderRadius: BorderRadius.vertical(
-                    top: Radius.circular(i == 0 ? _cardRadius - 1 : 0),
-                    bottom: Radius.circular(
-                      i == filtered.length - 1 ? _cardRadius - 1 : 0,
-                    ),
-                  ),
-                  child: _ExpertRow(
-                    key: ValueKey(filtered[i].path),
-                    field: filtered[i],
+                itemBuilder: (_, i) {
+                  final first = i == 0;
+                  final last = i == filtered.length - 1;
+                  final field = filtered[i];
+                  final row = _ExpertRow(
+                    key: ValueKey(field.path),
+                    field: field,
                     binding: widget.binding,
-                  ),
-                ),
+                  );
+                  // Keep the divider in the row's repaint boundary. Only the
+                  // two rounded ends need to clip a staged row's background.
+                  return Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      if (first || last)
+                        ClipRRect(
+                          borderRadius: BorderRadius.vertical(
+                            top: Radius.circular(first ? _cardRadius - 1 : 0),
+                            bottom: Radius.circular(last ? _cardRadius - 1 : 0),
+                          ),
+                          child: row,
+                        )
+                      else
+                        row,
+                      if (!last)
+                        const Divider(
+                          height: 1,
+                          thickness: 1,
+                          color: KalinkaColors.borderSubtle,
+                        ),
+                    ],
+                  );
+                },
               ),
             ),
           ),
       ],
     );
-    if (widget.sliver) return list;
-    return CustomScrollView(
-      // Cache more than the default — the rows are stable, so caching a
-      // generous window avoids re-init of TextInput controllers when the
-      // user scrolls back to a row they just touched.
-      scrollCacheExtent: const ScrollCacheExtent.pixels(600),
-      slivers: [list],
+    final fields = PageStorage(bucket: _fieldStorage, child: list);
+    if (widget.sliver) return fields;
+    return SelectionArea(
+      child: CustomScrollView(
+        scrollCacheExtent: ExpertFieldList.cacheExtent,
+        slivers: [fields],
+      ),
     );
   }
 
@@ -323,13 +340,6 @@ class _EmptyState extends StatelessWidget {
 // One expert row
 // ---------------------------------------------------------------------------
 
-/// One field as a settings row (SettingsRow's padding, type and staged
-/// marking), stacked so a long dotted path never squashes its control:
-///
-///     Audio device                           ← its name
-///     base_config.output.alsa.device         ← mono path
-///     Hardware output…                       ← optional help
-///     [ control — full width ]               ← editable input
 class _ExpertRow extends StatelessWidget {
   final FieldSpec field;
   final SettingsBinding binding;
@@ -338,76 +348,27 @@ class _ExpertRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final value = binding.effectiveValue(field.path) ?? field.defaultValue;
-    final isStaged = binding.isStaged(field.path);
-    final isReadonly = field.readonly;
-
-    final control = isReadonly && field.widget != WidgetKind.speakerMap
-        ? _ReadOnlyValue(value: value)
-        : buildFieldControl(
-            field: field,
-            value: value,
-            options: binding,
-            secretHidden: binding.hasHiddenSecret(field.path),
-            onChanged: (v) => binding.stage(field.path, v),
-            // Expert rows allocate the full row width to each
-            // control — let narrow widgets like the numeric input
-            // stretch to fill rather than stranding on the left.
-            compact: false,
-          );
-
-    return Container(
-      color: isStaged
-          ? KalinkaColors.statusPending.withValues(alpha: 0.04)
-          : Colors.transparent,
-      // As SettingsRow marks a staged row: painted over it, so staging never
-      // shifts the content, and kept present so the control never remounts.
-      foregroundDecoration: BoxDecoration(
-        border: Border(
-          left: BorderSide(
-            color: isStaged ? KalinkaColors.statusPending : Colors.transparent,
-          ),
-        ),
-      ),
-      padding: const EdgeInsets.symmetric(
-        horizontal: kSettingsGutter,
-        vertical: 12,
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Wrap(
-            spacing: 8,
-            runSpacing: 2,
-            crossAxisAlignment: WrapCrossAlignment.center,
-            children: [
-              Text(field.label, style: KalinkaTextStyles.trayRowLabel),
-              if (field.helpDetails?.trim().isNotEmpty ?? false)
-                SettingsHelpButton(
-                  label: field.label,
-                  details: field.helpDetails!,
-                ),
-              if (isStaged && ConfigurationAppearance.active(context))
-                const ChangedSettingLabel(),
-            ],
-          ),
-          const SizedBox(height: 2),
-          SelectableText(
-            field.path,
-            style: KalinkaFonts.mono(
-              fontSize: KalinkaTypography.baseSize,
-              color: KalinkaColors.textMuted,
-              height: 1.3,
+    final readOnly = field.readonly && field.widget != WidgetKind.speakerMap;
+    final toggle = !readOnly && field.widget == WidgetKind.toggle;
+    return SettingsRow(
+      label: field.label,
+      parameterPath: field.path,
+      sublabel: field.help?.isNotEmpty == true ? field.help : null,
+      helpDetails: field.helpDetails,
+      isStaged: binding.isStaged(field.path),
+      issues: binding.issuesFor(field.path),
+      splitColumns: true,
+      compactControl: toggle,
+      control: readOnly
+          ? _ReadOnlyValue(value: value)
+          : buildFieldControl(
+              field: field,
+              value: value,
+              options: binding,
+              secretHidden: binding.hasHiddenSecret(field.path),
+              onChanged: (v) => binding.stage(field.path, v),
+              compact: toggle,
             ),
-          ),
-          if (field.help != null && field.help!.isNotEmpty) ...[
-            const SizedBox(height: 2),
-            Text(field.help!, style: KalinkaTextStyles.trayRowSublabel),
-          ],
-          const SizedBox(height: 10),
-          control,
-          IssueNotes(issues: binding.issuesFor(field.path)),
-        ],
-      ),
     );
   }
 }

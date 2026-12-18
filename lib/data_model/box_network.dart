@@ -93,6 +93,14 @@ class BoxConnection {
   });
 }
 
+/// What an interface is called: its kind, with its own name where the box has
+/// more than one of that kind.
+String interfaceLabel(BoxInterface iface, List<BoxInterface> all) {
+  final label = iface.kind == BoxInterfaceKind.wired ? 'Ethernet' : 'Wi-Fi';
+  final alike = all.where((other) => other.kind == iface.kind).length;
+  return alike > 1 ? '$label (${iface.name})' : label;
+}
+
 /// One of the box's Ethernet or Wi-Fi interfaces.
 class BoxInterface {
   /// The interface's name on the box, such as `end0`.
@@ -113,6 +121,9 @@ class BoxInterface {
     this.connected = true,
     this.connection,
   });
+
+  /// Stable target for the settings row even when multiple ports use the same label.
+  String get addressAnchor => 'ip-address-$name';
 
   /// Whether its address settings can be changed now: those of a connection
   /// that is up, or of Ethernet with nothing up, which keeps them for later.

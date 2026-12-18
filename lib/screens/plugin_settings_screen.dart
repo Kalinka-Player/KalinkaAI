@@ -15,15 +15,11 @@ import '../widgets/settings_renderer.dart';
 class PluginSettingsScreen extends ConsumerWidget {
   final CatalogPlugin plugin;
   final PluginEntryActions actions;
-  final VoidCallback onClose;
-  final bool handlesBack;
 
   const PluginSettingsScreen({
     super.key,
     required this.plugin,
     required this.actions,
-    required this.onClose,
-    this.handlesBack = true,
   });
 
   @override
@@ -35,8 +31,6 @@ class PluginSettingsScreen extends ConsumerWidget {
       title: '${plugin.name} settings',
       description: plugin.description,
       id: 'settings',
-      onClose: onClose,
-      handlesBack: handlesBack,
       headerAction: !plugin.listed
           ? null
           : IconButton(

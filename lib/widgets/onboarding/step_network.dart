@@ -17,6 +17,7 @@ import 'hotspot_handoff_card.dart';
 import 'setup_discovery.dart';
 import 'streamer_name_dialog.dart';
 import '../network/wifi_field.dart';
+import '../settings_search_anchor.dart';
 import '../wifi_country_selector.dart';
 
 /// Network review and Wi-Fi selection used in onboarding and hotspot activation.
@@ -69,7 +70,8 @@ class _NetworkSetupPanelState extends ConsumerState<NetworkSetupPanel> {
   static final _hint = _body.copyWith(color: KalinkaColors.textSecondary);
 
   late final WifiSetupController _wifi = WifiSetupController(
-    api: widget.api ?? NetworkSetupApi(widget.endpoint),
+    api:
+        widget.api ?? ref.read(networkSetupApiFactoryProvider)(widget.endpoint),
     prefs: ref.read(sharedPrefsProvider),
     country: localeWifiCountry(
       WidgetsBinding.instance.platformDispatcher.locales,
@@ -164,11 +166,14 @@ class _NetworkSetupPanelState extends ConsumerState<NetworkSetupPanel> {
     final networks = _wifi.networks;
     final scanning = _wifi.scanning;
     return [
-      SetupDiscoveryHeader(
-        title: 'AVAILABLE NETWORKS',
-        activityLabel: 'Finding Wi-Fi networks',
-        searching: scanning,
-        onScan: !_busy && _wifi.validCountry ? _wifi.startScan : null,
+      SettingsSearchAnchor.heading(
+        'Available networks',
+        child: SetupDiscoveryHeader(
+          title: 'Available networks',
+          activityLabel: 'Finding Wi-Fi networks',
+          searching: scanning,
+          onScan: !_busy && _wifi.validCountry ? _wifi.startScan : null,
+        ),
       ),
       const SizedBox(height: 12),
       if (scanning)
@@ -189,7 +194,13 @@ class _NetworkSetupPanelState extends ConsumerState<NetworkSetupPanel> {
           ),
         for (final network in networks)
           ListTile(
-            contentPadding: EdgeInsets.zero,
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(8),
+            ),
+            contentPadding: const EdgeInsets.symmetric(
+              horizontal: 8,
+              vertical: 4,
+            ),
             titleTextStyle: _label,
             subtitleTextStyle: _hint,
             leading: const Icon(Icons.wifi),
@@ -358,7 +369,12 @@ class _NetworkSetupPanelState extends ConsumerState<NetworkSetupPanel> {
                       'Connect an Ethernet cable or choose Wi-Fi below.',
                     ),
             ),
-          ?names,
+          if (names != null)
+            SettingsSearchAnchor.heading(
+              'Local address',
+              outset: const EdgeInsets.symmetric(horizontal: 8),
+              child: names,
+            ),
           if (message != null)
             Semantics(
               liveRegion: true,
@@ -377,7 +393,7 @@ class _NetworkSetupPanelState extends ConsumerState<NetworkSetupPanel> {
             ),
           if (data == null && message == null) ...[
             const SetupDiscoveryHeader(
-              title: 'YOUR STREAMER',
+              title: 'Your streamer',
               activityLabel: 'Looking for your streamer',
               searching: true,
             ),

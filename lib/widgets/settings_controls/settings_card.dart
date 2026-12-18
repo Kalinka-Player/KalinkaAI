@@ -5,7 +5,7 @@ import '../configuration_appearance.dart';
 
 /// Card container for groups of setting rows.
 ///
-/// Background: surfaceRaised (#151513), border-radius 14dp, auto-inserts dividers between children.
+/// Background: surfaceRaised (#151513), border-radius 11dp, auto-inserts dividers between children.
 class SettingsCard extends StatelessWidget {
   final List<Widget> children;
 
@@ -25,8 +25,7 @@ class SettingsCard extends StatelessWidget {
       margin: EdgeInsets.fromLTRB(gutter, 0, gutter, 12),
       decoration: BoxDecoration(
         color: KalinkaColors.surfaceRaised,
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: KalinkaColors.borderSubtle),
+        borderRadius: BorderRadius.circular(11),
       ),
       clipBehavior: Clip.antiAlias,
       child: Column(
@@ -45,6 +44,8 @@ class SettingsCard extends StatelessWidget {
           const Divider(
             height: 1,
             thickness: 1,
+            indent: 16,
+            endIndent: 16,
             color: KalinkaColors.borderSubtle,
           ),
         );

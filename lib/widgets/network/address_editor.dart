@@ -10,14 +10,6 @@ import '../keyboard/app_keyboard_navigation.dart';
 import '../settings_controls/settings_enum_dropdown.dart';
 import '../settings_controls/settings_enum_pills.dart';
 
-/// What an interface is called: its kind, with its own name where the box has
-/// more than one of that kind.
-String interfaceLabel(BoxInterface iface, List<BoxInterface> all) {
-  final label = iface.kind == BoxInterfaceKind.wired ? 'Ethernet' : 'Wi-Fi';
-  final alike = all.where((other) => other.kind == iface.kind).length;
-  return alike > 1 ? '$label (${iface.name})' : label;
-}
-
 /// The subnet mask a network of [prefix] bits has, such as `255.255.255.0`.
 String subnetMask(int prefix) {
   final bits = (0xffffffff << (32 - prefix)) & 0xffffffff;

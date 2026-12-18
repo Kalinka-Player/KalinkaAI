@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../theme/app_theme.dart';
+import '../configuration_appearance.dart';
 
 /// Shared activity indicator for Bluetooth and hotspot setup.
 class SetupActivityIndicator extends StatelessWidget {
@@ -36,28 +37,41 @@ class SetupDiscoveryHeader extends StatelessWidget {
   });
 
   @override
-  Widget build(BuildContext context) => Row(
-    children: [
-      Expanded(child: Text(title, style: KalinkaTextStyles.sectionHeaderMuted)),
-      if (searching)
-        SizedBox(
-          width: 48,
-          height: 48,
-          child: Center(
-            child: SetupActivityIndicator(semanticsLabel: activityLabel),
-          ),
-        )
-      else
-        IconButton(
-          tooltip: 'Scan again',
-          onPressed: onScan,
-          icon: const Icon(
-            Icons.refresh_rounded,
-            color: KalinkaColors.textSecondary,
+  Widget build(BuildContext context) {
+    final settings = ConfigurationAppearance.active(context);
+    return Row(
+      children: [
+        Expanded(
+          child: Semantics(
+            header: true,
+            child: Text(
+              settings ? title : title.toUpperCase(),
+              style: settings
+                  ? KalinkaTextStyles.settingsHeading
+                  : KalinkaTextStyles.sectionHeaderMuted,
+            ),
           ),
         ),
-    ],
-  );
+        if (searching)
+          SizedBox(
+            width: 48,
+            height: 48,
+            child: Center(
+              child: SetupActivityIndicator(semanticsLabel: activityLabel),
+            ),
+          )
+        else
+          IconButton(
+            tooltip: 'Scan again',
+            onPressed: onScan,
+            icon: const Icon(
+              Icons.refresh_rounded,
+              color: KalinkaColors.textSecondary,
+            ),
+          ),
+      ],
+    );
+  }
 }
 
 /// Setup activity card with an optional spinner and wrapping guidance.

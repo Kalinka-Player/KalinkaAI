@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../widgets/settings_search_anchor.dart';
 import '../data_model/presentation_schema.dart' show OptionSpec;
 import '../data_model/storage.dart';
 import '../providers/kalinka_player_api_provider.dart';
@@ -22,6 +23,7 @@ import '../widgets/kalinka_dialog.dart';
 import '../widgets/search_cards/track_row_support.dart' show itemIcon;
 import '../widgets/settings_controls/module_status_badge.dart'
     show ModuleStatusBadge;
+import '../widgets/settings_controls/settings_action_row.dart';
 import '../widgets/settings_controls/settings_card.dart';
 import '../widgets/settings_controls/settings_combo_input.dart';
 import '../widgets/settings_controls/settings_enum_pills.dart';
@@ -112,13 +114,16 @@ final _mountWatchProvider =
 /// Asks again every [storageDevicesPollInterval] while open, which is also
 /// what keeps the server looking for shares.
 class DrivesAndSharesScreen extends ConsumerStatefulWidget {
-  final VoidCallback onClose;
+  /// Null when this page occupies the main settings pane.
+  final VoidCallback? onClose;
   final bool handlesBack;
+  final Widget? preferences;
 
   const DrivesAndSharesScreen({
     super.key,
     required this.onClose,
     this.handlesBack = true,
+    this.preferences,
   });
 
   @override
@@ -163,16 +168,6 @@ class _DrivesAndSharesScreenState extends ConsumerState<DrivesAndSharesScreen> {
       title: 'Drives & shares',
       onClose: widget.onClose,
       handlesBack: widget.handlesBack,
-      action: listing.value?.mountingAvailable == true
-          ? IconButton(
-              key: const ValueKey('add-share'),
-              tooltip: 'Add network share',
-              onPressed: _addShare,
-              constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
-              color: KalinkaColors.textSecondary,
-              icon: const Icon(Icons.add, size: 22),
-            )
-          : null,
       bodyBuilder: (heading) => Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -193,8 +188,9 @@ class _DrivesAndSharesScreenState extends ConsumerState<DrivesAndSharesScreen> {
               padding: const EdgeInsets.only(bottom: 32),
               children: [
                 heading,
+                ?widget.preferences,
                 if (listing.value case final list?)
-                  ..._groups(list)
+                  Column(children: _groups(list))
                 else if (listing.hasError)
                   _Unavailable(
                     onRetry: () => ref.invalidate(storageDevicesProvider),
@@ -227,12 +223,12 @@ class _DrivesAndSharesScreenState extends ConsumerState<DrivesAndSharesScreen> {
     );
     return [
       if (streamer.isNotEmpty)
-        _Group(title: 'ON THIS STREAMER', devices: streamer),
+        _Group(title: 'On this streamer', devices: streamer),
       if (usb.isNotEmpty) _Group(title: 'USB', devices: usb),
       if (saved.isNotEmpty)
-        _Group(title: 'SAVED NETWORK SHARES', devices: saved),
+        _Group(title: 'Saved network shares', devices: saved),
       _Group(
-        title: 'FOUND ON YOUR NETWORK',
+        title: 'Found on your network',
         devices: where((d) => d.isFoundShare),
         action: list.scanning
             ? Text('Looking…', style: KalinkaTextStyles.trayRowSublabel)
@@ -240,6 +236,15 @@ class _DrivesAndSharesScreenState extends ConsumerState<DrivesAndSharesScreen> {
         empty: list.scanning
             ? 'Looking for shares…'
             : 'No shares found on your network.',
+        footer: list.mountingAvailable
+            ? SettingsActionRow(
+                key: const ValueKey('add-share'),
+                label: 'Add network share',
+                leading: Icons.add,
+                trailing: null,
+                onTap: _addShare,
+              )
+            : null,
       ),
     ];
   }
@@ -274,14 +279,16 @@ class _Group extends StatelessWidget {
   /// Beside the title, acting on the whole group.
   final Widget? action;
 
-  /// Said in the card while it has no rows.
+  /// Shown when no devices were found, above the optional footer.
   final String? empty;
+  final Widget? footer;
 
   const _Group({
     required this.title,
     required this.devices,
     this.action,
     this.empty,
+    this.footer,
   });
 
   @override
@@ -293,7 +300,13 @@ class _Group extends StatelessWidget {
         child: Row(
           children: [
             Expanded(
-              child: Text(title, style: KalinkaTextStyles.sectionHeaderMuted),
+              child: Semantics(
+                header: true,
+                child: SettingsSearchAnchor.heading(
+                  title,
+                  child: Text(title, style: KalinkaTextStyles.settingsHeading),
+                ),
+              ),
             ),
             ?action,
           ],
@@ -308,6 +321,7 @@ class _Group extends StatelessWidget {
               padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
               child: Text(empty!, style: KalinkaTextStyles.trayRowSublabel),
             ),
+          ?footer,
         ],
       ),
     ],
@@ -596,6 +610,7 @@ class _DeviceRowState extends ConsumerState<_DeviceRow> {
     return Material(
       color: Colors.transparent,
       child: InkWell(
+        hoverDuration: Duration.zero,
         onTap: settings,
         mouseCursor: clickCursor(interactive: settings != null),
         child: Padding(
@@ -874,11 +889,12 @@ class _DialogAction extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => InkWell(
+    hoverDuration: Duration.zero,
     onTap: onTap,
     mouseCursor: clickCursor(interactive: onTap != null),
     borderRadius: BorderRadius.circular(8),
     child: Padding(
-      padding: const EdgeInsets.symmetric(vertical: 12),
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 12),
       child: Row(
         children: [
           Expanded(

@@ -19,8 +19,10 @@ import '../onboarding/setup_discovery.dart';
 import '../onboarding/step_network.dart';
 import '../settings_controls/settings_action_row.dart';
 import '../settings_controls/settings_card.dart';
+import '../settings_controls/settings_rename_row.dart';
 import '../settings_controls/settings_row.dart';
 import '../settings_controls/settings_toggle.dart';
+import '../settings_search_anchor.dart';
 import '../wifi_country_selector.dart';
 import 'address_editor.dart';
 import 'saved_networks_sheet.dart';
@@ -34,6 +36,7 @@ class NetworkSettings extends ConsumerStatefulWidget {
   /// The streamer's supervisor.
   final Uri endpoint;
   final NetworkSetupApi? api;
+  final VoidCallback? onServerRenamed;
 
   /// Set when shown in a pane of the tablet layout.
   final bool inPanel;
@@ -42,6 +45,7 @@ class NetworkSettings extends ConsumerStatefulWidget {
     super.key,
     required this.endpoint,
     this.api,
+    this.onServerRenamed,
     this.inPanel = false,
   });
 
@@ -80,12 +84,15 @@ class _NetworkSettingsState extends ConsumerState<NetworkSettings> {
 
   WifiSetupController _connect() =>
       WifiSetupController(
-          api: widget.api ?? NetworkSetupApi(widget.endpoint),
+          api:
+              widget.api ??
+              ref.read(networkSetupApiFactoryProvider)(widget.endpoint),
           prefs: ref.read(sharedPrefsProvider),
           country: localeWifiCountry(
             WidgetsBinding.instance.platformDispatcher.locales,
           ),
           discovers: false,
+          onServerRenamed: () => widget.onServerRenamed?.call(),
         )
         ..addListener(_changed)
         ..start();
@@ -234,7 +241,11 @@ class _NetworkSettingsState extends ConsumerState<NetworkSettings> {
         padding: EdgeInsets.symmetric(
           horizontal: ConfigurationAppearance.gutter(context) - 20,
         ),
-        child: NetworkSetupPanel(endpoint: widget.endpoint),
+        child: NetworkSetupPanel(
+          key: ValueKey(widget.endpoint),
+          endpoint: widget.endpoint,
+          onServerRenamed: widget.onServerRenamed,
+        ),
       );
     }
     final addresses = ref.watch(boxNetworkProvider).value;
@@ -259,20 +270,29 @@ class _NetworkSettingsState extends ConsumerState<NetworkSettings> {
 
     Widget heading(String text) => Padding(
       padding: ConfigurationAppearance.sectionPadding(context),
-      child: Text(text, style: KalinkaTextStyles.sectionHeaderMuted),
+      child: Semantics(
+        header: true,
+        child: SettingsSearchAnchor.heading(
+          text,
+          child: Text(text, style: KalinkaTextStyles.settingsHeading),
+        ),
+      ),
     );
 
-    Widget addressRow(BoxInterface iface) => SettingsActionRow(
-      key: ValueKey('ip-address-${iface.name}'),
-      label:
-          wired.length > 1 && iface.kind == BoxInterfaceKind.wired ||
-              wireless.length > 1 && iface.kind == BoxInterfaceKind.wifi
-          ? 'IP configuration (${iface.name})'
-          : 'IP configuration',
-      sublabel: _describeAddress(iface, progress),
-      onTap: iface.changeable && !changing
-          ? () => _editAddress(iface, interfaces)
-          : null,
+    Widget addressRow(BoxInterface iface) => SettingsSearchAnchor(
+      iface.addressAnchor,
+      child: SettingsActionRow(
+        key: ValueKey(iface.addressAnchor),
+        label:
+            wired.length > 1 && iface.kind == BoxInterfaceKind.wired ||
+                wireless.length > 1 && iface.kind == BoxInterfaceKind.wifi
+            ? 'IP configuration (${iface.name})'
+            : 'IP configuration',
+        sublabel: _describeAddress(iface, progress),
+        onTap: iface.changeable && !changing
+            ? () => _editAddress(iface, interfaces)
+            : null,
+      ),
     );
 
     return Column(
@@ -294,7 +314,7 @@ class _NetworkSettingsState extends ConsumerState<NetworkSettings> {
           ],
         ),
         if (wired.isNotEmpty || network['kind'] == 'wired') ...[
-          heading('ETHERNET'),
+          heading('Ethernet'),
           SettingsCard(
             children: [
               if (wired.isEmpty)
@@ -312,7 +332,7 @@ class _NetworkSettingsState extends ConsumerState<NetworkSettings> {
           ),
         ],
         if (offersWifi || wireless.isNotEmpty) ...[
-          heading('WI-FI'),
+          heading('Wi-Fi'),
           SettingsCard(
             children: [
               if (offersWifi)
@@ -529,33 +549,33 @@ class _LocalAddressRow extends StatelessWidget {
   });
 
   @override
-  Widget build(BuildContext context) => Padding(
-    padding: const EdgeInsets.fromLTRB(16, 8, 8, 8),
-    child: Row(
-      children: [
-        Expanded(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text('Local address', style: KalinkaTextStyles.trayRowLabel),
-              const SizedBox(height: 2),
-              Text(host, style: KalinkaTextStyles.trayRowSublabel),
-            ],
-          ),
-        ),
-        _CopyButton(label: 'Copy the local address', onTap: () => onCopy(host)),
-        if (onRename case final rename?)
-          IconButton(
-            key: const ValueKey('streamer-rename'),
-            tooltip: 'Rename the streamer',
-            onPressed: rename,
-            icon: const Icon(
-              Icons.edit_outlined,
-              size: 18,
-              color: KalinkaColors.textSecondary,
+  Widget build(BuildContext context) => SettingsSearchAnchor(
+    'Local address',
+    child: Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+      child: SettingsRenameRow(
+        buttonKey: const ValueKey('streamer-rename'),
+        tooltip: 'Rename the streamer',
+        onRename: onRename,
+        child: Row(
+          children: [
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text('Local address', style: KalinkaTextStyles.trayRowLabel),
+                  const SizedBox(height: 2),
+                  Text(host, style: KalinkaTextStyles.trayRowSublabel),
+                ],
+              ),
             ),
-          ),
-      ],
+            _CopyButton(
+              label: 'Copy the local address',
+              onTap: () => onCopy(host),
+            ),
+          ],
+        ),
+      ),
     ),
   );
 }

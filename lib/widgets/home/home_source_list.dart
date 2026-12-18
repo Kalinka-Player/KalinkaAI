@@ -39,7 +39,7 @@ class HomeSourceList extends ConsumerWidget {
     final configurable = ref.watch(configurationAvailableProvider);
     final updates = ref.watch(settingsUpdateDescriptionProvider);
     final settingsHint = updates == null
-        ? 'Music source settings'
+        ? 'Open settings'
         : 'Settings, $updates';
     final receivers = showConnect ? ref.watch(enabledReceiversProvider) : [];
     final sources = ref.watch(catalogSourcesProvider);
@@ -70,7 +70,7 @@ class HomeSourceList extends ConsumerWidget {
                       child: Text('Settings', semanticsLabel: settingsHint),
                     ),
               onPressed: () =>
-                  ref.read(musicSourcesSettingsRequestProvider.notifier).open(),
+                  ref.read(settingsOverviewRequestProvider.notifier).open(),
             ),
           );
     return EdgeFadingRail(

@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'settings_search_anchor.dart';
 import '../data_model/presentation_schema.dart';
 import '../providers/connection_settings_provider.dart';
 import '../providers/server_info_provider.dart';
@@ -122,7 +123,10 @@ class SchemaFieldRenderer extends StatelessWidget {
   });
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) =>
+      SettingsSearchAnchor(field.path, child: _content(context));
+
+  Widget _content(BuildContext context) {
     final scope = SettingsScope.scopeOf(context);
     final binding = scope.binding;
     final configuration = ConfigurationAppearance.active(context);
@@ -312,11 +316,8 @@ Widget buildSliderControl({
 /// dispatcher reads options and nothing else, so anything that can
 /// answer that one question can drive these controls.
 ///
-/// [compact] is false on the expert screen, where every control
-/// occupies a dedicated row beneath the path — narrow defaults like
-/// the 80px numeric input look stranded in that space, so we let
-/// them stretch. The simple page passes [compact]=true to keep the
-/// established right-aligned layout next to a label.
+/// Use [compact] for a standalone toggle or a narrow number input.
+/// Otherwise the control fills its allocated column or stacked row.
 ///
 /// [secretHidden] is [SettingsBinding.hasHiddenSecret] for the field: the
 /// store holds a credential there that [value] cannot carry.
@@ -581,6 +582,14 @@ class SchemaSectionRenderer extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final content = _content(context);
+    // Prefer the visible heading over an outline around a potentially
+    // screen-tall group. Inline and untitled sections use their own surface.
+    if (isTopLevel && showHeading) return content;
+    return SettingsSearchAnchor(section.title, child: content);
+  }
+
+  Widget _content(BuildContext context) {
     // The backend prunes EXPERT-tier content out of the simple page
     // tree before sending, so the renderer no longer filters by
     // importance — every field/section it receives is meant to be
@@ -732,12 +741,15 @@ class SchemaSectionRenderer extends StatelessWidget {
     return Padding(
       padding: ConfigurationAppearance.sectionPadding(context),
       child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           if (label != null)
-            Text(
-              label.toUpperCase(),
-              style: KalinkaTextStyles.sectionHeaderMuted,
+            Semantics(
+              header: true,
+              child: SettingsSearchAnchor.heading(
+                label,
+                child: Text(label, style: KalinkaTextStyles.settingsHeading),
+              ),
             ),
           if (caption?.trim().isNotEmpty ?? false) ...[
             const SizedBox(height: 4),
@@ -859,9 +871,15 @@ class SchemaModuleGroups extends StatelessWidget {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(
-                      label.toUpperCase(),
-                      style: KalinkaTextStyles.sectionHeaderMuted,
+                    Semantics(
+                      header: true,
+                      child: SettingsSearchAnchor.heading(
+                        label,
+                        child: Text(
+                          label,
+                          style: KalinkaTextStyles.settingsHeading,
+                        ),
+                      ),
                     ),
                     if (group.caption case final caption?) ...[
                       const SizedBox(height: 4),
@@ -913,9 +931,15 @@ class SchemaModuleGroups extends StatelessWidget {
             kSettingsGutter,
             0,
           ),
-          child: Text(
-            section.title.toUpperCase(),
-            style: KalinkaTextStyles.sectionHeaderMuted,
+          child: Semantics(
+            header: true,
+            child: SettingsSearchAnchor.heading(
+              section.title,
+              child: Text(
+                section.title,
+                style: KalinkaTextStyles.settingsHeading,
+              ),
+            ),
           ),
         ),
       ..._flatRows(

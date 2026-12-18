@@ -1,8 +1,12 @@
-import 'dart:math' as math;
-
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../widgets/settings_search_anchor.dart';
+import '../widgets/settings_navigation.dart';
+import '../widgets/keyboard/app_keyboard_navigation.dart';
+import '../providers/renderer_provider.dart';
+import '../providers/renderer_settings_route_provider.dart';
+import '../widgets/renderer_switcher.dart';
 import '../data_model/plugin_catalog.dart';
 import '../providers/connection_settings_provider.dart';
 import '../providers/modules_state_provider.dart';
@@ -12,30 +16,25 @@ import '../providers/restart_provider.dart';
 import '../providers/server_info_provider.dart';
 import '../providers/settings_provider.dart';
 import '../providers/supervisor_api.dart' show supervisorPort;
-import '../providers/shell_nav_provider.dart';
 import '../providers/server_update_provider.dart';
-import '../providers/settings_updates_provider.dart';
 import '../providers/upgrade_provider.dart';
 import '../providers/toast_provider.dart';
 import '../theme/app_theme.dart';
 import '../widgets/connection_banner.dart';
 import '../widgets/demo_read_only_dialog.dart';
-import '../widgets/network/network_settings.dart';
 import '../widgets/kalinka_button.dart';
+import '../widgets/settings_controls/settings_card.dart';
 import '../widgets/kalinka_dialog.dart';
 import '../widgets/configuration_appearance.dart';
 import '../widgets/pending_changes.dart';
 import '../widgets/configuration_page.dart';
-import '../widgets/expert_mode_toggle.dart';
+import '../widgets/expert_field_list.dart';
 import '../widgets/expert_settings_screen.dart';
+import '../widgets/network/network_settings.dart';
 import 'drives_and_shares_screen.dart';
-import 'log_export_screen.dart';
 import 'configuration_review_screen.dart';
 import '../widgets/plugin_catalog_entry.dart';
 import '../widgets/settings_top_bar.dart';
-import '../providers/kiosk_provider.dart';
-import '../widgets/keyboard/app_keyboard_navigation.dart';
-import '../widgets/section_tab_button.dart';
 import '../widgets/restart_overlay.dart';
 import '../widgets/restart_confirm_dialog.dart';
 import 'server_configuration_screen.dart';
@@ -50,9 +49,14 @@ enum PluginTab { sources, server, devices }
 class PluginCatalogScreen extends ConsumerStatefulWidget {
   final VoidCallback? onClose;
 
-  /// Whether it has a top bar, with Back; off beside the navigation rail,
-  /// which names it and is how it is left there, so the tabs start at the
-  /// top.
+  final SettingsDestination initial;
+
+  /// A section chosen in a standalone renderer's menu still belongs to
+  /// Settings. A shortcut from the player goes straight back to the player.
+  final bool fromMenu;
+  final SettingsSearchResult? initialSearch;
+
+  /// Whether the shell has no primary navigation rail.
   final bool showBack;
   final ValueChanged<bool>? onCoverageChanged;
   final bool handlesBack;
@@ -63,6 +67,9 @@ class PluginCatalogScreen extends ConsumerStatefulWidget {
     super.key,
     this.onClose,
     this.showBack = true,
+    this.initial = SettingsDestination.overview,
+    this.fromMenu = false,
+    this.initialSearch,
     this.onCoverageChanged,
     this.handlesBack = true,
     this.slides = true,
@@ -73,14 +80,90 @@ class PluginCatalogScreen extends ConsumerStatefulWidget {
 
 class PluginCatalogScreenState extends ConsumerState<PluginCatalogScreen> {
   final _scroll = ScrollController();
-  // The tabs' row, kept as a top bar comes and goes, focus and all.
-  final _tabsRowKey = GlobalKey();
-  PluginTab _tab = PluginTab.sources;
-  CatalogPlugin? _settingsFor;
-  CatalogPlugin? _aboutFor;
-  bool _logsOpen = false;
-  bool _networkOpen = false;
-  bool _drivesOpen = false;
+  late SettingsDestination _destination = widget.initial;
+  PluginTab get _tab => switch (_destination) {
+    SettingsDestination.sources => PluginTab.sources,
+    SettingsDestination.devices => PluginTab.devices,
+    _ => PluginTab.server,
+  };
+
+  final _workspaceKey = GlobalKey();
+  bool get _wide =>
+      _workspaceKey.currentContext
+          ?.getInheritedWidgetOfExactType<SettingsNavigation>()
+          ?.wide ??
+      false;
+  late bool _fromMenu = widget.fromMenu;
+  final _paneKey = GlobalKey();
+  late SettingsSearchResult? _searchResult = widget.initialSearch;
+  void select(
+    SettingsDestination destination, {
+    SettingsSearchResult? result,
+    CatalogPlugin? plugin,
+  }) {
+    if (_restartOverlayOpen ||
+        _applying ||
+        ref.read(upgradeProvider).isUpgrading) {
+      return;
+    }
+    if (destination == SettingsDestination.output) {
+      final active = ref.read(rendererListProvider).active;
+      if (active == null || !active.isConnected || !active.compatible) {
+        showRendererPicker(context, ref, openSettingsOnSelect: true);
+      } else {
+        ref
+            .read(rendererSettingsRouteProvider.notifier)
+            .open(
+              active.rendererId,
+              active.friendlyName,
+              fromSettings: true,
+              searchResult: result,
+            );
+      }
+      return;
+    }
+    final changedSection = _destination != destination;
+    setState(() {
+      _fromMenu = true;
+      _destination = destination;
+      _searchResult = result;
+      _settingsFor = plugin ?? (result?.about == false ? result?.plugin : null);
+      _aboutFor = result?.about == true ? result?.plugin : null;
+      _reviewPaths = null;
+    });
+    if (changedSection && _scroll.hasClients) _scroll.jumpTo(0);
+  }
+
+  void _showChild({CatalogPlugin? settings, CatalogPlugin? about}) {
+    setState(() {
+      _searchResult = null;
+      _settingsFor = settings;
+      _aboutFor = about;
+    });
+    final pane = _paneKey.currentContext;
+    if (pane != null) {
+      AppKeyboardNavigation.focusAfterBuild(pane, AppKeyboardArea.content);
+    }
+  }
+
+  Future<bool> _back() async {
+    if (!_wide && (_aboutFor != null || _settingsFor != null)) {
+      _showChild(settings: _aboutFor != null ? _settingsFor : null);
+      return false;
+    }
+    if (!_wide && _fromMenu && _destination != SettingsDestination.overview) {
+      select(SettingsDestination.overview);
+      return false;
+    }
+    return _beforeClose();
+  }
+
+  late CatalogPlugin? _settingsFor = widget.initialSearch?.about == false
+      ? widget.initialSearch?.plugin
+      : null;
+  late CatalogPlugin? _aboutFor = widget.initialSearch?.about == true
+      ? widget.initialSearch?.plugin
+      : null;
   bool _restartOverlayOpen = false;
   List<String>? _reviewPaths;
   // The check before the restart is a round trip, and the banner stays up
@@ -211,11 +294,6 @@ class PluginCatalogScreenState extends ConsumerState<PluginCatalogScreen> {
 
   bool _rootHandlesBack(bool upgrading) =>
       widget.handlesBack &&
-      _settingsFor == null &&
-      _aboutFor == null &&
-      !_logsOpen &&
-      !_networkOpen &&
-      !_drivesOpen &&
       _reviewPaths == null &&
       !_restartOverlayOpen &&
       !upgrading;
@@ -223,6 +301,7 @@ class PluginCatalogScreenState extends ConsumerState<PluginCatalogScreen> {
   bool get atRailRoot =>
       !widget.slides &&
       !widget.showBack &&
+      (_wide || _destination == SettingsDestination.overview) &&
       _rootHandlesBack(ref.read(upgradeProvider).isUpgrading);
 
   /// Shell destinations use the same pending-change and operation guard as
@@ -295,24 +374,12 @@ class PluginCatalogScreenState extends ConsumerState<PluginCatalogScreen> {
 
   @override
   Widget build(BuildContext context) {
-    // Watched: a fixed address the server is followed to moves the supervisor too.
+    // The same streamer can move to a new address after a network change.
     final supervisor = ref.watch(
       connectionSettingsProvider.select(
         (s) => s.baseUrl.replace(port: supervisorPort),
       ),
     );
-    // Home's gear asks for Music sources even while another tab is open.
-    ref.listen(musicSourcesSettingsRequestProvider, (_, _) {
-      setState(() {
-        _tab = PluginTab.sources;
-        _settingsFor = null;
-        _aboutFor = null;
-        _logsOpen = false;
-        _networkOpen = false;
-        _drivesOpen = false;
-      });
-      if (_scroll.hasClients) _scroll.jumpTo(0);
-    });
     // The server restarts to carry a plugin operation out; that restart shows
     // here as one started by Apply does.
     ref.listen(restartProvider.select((s) => s.isRestarting), (_, restarting) {
@@ -327,10 +394,11 @@ class PluginCatalogScreenState extends ConsumerState<PluginCatalogScreen> {
       setState(() {
         _settingsFor = null;
         _aboutFor = null;
-        _tab = PluginTab.sources;
-        _logsOpen = false;
-        _networkOpen = false;
-        _drivesOpen = false;
+        _fromMenu = widget.fromMenu;
+        _searchResult = null;
+        _destination = widget.initial == SettingsDestination.sources
+            ? SettingsDestination.sources
+            : SettingsDestination.overview;
         _reviewPaths = null;
       });
       ref.read(pluginFailuresProvider.notifier).clear();
@@ -339,15 +407,8 @@ class PluginCatalogScreenState extends ConsumerState<PluginCatalogScreen> {
     final available = ref.watch(pluginCatalogAvailableProvider);
     final info = ref.watch(serverInfoProvider);
     final catalog = available ? ref.watch(pluginCatalogProvider) : null;
-    final updates = ref.watch(settingsUpdatesProvider);
-    final updateCounts = {
-      PluginTab.sources: updates.sources,
-      PluginTab.devices: updates.devices,
-      PluginTab.server: updates.system ? 1 : 0,
-    };
     final settings = ref.watch(settingsProvider);
     final upgrading = ref.watch(upgradeProvider).isUpgrading;
-    final expert = ref.watch(expertModeProvider);
 
     final issuePaths = _blockingPaths(settings);
     final issueLabel = issuePaths.isEmpty
@@ -363,226 +424,247 @@ class PluginCatalogScreenState extends ConsumerState<PluginCatalogScreen> {
       onDiscard: ref.read(settingsProvider.notifier).discardAll,
       onApply: _onApply,
     );
-    return ConfigurationAppearance(
-      child: Builder(
-        builder: (context) {
-          // Under the appearance, which sets how wide the gutter is.
-          final gutter = ConfigurationAppearance.gutter(context);
-          // Revert and Apply ride in the top bar of every page Settings
-          // opens, and in the tabs' row where it has no bar of its own.
-          return PendingChangesScope(
-            changes: pending,
-            child: SlideInPanel(
-              slides: widget.slides,
-              onClose: widget.onClose,
-              beforeClose: _beforeClose,
-              onCoverageChanged: widget.onCoverageChanged,
-              handlesBack: _rootHandlesBack(upgrading),
-              overlays: [
-                if (_settingsFor case final plugin?)
-                  PluginSettingsScreen(
-                    key: ValueKey('plugin-settings-${plugin.id}'),
-                    plugin: plugin,
-                    actions: _actionsFor(plugin),
-                    // About, over it, owns Back while open.
-                    handlesBack:
-                        widget.handlesBack &&
-                        _aboutFor == null &&
-                        _reviewPaths == null &&
-                        !_restartOverlayOpen &&
-                        !upgrading,
-                    onClose: () => setState(() => _settingsFor = null),
-                  ),
-                if (_aboutFor case final plugin?)
-                  PluginAboutScreen(
+    final subpages = <SettingsSubpage>[];
+    if (_destination == SettingsDestination.sources ||
+        _destination == SettingsDestination.devices) {
+      final modules = ref.watch(modulesStateProvider.select((s) => s.value));
+      final plugins = pluginsWithInstalledModules(
+        catalog?.value?.plugins ?? const [],
+        modules,
+        settings.schema,
+      );
+      final selected = (_aboutFor ?? _settingsFor)?.id;
+      for (final plugin in plugins) {
+        if (plugin.isDevice != (_destination == SettingsDestination.devices)) {
+          continue;
+        }
+        final installed =
+            modules != null &&
+            lookupModule(modules, plugin.id, plugin.moduleKind) != null;
+        if (!installed && selected != plugin.id) continue;
+        subpages.add(
+          SettingsSubpage(
+            'plugin-${plugin.id}',
+            plugin.name,
+            active: selected == plugin.id,
+            open: installed
+                ? () => select(_destination, plugin: plugin)
+                : () => _showChild(about: plugin),
+          ),
+        );
+      }
+    }
+    final listDrives =
+        _destination == SettingsDestination.drives &&
+        ref.watch(storageDevicesSupportedProvider);
+    return SettingsWorkspace(
+      current: _destination,
+      subpages: subpages,
+      onSelect: select,
+      searchResult: _searchResult,
+      child: ConfigurationAppearance(
+        key: _workspaceKey,
+        child: Builder(
+          builder: (context) {
+            // Under the appearance, which sets how wide the gutter is.
+            final gutter = ConfigurationAppearance.gutter(context);
+            final tool = switch (_destination) {
+              SettingsDestination.network => ConfigurationPage(
+                key: const ValueKey('server-network'),
+                title: 'Network',
+                onClose: null,
+                bodyBuilder: (_) => ListView(
+                  padding: const EdgeInsets.only(top: 16, bottom: 32),
+                  children: [
+                    NetworkSettings(
+                      endpoint: supervisor,
+                      inPanel: true,
+                      onServerRenamed: () => ref
+                          .read(settingsProvider.notifier)
+                          .loadConfig(preserveStagedChanges: true),
+                    ),
+                  ],
+                ),
+              ),
+              SettingsDestination.drives when listDrives =>
+                DrivesAndSharesScreen(
+                  key: const ValueKey('server-drives-and-shares'),
+                  onClose: null,
+                  preferences: _serverBody(),
+                ),
+              _ => null,
+            };
+            final plugin = _aboutFor ?? _settingsFor;
+            final child = plugin == null
+                ? tool
+                : _aboutFor != null
+                ? PluginAboutScreen(
                     key: ValueKey('plugin-about-${plugin.id}'),
                     plugin: plugin,
                     actions: _actionsFor(plugin),
-                    handlesBack:
-                        widget.handlesBack &&
-                        _reviewPaths == null &&
-                        !_restartOverlayOpen &&
-                        !upgrading,
-                    onClose: () => setState(() => _aboutFor = null),
-                  ),
-                if (_networkOpen)
-                  ConfigurationPage(
-                    key: const ValueKey('server-network'),
-                    title: 'Network',
-                    onClose: () => setState(() => _networkOpen = false),
-                    handlesBack:
-                        widget.handlesBack &&
-                        _reviewPaths == null &&
-                        !_restartOverlayOpen &&
-                        !upgrading,
-                    bodyBuilder: (heading) => ListView(
-                      padding: const EdgeInsets.only(bottom: 32),
-                      children: [
-                        heading,
-                        NetworkSettings(endpoint: supervisor, inPanel: true),
-                      ],
+                  )
+                : PluginSettingsScreen(
+                    key: ValueKey('plugin-settings-${plugin.id}'),
+                    plugin: plugin,
+                    actions: _actionsFor(plugin),
+                  );
+            // All server pages share pending edits, including the nested editors.
+            return PendingChangesScope(
+              changes: pending,
+              child: SlideInPanel(
+                slides: widget.slides,
+                onClose: widget.onClose,
+                beforeClose: _back,
+                onCoverageChanged: widget.onCoverageChanged,
+                handlesBack: _rootHandlesBack(upgrading),
+                overlays: [
+                  if (_reviewPaths case final paths?)
+                    ConfigurationReviewScreen(
+                      key: const ValueKey('configuration-review'),
+                      paths: paths,
+                      onClose: () => setState(() => _reviewPaths = null),
+                      handlesBack:
+                          widget.handlesBack &&
+                          !_restartOverlayOpen &&
+                          !upgrading,
                     ),
-                  ),
-                if (_drivesOpen)
-                  DrivesAndSharesScreen(
-                    key: const ValueKey('server-drives-and-shares'),
-                    onClose: () => setState(() => _drivesOpen = false),
-                    handlesBack:
-                        widget.handlesBack &&
-                        _reviewPaths == null &&
-                        !_restartOverlayOpen &&
-                        !upgrading,
-                  ),
-                if (_logsOpen)
-                  LogExportScreen(
-                    key: const ValueKey('server-logs'),
-                    onClose: () => setState(() => _logsOpen = false),
-                    handlesBack:
-                        widget.handlesBack &&
-                        _reviewPaths == null &&
-                        !_restartOverlayOpen &&
-                        !upgrading,
-                  ),
-                if (_reviewPaths case final paths?)
-                  ConfigurationReviewScreen(
-                    key: const ValueKey('configuration-review'),
-                    paths: paths,
-                    onClose: () => setState(() => _reviewPaths = null),
-                    handlesBack:
-                        widget.handlesBack &&
-                        !_restartOverlayOpen &&
-                        !upgrading,
-                  ),
-                if (_restartOverlayOpen)
-                  RestartOverlay(
-                    onDismiss: () {
-                      setState(() => _restartOverlayOpen = false);
-                      ref.invalidate(modulesStateProvider);
-                      ref.invalidate(pluginUpdatesProvider);
-                    },
-                  ),
-                if (upgrading)
-                  UpgradeOverlay(
-                    onDismiss: () {
-                      if (!ref.read(settingsProvider).hasPendingChanges) {
-                        ref.read(settingsProvider.notifier).loadConfig();
-                      }
-                    },
-                  ),
-              ],
-              child: Material(
-                color: KalinkaColors.background,
-                child: SafeArea(
-                  // Without its bar the tabs take the top inset.
-                  top: !widget.showBack,
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      // Beside the rail, which names it and is how it is
-                      // left, the tabs start at the top.
-                      if (widget.showBack)
-                        SettingsTopBar(
-                          title: 'Settings',
-                          // With its bar, the Expert switch moves up into
-                          // it.
-                          action: _tab == PluginTab.server
-                              ? const ExpertModeToggle()
-                              : null,
-                        ),
-                      ColoredBox(
+                  if (_restartOverlayOpen)
+                    RestartOverlay(
+                      onDismiss: () {
+                        setState(() => _restartOverlayOpen = false);
+                        ref.invalidate(modulesStateProvider);
+                        ref.invalidate(pluginUpdatesProvider);
+                      },
+                    ),
+                  if (upgrading)
+                    UpgradeOverlay(
+                      onDismiss: () {
+                        if (!ref.read(settingsProvider).hasPendingChanges) {
+                          ref.read(settingsProvider.notifier).loadConfig();
+                        }
+                      },
+                    ),
+                ],
+                child: SettingsPane(
+                  key: _paneKey,
+                  child:
+                      child ??
+                      Material(
+                        key: PageStorageKey(_destination),
                         color: KalinkaColors.background,
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.stretch,
-                          children: [const ConnectionBanner()],
-                        ),
-                      ),
-                      Expanded(
-                        child: RefreshIndicator(
-                          onRefresh: _refresh,
-                          color: KalinkaColors.accent,
-                          backgroundColor: KalinkaColors.surfaceRaised,
-                          child: CustomScrollView(
-                            key: const ValueKey('catalog-scroll'),
-                            controller: _scroll,
-                            physics: const AlwaysScrollableScrollPhysics(),
-                            slivers: [
-                              _tabs(_tab, gutter, updateCounts, pending),
-                              if (_sectionDescription(_tab, gutter)
-                                  case final description?)
-                                SliverToBoxAdapter(child: description),
-                              // Expert, the tab is the flat list of
-                              // every setting, found by name.
-                              if (_tab == PluginTab.server && expert)
-                                const ExpertSettingsScreen(sliver: true)
-                              else if (_tab == PluginTab.server)
-                                ..._serverSlivers()
-                              else if (info.isLoading)
-                                const SliverFillRemaining(
-                                  hasScrollBody: false,
-                                  child: Center(
-                                    child: CircularProgressIndicator(),
-                                  ),
-                                )
-                              else if (!available)
-                                ..._catalogSlivers(
-                                  const PluginCatalog(status: 'disabled'),
-                                  gutter,
-                                  // A failed capability check says
-                                  // nothing about what the server offers.
-                                  notice: info.hasError
-                                      ? _Notice(
-                                          'Could not check what this server offers. Try again.',
-                                          onRetry: _reload,
-                                        )
-                                      : info.value?.pluginCatalogOff == true
-                                      ? const _Notice(
-                                          'The plugin catalog is turned off on this server.',
-                                        )
-                                      // It lists one, but the connection
-                                      // is down for now.
-                                      : info.value?.pluginCatalog == true
-                                      ? const _Notice(
-                                          'The plugin catalog is unavailable until the server is connected again.',
-                                        )
-                                      : const _Notice(
-                                          'This server does not offer the plugin catalog.',
+                        child: SafeArea(
+                          top: false,
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [
+                              SettingsTopBar(title: _destination.title),
+                              const ConnectionBanner(),
+                              Expanded(
+                                child: RefreshIndicator(
+                                  onRefresh: _refresh,
+                                  color: KalinkaColors.accent,
+                                  backgroundColor: KalinkaColors.surfaceRaised,
+                                  child: _settingsList([
+                                    if (_sectionDescription(_tab, gutter)
+                                        case final description?)
+                                      SliverToBoxAdapter(child: description),
+                                    if (_destination ==
+                                        SettingsDestination.overview)
+                                      const SliverToBoxAdapter(
+                                        child: SettingsOverview(),
+                                      )
+                                    else if (_destination ==
+                                        SettingsDestination.expert)
+                                      const ExpertSettingsScreen(sliver: true)
+                                    else if (_tab == PluginTab.server)
+                                      ..._serverSlivers()
+                                    else if (info.isLoading)
+                                      const SliverFillRemaining(
+                                        hasScrollBody: false,
+                                        child: Center(
+                                          child: CircularProgressIndicator(),
                                         ),
-                                )
-                              else
-                                ...catalog!.when<List<Widget>>(
-                                  skipLoadingOnRefresh: false,
-                                  data: (data) => _catalogSlivers(data, gutter),
-                                  loading: () => _catalogSlivers(
-                                    const PluginCatalog(status: 'unavailable'),
-                                    gutter,
-                                    notice: const Center(
-                                      child: CircularProgressIndicator(),
-                                    ),
-                                  ),
-                                  error: (error, _) => _catalogSlivers(
-                                    const PluginCatalog(status: 'unavailable'),
-                                    gutter,
-                                    notice: _Notice(
-                                      error is PluginCatalogException
-                                          ? error.message
-                                          : 'Could not read the plugin catalog. Try again.',
-                                      onRetry: _reload,
-                                    ),
-                                  ),
+                                      )
+                                    else if (!available)
+                                      ..._catalogSlivers(
+                                        const PluginCatalog(status: 'disabled'),
+                                        gutter,
+                                        // A failed capability check says
+                                        // nothing about what the server offers.
+                                        notice: info.hasError
+                                            ? _Notice(
+                                                'Could not check what this server offers. Try again.',
+                                                onRetry: _reload,
+                                              )
+                                            : info.value?.pluginCatalogOff ==
+                                                  true
+                                            ? const _Notice(
+                                                'The plugin catalog is turned off on this server.',
+                                              )
+                                            // It lists one, but the connection
+                                            // is down for now.
+                                            : info.value?.pluginCatalog == true
+                                            ? const _Notice(
+                                                'The plugin catalog is unavailable until the server is connected again.',
+                                              )
+                                            : const _Notice(
+                                                'This server does not offer the plugin catalog.',
+                                              ),
+                                      )
+                                    else
+                                      ...catalog!.when<List<Widget>>(
+                                        skipLoadingOnRefresh: false,
+                                        data: (data) =>
+                                            _catalogSlivers(data, gutter),
+                                        loading: () => _catalogSlivers(
+                                          const PluginCatalog(
+                                            status: 'unavailable',
+                                          ),
+                                          gutter,
+                                          notice: const Center(
+                                            child: CircularProgressIndicator(),
+                                          ),
+                                        ),
+                                        error: (error, _) => _catalogSlivers(
+                                          const PluginCatalog(
+                                            status: 'unavailable',
+                                          ),
+                                          gutter,
+                                          notice: _Notice(
+                                            error is PluginCatalogException
+                                                ? error.message
+                                                : 'Could not read the plugin catalog. Try again.',
+                                            onRetry: _reload,
+                                          ),
+                                        ),
+                                      ),
+                                  ]),
                                 ),
+                              ),
                             ],
                           ),
                         ),
                       ),
-                    ],
-                  ),
                 ),
               ),
-            ),
-          );
-        },
+            );
+          },
+        ),
       ),
     );
+  }
+
+  Widget _settingsList(List<Widget> slivers) {
+    final expert = _destination == SettingsDestination.expert;
+    final list = CustomScrollView(
+      key: const ValueKey('catalog-scroll'),
+      scrollCacheExtent: expert ? ExpertFieldList.cacheExtent : null,
+      controller: _scroll,
+      physics: const AlwaysScrollableScrollPhysics(),
+      slivers: slivers,
+    );
+    // Selecting and copying a path needs only one handler for the whole list.
+    return expert ? SelectionArea(child: list) : list;
   }
 
   /// Called while building.
@@ -593,8 +675,8 @@ class PluginCatalogScreenState extends ConsumerState<PluginCatalogScreen> {
         ref.read(settingsProvider.notifier).stageChange(path, value);
       }
     },
-    onOpenSettings: () => setState(() => _settingsFor = plugin),
-    onOpenAbout: () => setState(() => _aboutFor = plugin),
+    onOpenSettings: () => _showChild(settings: plugin),
+    onOpenAbout: () => _showChild(about: plugin, settings: _settingsFor),
     onOperation: (operation) => _run(plugin, operation),
     onDismissFailure: () =>
         ref.read(pluginFailuresProvider.notifier).dismiss(plugin.id),
@@ -680,18 +762,22 @@ class PluginCatalogScreenState extends ConsumerState<PluginCatalogScreen> {
       'This server cannot install, remove or update plugins yet.',
       key: ValueKey('catalog-manage-note'),
     );
-    Widget row(CatalogPlugin plugin) => SliverPadding(
-      padding: EdgeInsets.symmetric(horizontal: gutter),
-      sliver: SliverToBoxAdapter(
-        child: RepaintBoundary(
-          child: PluginRow(
-            key: ValueKey('entry-${plugin.id}'),
-            plugin: plugin,
-            state: states[plugin.id]!,
-            summary: plugin.blurb(player),
-            actions: _actionsFor(plugin),
-          ),
-        ),
+    Widget group(List<CatalogPlugin> entries) => SliverToBoxAdapter(
+      child: SettingsCard(
+        gutter: gutter,
+        children: [
+          for (final plugin in entries)
+            RepaintBoundary(
+              key: ValueKey(plugin.id),
+              child: PluginRow(
+                key: ValueKey('entry-${plugin.id}'),
+                plugin: plugin,
+                state: states[plugin.id]!,
+                summary: plugin.blurb(player),
+                actions: _actionsFor(plugin),
+              ),
+            ),
+        ],
       ),
     );
     Widget note(Widget child) => SliverPadding(
@@ -724,7 +810,6 @@ class PluginCatalogScreenState extends ConsumerState<PluginCatalogScreen> {
           outdated.length == 1 ? 'Update available' : 'Updates available',
           outdated.length,
           gutter,
-          first: true,
           // One tap for them all where the server queues them.
           action: canManage && queues && outdated.length > 1
               ? KalinkaButton(
@@ -738,16 +823,15 @@ class PluginCatalogScreenState extends ConsumerState<PluginCatalogScreen> {
               : null,
         ),
         if (!canManage) note(manageNote),
-        for (final plugin in outdated) row(plugin),
+        group(outdated),
       ],
       if (installed.isNotEmpty) ...[
         _heading(
           _tab == PluginTab.devices ? 'Your controls' : 'Your sources',
           installed.length,
           gutter,
-          first: outdated.isEmpty,
         ),
-        for (final plugin in installed) row(plugin),
+        group(installed),
       ],
       if (notice != null) SliverToBoxAdapter(child: notice),
       if (available.isNotEmpty) ...[
@@ -755,140 +839,13 @@ class PluginCatalogScreenState extends ConsumerState<PluginCatalogScreen> {
           _tab == PluginTab.devices ? 'More controls' : 'More sources',
           available.length,
           gutter,
-          first: outdated.isEmpty && installed.isEmpty,
         ),
         if (!canManage && outdated.isEmpty && available.any((p) => !p.bundled))
           note(manageNote),
-        for (final plugin in available) row(plugin),
+        group(available),
       ],
       const SliverToBoxAdapter(child: SizedBox(height: 32)),
     ];
-  }
-
-  static const _tabLabels = [
-    (PluginTab.sources, 'Music sources'),
-    (PluginTab.devices, 'HiFi control'),
-    (PluginTab.server, 'Streamer'),
-  ];
-
-  /// Without a top bar, beside the rail, the row ends with what the bar
-  /// would hold: Revert and Apply, then the Expert switch. Revert and Apply
-  /// are named where the tabs keep their full labels beside them.
-  Widget _tabs(
-    PluginTab tab,
-    double gutter,
-    Map<PluginTab, int> updateCounts,
-    PendingChanges pending,
-  ) {
-    Widget row({
-      PendingChanges? changes,
-      bool labelled = false,
-      bool expert = false,
-    }) => Row(
-      key: _tabsRowKey,
-      children: [
-        Expanded(
-          child: Row(
-            spacing: SectionTabButton.spacing,
-            children: [
-              for (final (option, label) in _tabLabels)
-                Expanded(
-                  flex: label.length,
-                  child: SectionTabButton(
-                    key: ValueKey('catalog-tab-${option.name}'),
-                    label: label,
-                    overflow: TextOverflow.ellipsis,
-                    showBadge: updateCounts[option]! > 0,
-                    semanticLabel: updateCounts[option]! > 0
-                        ? option == PluginTab.server
-                              ? '$label, system update available'
-                              : '$label, ${updateCounts[option]} '
-                                    '${updateCounts[option] == 1 ? 'update' : 'updates'} available'
-                        : label,
-                    selected: tab == option,
-                    onTap: () {
-                      setState(() => _tab = option);
-                      _scroll.jumpTo(0);
-                    },
-                  ),
-                ),
-            ],
-          ),
-        ),
-        if (changes != null) ...[
-          const SizedBox(width: 8),
-          PendingChangesActions(changes: changes, labelled: labelled),
-        ],
-        if (expert) ...[const SizedBox(width: 8), const ExpertModeToggle()],
-      ],
-    );
-
-    return PinnedHeaderSliver(
-      // A viewport repaint re-composites the header instead of re-recording it.
-      child: RepaintBoundary(
-        child: AppKeyboardRegion(
-          area: ref.watch(localDisplayKioskProvider)
-              ? AppKeyboardArea.content
-              : AppKeyboardArea.toolbar,
-          child: ColoredBox(
-            key: const ValueKey('catalog-tabs'),
-            color: KalinkaColors.background,
-            // All three destinations stay visible, including their update badges.
-            // Longer labels receive proportionally more room and ellipsize as needed.
-            child: Padding(
-              padding: EdgeInsets.only(
-                left: gutter - SectionTabButton.horizontalPadding,
-                right: gutter,
-              ),
-              // Under a top bar the row is the tabs alone at any width. A
-              // LayoutBuilder there would lay the header and the list out
-              // again on every frame of a tab's animation.
-              child: widget.showBack
-                  ? row()
-                  : LayoutBuilder(
-                      builder: (context, constraints) {
-                        final expert = tab == PluginTab.server;
-                        final changes = pending.count == 0 ? null : pending;
-                        // The tabs split their room by label length, so each
-                        // must still hold its full label at its share of it.
-                        final letters = _tabLabels.fold<int>(
-                          0,
-                          (sum, entry) => sum + entry.$2.length,
-                        );
-                        final tabsWidth =
-                            _tabLabels
-                                .map(
-                                  (entry) =>
-                                      SectionTabButton.widthOf(
-                                        context,
-                                        entry.$2,
-                                      ) *
-                                      letters /
-                                      entry.$2.length,
-                                )
-                                .reduce(math.max) +
-                            SectionTabButton.spacing * (_tabLabels.length - 1);
-                        final labelled =
-                            changes != null &&
-                            tabsWidth +
-                                    8 +
-                                    PendingChangesActions.labelledWidth(
-                                      context,
-                                    ) +
-                                    (expert ? 8 + kKalinkaPillHeight : 0) <=
-                                constraints.maxWidth;
-                        return row(
-                          changes: changes,
-                          labelled: labelled,
-                          expert: expert,
-                        );
-                      },
-                    ),
-            ),
-          ),
-        ),
-      ),
-    );
   }
 
   Widget? _sectionDescription(PluginTab tab, double gutter) {
@@ -910,56 +867,42 @@ class PluginCatalogScreenState extends ConsumerState<PluginCatalogScreen> {
     );
   }
 
+  Widget _serverBody() =>
+      ServerSettingsBody(section: _destination, onRestart: _onRestart);
+
   List<Widget> _serverSlivers() => [
-    SliverToBoxAdapter(
-      child: ServerSettingsBody(
-        onRestart: _onRestart,
-        onDownloadLogs: () => setState(() => _logsOpen = true),
-        onNetwork: () => setState(() => _networkOpen = true),
-        onDrivesAndShares: () => setState(() => _drivesOpen = true),
-      ),
-    ),
+    SliverToBoxAdapter(child: _serverBody()),
     const SliverToBoxAdapter(child: SizedBox(height: 32)),
   ];
 
   /// The two sections stand further apart than the rows within them.
-  Widget _heading(
-    String title,
-    int count,
-    double gutter, {
-    required bool first,
-    Widget? action,
-  }) {
-    final heading = Semantics(
-      header: true,
-      label: '$title, $count',
-      excludeSemantics: true,
-      child: Padding(
-        padding: const EdgeInsets.only(bottom: 8),
-        // Set as ShelfHeading sets tracks and albums; wraps rather than
-        // overflows at large text sizes.
-        child: Text.rich(
-          TextSpan(
-            children: [
-              TextSpan(
-                text: title.toUpperCase(),
-                style: KalinkaTextStyles.sectionLabel.copyWith(
-                  color: KalinkaColors.textPrimary,
+  Widget _heading(String title, int count, double gutter, {Widget? action}) {
+    final heading = Padding(
+      padding: const EdgeInsets.only(bottom: 14),
+      child: SettingsSearchAnchor.heading(
+        title,
+        child: Semantics(
+          header: true,
+          label: '$title, $count',
+          excludeSemantics: true,
+          child: Text.rich(
+            TextSpan(
+              children: [
+                TextSpan(text: title, style: KalinkaTextStyles.settingsHeading),
+                TextSpan(
+                  text: ' · $count',
+                  style: KalinkaTextStyles.sectionLabel.copyWith(
+                    color: KalinkaColors.textMuted,
+                  ),
                 ),
-              ),
-              TextSpan(
-                text: ' · $count',
-                style: KalinkaTextStyles.sectionLabel.copyWith(
-                  color: KalinkaColors.textMuted,
-                ),
-              ),
-            ],
+              ],
+            ),
           ),
         ),
       ),
     );
     return SliverPadding(
-      padding: EdgeInsets.fromLTRB(gutter, first ? 24 : 36, gutter, 0),
+      padding: EdgeInsets.fromLTRB(gutter, 24, gutter, 0),
       sliver: SliverToBoxAdapter(
         child: action == null
             ? heading

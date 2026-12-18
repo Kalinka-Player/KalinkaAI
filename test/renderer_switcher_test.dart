@@ -1277,6 +1277,26 @@ void main() {
     expect(api.configuredRenderer, 'r-living');
   });
 
+  testWidgets(
+    'the renderer picker inside Audio output changes both playback and settings',
+    (tester) async {
+      final api = _FakeApi();
+      await tester.pumpWidget(wrap(api));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byIcon(Icons.speaker_group_outlined));
+      await tester.pumpAndSettle();
+      await tester.tap(_gearOf('Living Room'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('settings-renderer-picker')));
+      await tester.pumpAndSettle();
+      await tester.tapAt(tester.getCenter(find.text('Kitchen')));
+      await tester.pumpAndSettle();
+      expect(api.selected, ['r-kitchen']);
+      expect(api.configuredRenderer, 'r-kitchen');
+      expect(find.byType(RendererSettingsScreen), findsOneWidget);
+    },
+  );
+
   testWidgets('the settings panel is an overlay, not a pushed route', (
     tester,
   ) async {

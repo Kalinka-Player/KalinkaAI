@@ -35,7 +35,9 @@ Future<ProviderContainer> _pump(
     UncontrolledProviderScope(
       container: container,
       child: const MaterialApp(
-        home: Scaffold(body: SingleChildScrollView(child: BoxSection())),
+        home: Scaffold(
+          body: SingleChildScrollView(child: StreamerTimezoneCard()),
+        ),
       ),
     ),
   );
@@ -227,7 +229,9 @@ void main() {
       UncontrolledProviderScope(
         container: container,
         child: const MaterialApp(
-          home: Scaffold(body: SingleChildScrollView(child: BoxSection())),
+          home: Scaffold(
+            body: SingleChildScrollView(child: StreamerTimezoneCard()),
+          ),
         ),
       ),
     );

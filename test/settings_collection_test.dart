@@ -375,7 +375,7 @@ void main() {
           of: row,
           matching: find.byWidgetPredicate(
             (w) =>
-                w is AnimatedContainer &&
+                w is DecoratedBox &&
                 w.decoration is BoxDecoration &&
                 (w.decoration as BoxDecoration).border ==
                     Border.all(color: KalinkaColors.textPrimary, width: 2),
@@ -687,7 +687,13 @@ void main() {
       expect(leftOf(find.text('SIGN IN')), left);
       expect(leftOf(find.byType(SettingsEnumPills)), left);
       expect(rightOf(find.byType(SettingsEnumPills)), right);
-      expect(leftOf(find.byIcon(Icons.keyboard_arrow_down)), left);
+      final advanced = find.text('Advanced');
+      final chevron = find.byIcon(Icons.keyboard_arrow_down_rounded);
+      expect(leftOf(advanced), left);
+      expect(rightOf(chevron), right);
+      await _tap(tester, 'Advanced');
+      expect(leftOf(advanced), left);
+      expect(rightOf(chevron), right);
       expect(leftOf(find.widgetWithText(KalinkaButton, 'REMOVE')), left);
       expect(
         rightOf(find.widgetWithText(KalinkaButton, 'KEEP CHANGES')),
@@ -713,6 +719,10 @@ void main() {
       );
 
       expect(find.byType(SchemaCollectionRenderer), findsOneWidget);
+      expect(
+        tester.widget<Text>(find.text('Music sources')).style,
+        KalinkaTextStyles.settingsHeading,
+      );
       expect(find.text('Music folders'), findsNothing);
     });
 
