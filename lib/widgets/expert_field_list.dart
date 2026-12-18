@@ -2,7 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 // Not re-exported through material.dart as of Flutter 3.44.
-import 'package:flutter/rendering.dart' show ScrollCacheExtent;
+import 'package:flutter/rendering.dart' show ScrollCacheExtent, SelectedContent;
 
 import '../data_model/presentation_schema.dart';
 import '../theme/app_theme.dart';
@@ -12,6 +12,39 @@ import 'settings_renderer.dart' show buildFieldControl;
 import 'configuration_appearance.dart';
 import 'settings_controls/settings_row.dart' show SettingsRow;
 import 'keyboard/app_keyboard_navigation.dart';
+
+/// Keep paths copyable without turning the entire list into an invisible
+/// arrow-key stop in front of the filter and editors.
+class ExpertSelectionArea extends StatefulWidget {
+  const ExpertSelectionArea({
+    super.key,
+    required this.child,
+    this.onSelectionChanged,
+  });
+
+  final Widget child;
+  final ValueChanged<SelectedContent?>? onSelectionChanged;
+
+  @override
+  State<ExpertSelectionArea> createState() => _ExpertSelectionAreaState();
+}
+
+class _ExpertSelectionAreaState extends State<ExpertSelectionArea> {
+  final _focus = FocusNode(skipTraversal: true);
+
+  @override
+  void dispose() {
+    _focus.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => SelectionArea(
+    focusNode: _focus,
+    onSelectionChanged: widget.onSelectionChanged,
+    child: widget.child,
+  );
+}
 
 /// About:config-style flat search across every settable field of one store.
 ///
@@ -37,7 +70,7 @@ class ExpertFieldList extends StatefulWidget {
   final SettingsBinding binding;
 
   /// Built as a sliver, for a scroll view of the host's own (its search bar
-  /// pinned under whatever the host pins). The host supplies the SelectionArea.
+  /// pinned under whatever the host pins). The host supplies [ExpertSelectionArea].
   final bool sliver;
   final String initialQuery;
 
@@ -203,7 +236,7 @@ class _ExpertFieldListState extends State<ExpertFieldList> {
       ],
     );
     if (widget.sliver) return list;
-    return SelectionArea(
+    return ExpertSelectionArea(
       child: CustomScrollView(
         scrollCacheExtent: ExpertFieldList.cacheExtent,
         slivers: [list],

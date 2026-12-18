@@ -19,6 +19,7 @@ import 'kalinka_back_button.dart';
 import 'kalinka_bottom_sheet.dart';
 import 'overlay_card.dart' show OverlayCloseButton;
 import 'keyboard/app_keyboard_navigation.dart';
+import 'keyboard/ink_focus_outline.dart';
 import 'search/browse_toolbar_metrics.dart';
 import 'settings_update_badge.dart';
 import 'slide_in_panel.dart';
@@ -281,13 +282,7 @@ class SettingsPane extends StatelessWidget {
               SizedBox(
                 width: nav.sidebarWidth,
                 child: nav.wide
-                    ? AppKeyboardRegion(
-                        area: AppKeyboardArea.toolbar,
-                        entryFocus: nav.rendererName == null
-                            ? KeyboardEntryFocus.none
-                            : KeyboardEntryFocus.scope,
-                        child: RepaintBoundary(child: _Sidebar(nav: nav)),
-                      )
+                    ? RepaintBoundary(child: _Sidebar(nav: nav))
                     : null,
               ),
               Expanded(
@@ -324,6 +319,9 @@ class _Sidebar extends StatelessWidget {
               height: browseToolbarHeight(context, compactTitle: false),
               child: AppKeyboardRegion(
                 area: AppKeyboardArea.toolbar,
+                entryFocus: nav.rendererName == null
+                    ? KeyboardEntryFocus.none
+                    : KeyboardEntryFocus.scope,
                 child: Row(
                   children: [
                     SizedBox(width: browseToolbarPadding.left),
@@ -353,7 +351,10 @@ class _Sidebar extends StatelessWidget {
             ),
           ),
           Expanded(
-            child: SafeArea(top: false, child: _NavigationList(nav: nav)),
+            child: AppKeyboardRegion(
+              area: AppKeyboardArea.sidebar,
+              child: SafeArea(top: false, child: _NavigationList(nav: nav)),
+            ),
           ),
         ],
       ),
@@ -523,6 +524,7 @@ class _NavItem extends StatelessWidget {
   final VoidCallback? onTap;
   @override
   Widget build(BuildContext context) {
+    const radius = BorderRadius.all(Radius.circular(8));
     final label = note == null ? title : '$title, $note';
     final accent = selected
         ? KalinkaColors.accentTint
@@ -544,9 +546,7 @@ class _NavItem extends StatelessWidget {
         message: label,
         child: Material(
           color: selected ? KalinkaColors.accentSubtle : Colors.transparent,
-          borderRadius: const BorderRadius.horizontal(
-            right: Radius.circular(8),
-          ),
+          borderRadius: radius,
           clipBehavior: Clip.antiAlias,
           child: InkWell(
             hoverDuration: Duration.zero,
@@ -555,58 +555,65 @@ class _NavItem extends StatelessWidget {
                 ? SystemMouseCursors.basic
                 : SystemMouseCursors.click,
             hoverColor: KalinkaColors.surfaceOverlay,
-            focusColor: KalinkaColors.surfaceOverlay,
+            focusColor: Colors.transparent,
             onTap: onTap,
             child: Container(
               constraints: const BoxConstraints(minHeight: 48),
-              padding: EdgeInsets.fromLTRB(
-                sheet ? (nested ? 12 : 4) : 16,
-                8,
-                8,
-                8,
-              ),
+              // Draw the marker over the outline when the selected row has focus.
               foregroundDecoration: selected
                   ? const BoxDecoration(
+                      borderRadius: radius,
                       border: Border(
                         left: BorderSide(
-                          width: 2,
+                          width: 3,
                           color: KalinkaColors.accentTint,
                         ),
                       ),
                     )
                   : null,
-              child: Row(
-                children: [
-                  Flexible(
-                    fit: sheet ? FlexFit.tight : FlexFit.loose,
-                    child: SettingsUpdateBadge(
-                      visible: note != null,
-                      dotKey: ValueKey('settings-update-$id'),
-                      child: Text(
-                        title,
-                        style: KalinkaFonts.sans(
-                          fontSize: sheet ? 16 : 15,
-                          fontWeight: selected
-                              ? FontWeight.w500
-                              : FontWeight.w400,
-                          color: color,
+              child: InkFocusOutline(
+                shape: const RoundedRectangleBorder(borderRadius: radius),
+                child: Padding(
+                  padding: EdgeInsets.fromLTRB(
+                    sheet ? (nested ? 12 : 4) : 16,
+                    8,
+                    8,
+                    8,
+                  ),
+                  child: Row(
+                    children: [
+                      Flexible(
+                        fit: sheet ? FlexFit.tight : FlexFit.loose,
+                        child: SettingsUpdateBadge(
+                          visible: note != null,
+                          dotKey: ValueKey('settings-update-$id'),
+                          child: Text(
+                            title,
+                            style: KalinkaFonts.sans(
+                              fontSize: sheet ? 16 : 15,
+                              fontWeight: selected
+                                  ? FontWeight.w500
+                                  : FontWeight.w400,
+                              color: color,
+                            ),
+                          ),
                         ),
                       ),
-                    ),
+                      if (expanded || sheet) ...[
+                        const SizedBox(width: 6),
+                        Icon(
+                          expanded
+                              ? Icons.keyboard_arrow_down_rounded
+                              : selected
+                              ? Icons.check_rounded
+                              : Icons.chevron_right_rounded,
+                          size: sheet ? 22 : 18,
+                          color: sheet ? KalinkaColors.accentTint : color,
+                        ),
+                      ],
+                    ],
                   ),
-                  if (expanded || sheet) ...[
-                    const SizedBox(width: 6),
-                    Icon(
-                      expanded
-                          ? Icons.keyboard_arrow_down_rounded
-                          : selected
-                          ? Icons.check_rounded
-                          : Icons.chevron_right_rounded,
-                      size: sheet ? 22 : 18,
-                      color: sheet ? KalinkaColors.accentTint : color,
-                    ),
-                  ],
-                ],
+                ),
               ),
             ),
           ),
@@ -739,9 +746,10 @@ class _OverviewTile extends StatelessWidget {
         ),
       ],
     );
+    const radius = BorderRadius.all(Radius.circular(11));
     return Material(
       color: KalinkaColors.surfaceRaised,
-      borderRadius: BorderRadius.circular(11),
+      borderRadius: radius,
       clipBehavior: Clip.antiAlias,
       child: InkWell(
         hoverDuration: Duration.zero,
@@ -749,36 +757,40 @@ class _OverviewTile extends StatelessWidget {
         mouseCursor: SystemMouseCursors.click,
         onTap: () => nav.onSelect(item),
         hoverColor: KalinkaColors.surfaceOverlay,
-        child: Container(
-          constraints: BoxConstraints(
-            minHeight: stacked
-                ? 108
-                : compact
-                ? 72
-                : 84,
+        focusColor: Colors.transparent,
+        child: InkFocusOutline(
+          shape: const RoundedRectangleBorder(borderRadius: radius),
+          child: Container(
+            constraints: BoxConstraints(
+              minHeight: stacked
+                  ? 108
+                  : compact
+                  ? 72
+                  : 84,
+            ),
+            padding: EdgeInsets.symmetric(
+              horizontal: stacked ? 12 : 16,
+              vertical: compact || stacked ? 12 : 16,
+            ),
+            child: !stacked
+                ? Row(
+                    children: [
+                      icon,
+                      const SizedBox(width: 14),
+                      Expanded(child: label),
+                      const SizedBox(width: 6),
+                      arrow,
+                    ],
+                  )
+                : Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(children: [icon, const Spacer(), arrow]),
+                      const SizedBox(height: 10),
+                      label,
+                    ],
+                  ),
           ),
-          padding: EdgeInsets.symmetric(
-            horizontal: stacked ? 12 : 16,
-            vertical: compact || stacked ? 12 : 16,
-          ),
-          child: !stacked
-              ? Row(
-                  children: [
-                    icon,
-                    const SizedBox(width: 14),
-                    Expanded(child: label),
-                    const SizedBox(width: 6),
-                    arrow,
-                  ],
-                )
-              : Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(children: [icon, const Spacer(), arrow]),
-                    const SizedBox(height: 10),
-                    label,
-                  ],
-                ),
         ),
       ),
     );
