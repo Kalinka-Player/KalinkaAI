@@ -847,6 +847,156 @@ void main() {
     });
   }
 
+  for (final (size, kiosk) in [
+    (const Size(1368, 769.5), true),
+    (const Size(1024, 720), false),
+  ]) {
+    testWidgets(
+      'arrows cross the Settings sidebar in both directions at $size',
+      (tester) async {
+        final key = GlobalKey();
+        await _pump(
+          tester,
+          size: size,
+          captureKey: key,
+          extra: [localDisplayKioskProvider.overrideWithValue(kiosk)],
+        );
+        Future<void> press(LogicalKeyboardKey key) async {
+          await tester.sendKeyEvent(key);
+          await tester.pumpAndSettle();
+        }
+
+        final rail = find.byType(ShellNavigation);
+        final sidebar = find.byKey(const ValueKey('settings-sidebar'));
+        final sources = find.byKey(const ValueKey('settings-tile-sources'));
+        final output = find.byKey(const ValueKey('settings-tile-output'));
+        final outputRow = find.byKey(const ValueKey('settings-nav-output'));
+        final search = find.byKey(const ValueKey('settings-search'));
+        final back = find.byKey(const ValueKey('settings-back'));
+        final settings = _nav('configuration');
+        for (var i = 0; i < 12 && !focusIsOn(settings); i++) {
+          await press(LogicalKeyboardKey.arrowDown);
+        }
+        expect(focusIsOn(settings), isTrue);
+        await press(LogicalKeyboardKey.enter);
+        expect(focusIsOn(sources), isTrue);
+        await press(LogicalKeyboardKey.arrowUp);
+        expect(focusIsOn(search), isTrue);
+        await press(LogicalKeyboardKey.arrowLeft);
+        expect(focusIsOn(back), isTrue);
+        await press(LogicalKeyboardKey.arrowDown);
+        expect(
+          focusIsOn(find.byKey(const ValueKey('settings-nav-overview'))),
+          isTrue,
+        );
+        await capture(tester, key, 'settings-selected-${size.width.toInt()}');
+        await press(LogicalKeyboardKey.arrowUp);
+        expect(focusIsOn(back), isTrue);
+        await press(LogicalKeyboardKey.arrowRight);
+        expect(focusIsOn(search), isTrue);
+        await press(LogicalKeyboardKey.arrowDown);
+        expect(focusIsOn(sources), isTrue);
+
+        await press(LogicalKeyboardKey.arrowDown);
+        expect(focusIsOn(output), isTrue);
+        await press(LogicalKeyboardKey.arrowRight);
+        expect(
+          focusIsOn(find.byKey(const ValueKey('settings-tile-devices'))),
+          isTrue,
+        );
+        await press(LogicalKeyboardKey.arrowLeft);
+        expect(focusIsOn(output), isTrue);
+        expect(
+          focusOutlineIn(output, KalinkaColors.textPrimary),
+          findsOneWidget,
+        );
+        await capture(tester, key, 'settings-content-${size.width.toInt()}');
+        await press(LogicalKeyboardKey.arrowLeft);
+        expect(focusIsOn(outputRow), isTrue);
+        expect(
+          focusOutlineIn(outputRow, KalinkaColors.textPrimary),
+          findsOneWidget,
+        );
+        await capture(tester, key, 'settings-sidebar-${size.width.toInt()}');
+        await press(LogicalKeyboardKey.arrowLeft);
+        expect(focusIsOn(rail), isTrue);
+        await press(LogicalKeyboardKey.arrowRight);
+        expect(focusIsOn(sidebar), isTrue);
+        await press(LogicalKeyboardKey.arrowRight);
+        expect(
+          FocusManager.instance.primaryFocus?.nearestScope?.debugLabel,
+          'content',
+        );
+        expect(sources, findsOneWidget);
+      },
+    );
+  }
+
+  for (final section in ['expert', 'devices']) {
+    testWidgets('Right from the $section sidebar row reaches a page control', (
+      tester,
+    ) async {
+      final container = await _pump(
+        tester,
+        extra: [localDisplayKioskProvider.overrideWithValue(true)],
+      );
+      container.read(settingsOverviewRequestProvider.notifier).open();
+      await tester.pumpAndSettle();
+      final row = find.byKey(ValueKey('settings-nav-$section'));
+      traversableFocusNodesIn(row).single.requestFocus();
+      await tester.pump();
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.pumpAndSettle();
+      expect(focusIsOn(row), isTrue);
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
+      await tester.pumpAndSettle();
+      if (section == 'expert') {
+        expect(
+          FocusManager.instance.primaryFocus?.debugLabel,
+          'Text entry navigation',
+        );
+        await tester.sendKeyEvent(LogicalKeyboardKey.arrowLeft);
+        await tester.pumpAndSettle();
+        expect(
+          focusIsOn(find.byKey(const ValueKey('settings-sidebar'))),
+          isTrue,
+        );
+      } else {
+        expect(
+          find.text('The catalog lists no plugins of this kind yet.'),
+          findsOneWidget,
+        );
+        expect(
+          focusIsOn(find.byKey(const ValueKey('settings-search'))),
+          isTrue,
+        );
+      }
+    });
+  }
+
+  testWidgets('compact Settings keeps the direct path to the app rail', (
+    tester,
+  ) async {
+    final key = GlobalKey();
+    final container = await _pump(
+      tester,
+      size: const Size(1024, 600),
+      captureKey: key,
+      extra: [localDisplayKioskProvider.overrideWithValue(true)],
+    );
+    container.read(settingsOverviewRequestProvider.notifier).open();
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('settings-sidebar')), findsNothing);
+    expect(
+      focusIsOn(find.byKey(const ValueKey('settings-tile-sources'))),
+      isTrue,
+    );
+    await capture(tester, key, 'settings-compact');
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowLeft);
+    await tester.pumpAndSettle();
+    expect(focusIsOn(find.byType(ShellNavigation)), isTrue);
+  });
+
   testWidgets('Back from Settings opens the rail without moving its rows', (
     tester,
   ) async {
@@ -1311,6 +1461,19 @@ void main() {
           (w) => w is SchemaFieldRenderer && w.field.label == 'Mono',
         );
         expect(focusIsOn(mono), isTrue);
+        await tester.sendKeyEvent(LogicalKeyboardKey.arrowLeft);
+        await tester.pumpAndSettle();
+        expect(
+          focusIsOn(find.byKey(const ValueKey('settings-sidebar'))),
+          isTrue,
+        );
+        await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
+        await tester.pumpAndSettle();
+        expect(focusIsOn(panel), isTrue);
+        expect(
+          FocusManager.instance.primaryFocus?.nearestScope?.debugLabel,
+          'content',
+        );
         expect(
           find.byKey(const ValueKey('settings-parent')).hitTestable(),
           findsOneWidget,
