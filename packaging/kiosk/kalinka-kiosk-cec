@@ -1,9 +1,12 @@
 #!/usr/bin/python3
-"""Register the Pi's HDMI playback role for the lifetime of the kiosk service."""
+"""Register the Pi's HDMI playback role while the display is switched on, and
+report the TV's power so that the display runs only while the TV is on."""
 
 import ctypes as c
 import errno
 import fcntl
+import json
+import math
 import os
 from pathlib import Path
 import select
@@ -81,28 +84,76 @@ ROUTING_CHANGE, ROUTING_INFORMATION, ACTIVE_SOURCE = 0x80, 0x81, 0x82
 REQUEST_ACTIVE_SOURCE, SET_STREAM_PATH = 0x85, 0x86
 GIVE_DEVICE_POWER_STATUS, REPORT_POWER_STATUS = 0x8f, 0x90
 VENDOR_COMMAND_WITH_ID = 0xa0
+TV = 0
+TX_STATUS_NACK = 1 << 2
+# <Report Power Status>: on, standby, waking, going to standby.
+TV_POWER = {0: "on", 1: "standby", 2: "standby", 3: "standby"}
 
 
 class PlaybackSource:
-    """Answer for this HDMI input only while the kiosk owns its address."""
+    """Answer for this HDMI input only while the kiosk owns its address, and
+    follow the power of the TV on it."""
 
-    def __init__(self):
+    def __init__(self, connector=None):
+        self.connector = connector  # (card, connector ID), if the adapter says
         self.logical = None
         self.physical = b""
         self.active = False
+        self.tv_power = None
+        self.poll_at = 0.0
+        self.asked_at = -math.inf
+        self.unanswered = 0
+
+    def ask_soon(self):
+        # At most once a second, however chatty the TV.
+        self.poll_at = min(self.poll_at, self.asked_at + 1)
 
     def set_address(self, physical, logical_mask):
         logical = logical_mask.bit_length() - 1 if 0 < logical_mask < 1 << BROADCAST else None
         address = physical.to_bytes(2, "big")
         if (address, logical) != (self.physical, self.logical):
             self.active = False
+            self.poll_at = self.asked_at + 1  # A TV waking up re-sends hotplug.
         self.physical, self.logical = address, logical
+
+    def power_request(self, now):
+        """<Give Device Power Status> for the TV once due: every 10 s while
+        it is in standby, to start the display soon after it wakes, and every
+        30 s otherwise, which catches TVs that never announce <Standby>."""
+        if self.logical is None or self.physical == b"\xff\xff":
+            self.poll_at = math.inf  # Until the next address.
+            return None
+        if now < self.poll_at:
+            return None
+        self.asked_at = now
+        self.poll_at = now + (10 if self.tv_power == "standby" else 30)
+        return bytes([self.logical << 4 | TV, GIVE_DEVICE_POWER_STATUS])
+
+    def transmitted(self, frame, tx_status):
+        if (tx_status & TX_STATUS_NACK and len(frame) == 2 and frame[0] & 15 == TV
+                and frame[1] == GIVE_DEVICE_POWER_STATUS):
+            # A TV can miss one during a hotplug. After three, no HDMI-CEC
+            # TV is on this port.
+            self.unanswered += 1
+            if self.unanswered >= 3:
+                self.tv_power = None
 
     def reply(self, frame):
         if self.logical is None or self.physical == b"\xff\xff" or len(frame) < 2:
             return
         sender, destination = frame[0] >> 4, frame[0] & 15
         opcode, data = frame[1], frame[2:]
+        if sender == TV:
+            self.unanswered = 0
+            if opcode == STANDBY:
+                self.tv_power = "standby"
+            elif opcode == REPORT_POWER_STATUS and len(data) == 1:
+                self.tv_power = TV_POWER.get(data[0], self.tv_power)
+            elif opcode == FEATURE_ABORT:
+                if data[:1] == bytes([GIVE_DEVICE_POWER_STATUS]):
+                    self.tv_power = None  # It doesn't report its power.
+            elif self.tv_power == "standby":
+                self.ask_soon()  # A TV that talks may have woken.
         if destination == BROADCAST:
             if opcode in (SET_STREAM_PATH, ROUTING_INFORMATION, ROUTING_CHANGE):
                 offset = 2 if opcode == ROUTING_CHANGE else 0
@@ -196,13 +247,14 @@ def configure(fd, marker, *, release, display=None):
     if release:
         release_address(fd, marker)
         return
-    if display is not None:
-        if not caps.capabilities & CONNECTOR_INFO_CAP:
-            return
+    connector = None
+    if caps.capabilities & CONNECTOR_INFO_CAP:
         info = ConnectorInfo()
         fcntl.ioctl(fd, GET_CONNECTOR, info)
-        if info[0] != 1 or (info[1], info[2]) != display:
-            return
+        if info[0] == 1:  # CEC_CONNECTOR_TYPE_DRM
+            connector = (info[1], info[2])
+    if display is not None and connector != display:
+        return
 
     current = LogicalAddresses()
     fcntl.ioctl(fd, GET_ADDRESSES, current)
@@ -219,7 +271,14 @@ def configure(fd, marker, *, release, display=None):
     except OSError:
         marker.unlink(missing_ok=True)
         raise
-    return True
+    return PlaybackSource(connector)
+
+
+def transmit(fd, frame):
+    message = Message()
+    message.length = len(frame)
+    message.data[:len(frame)] = frame
+    fcntl.ioctl(fd, TRANSMIT, message)
 
 
 def handle_ready(fd, events, source):
@@ -237,22 +296,59 @@ def handle_ready(fd, events, source):
     if events & select.POLLIN:
         message = Message()
         fcntl.ioctl(fd, RECEIVE, message)
-        if message.rx_status & 1:  # Ignore completion of our own transmissions.
-            response = source.reply(bytes(message.data[:message.length]))
+        frame = bytes(message.data[:message.length])
+        if message.rx_status & 1:
+            response = source.reply(frame)
             if response:
-                reply = Message()
-                reply.length = len(response)
-                reply.data[:len(response)] = response
-                fcntl.ioctl(fd, TRANSMIT, reply)
+                transmit(fd, response)
+        else:  # The completion of one of our own transmissions.
+            source.transmitted(frame, message.tx_status)
     return True
 
 
-def follow(sources):
+def report_power(path, sources, reported):
+    """Write the TVs' power, which kalinka-kiosk-sync.path watches, on change."""
+    # Every port followed is listed, so kalinka-kiosk-ctl can tell when the
+    # display has moved to another one.
+    reports = [{"connector": list(source.connector), "power": source.tv_power}
+               for source in sources.values() if source.connector]
+    if reports != reported:
+        print("TV power:", ", ".join(f"connector {r['connector'][1]} {r['power'] or 'unknown'}"
+                                     for r in reports), flush=True)
+        pending = path.with_name(f".{path.name}.new")
+        pending.write_text(json.dumps(reports))
+        pending.replace(path)
+    return reports
+
+
+def load_power(path, sources):
+    """Resume from the power last reported: unknown until the TV answers, it
+    would start the display for a moment."""
+    try:
+        reported = json.loads(path.read_text())
+        last = {tuple(report["connector"]): report["power"] for report in reported}
+    except (OSError, ValueError, TypeError, KeyError):
+        return []
+    for source in sources.values():
+        source.tv_power = last.get(source.connector)
+    return reported
+
+
+def follow(sources, power_file, reported):
     poll = select.poll()
     for fd in sources:
         poll.register(fd, select.POLLIN | select.POLLPRI)
     while sources:
-        for fd, events in poll.poll():
+        for fd, source in sources.items():
+            request = source.power_request(time.monotonic())
+            if request:
+                try:
+                    transmit(fd, request)
+                except OSError:
+                    pass  # Asked again later. A lost adapter shows up below.
+        due = min(source.poll_at for source in sources.values()) - time.monotonic()
+        timeout = None if due == math.inf else max(0, math.ceil(due * 1000))
+        for fd, events in poll.poll(timeout):
             try:
                 if handle_ready(fd, events, sources[fd]):
                     continue
@@ -264,6 +360,7 @@ def follow(sources):
             poll.unregister(fd)
             del sources[fd]
             os.close(fd)
+        reported = report_power(power_file, sources, reported)
 
 
 def main(release):
@@ -278,15 +375,20 @@ def main(release):
             fd = None
             try:
                 fd = os.open(device, os.O_RDWR | os.O_NONBLOCK)
-                if configure(fd, marker, release=release, display=display):
-                    sources[fd] = PlaybackSource()
+                source = configure(fd, marker, release=release, display=display)
+                if source:
+                    sources[fd] = source
             except OSError as error:
                 if error.errno not in (errno.EBUSY, errno.ENODEV, errno.ENOENT):
                     print(f"{device}: {error}", file=sys.stderr)
             finally:
                 if fd is not None and fd not in sources:
                     os.close(fd)
-        follow(sources)
+        if not release:
+            power_file = runtime / "tv.json"
+            follow(sources, power_file, load_power(power_file, sources))
+            # Nothing left to follow: no stale standby may hold the display back.
+            power_file.unlink(missing_ok=True)
     finally:
         for fd in sources:
             os.close(fd)

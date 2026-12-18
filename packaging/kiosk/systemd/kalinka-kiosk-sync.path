@@ -1,8 +1,9 @@
 [Unit]
-Description=Watch the Kalinka server's settings for the on-device display
+Description=Watch the Kalinka server's settings and the TV's power for the on-device display
 
 [Path]
 PathChanged=/etc/kalinka/kalinka_conf.cfg
+PathChanged=/run/kalinka-kiosk-cec/tv.json
 Unit=kalinka-kiosk-sync.service
 
 [Install]

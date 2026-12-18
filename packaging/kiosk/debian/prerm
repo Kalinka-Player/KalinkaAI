@@ -4,6 +4,6 @@ set -e
 case "$1" in
   remove|deconfigure)
     systemctl disable --now kalinka-kiosk-sync.path kalinka-kiosk-sync.service || true
-    systemctl stop kalinka-kiosk.service || true
+    systemctl stop kalinka-kiosk.service kalinka-kiosk-cec.service || true
     ;;
 esac

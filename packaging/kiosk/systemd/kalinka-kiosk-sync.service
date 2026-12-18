@@ -1,5 +1,5 @@
 [Unit]
-Description=Start or stop the Kalinka now-playing display to match the server's settings
+Description=Start or stop the Kalinka now-playing display to match the server's settings and the screen
 
 [Service]
 Type=oneshot

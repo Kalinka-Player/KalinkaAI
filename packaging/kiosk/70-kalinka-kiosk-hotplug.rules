@@ -1,0 +1,7 @@
+# Start or stop the now-playing display when a screen is plugged in or out
+# or a TV goes to standby or wakes, and once the display driver adds its
+# outputs, which can be after the check at boot.
+ACTION=="change", SUBSYSTEM=="drm", ENV{HOTPLUG}=="1", \
+  RUN+="/usr/bin/systemctl --no-block start kalinka-kiosk-hotplug.service"
+ACTION=="add", SUBSYSTEM=="drm", ENV{DEVTYPE}=="drm_connector", \
+  RUN+="/usr/bin/systemctl --no-block start kalinka-kiosk-hotplug.service"
