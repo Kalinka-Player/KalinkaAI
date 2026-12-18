@@ -1,7 +1,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../data_model/display_date_format.dart';
 import 'connection_settings_provider.dart';
-import 'kiosk_provider.dart';
 
 class DisplaySettings {
   final int kioskSeconds;
@@ -59,22 +59,86 @@ final displaySettingsProvider =
       DisplaySettingsNotifier.new,
     );
 
-/// Whether this device shows 24-hour time: null until chosen, and on any run
-/// but a kiosk launch; while null the platform's own preference applies.
-///
-/// flutter-pi reports no preference, so the platform alone would leave a
-/// streamer's display on 12-hour time whatever its time zone.
+/// Idle behaviour inside full-screen Now Playing. The streamer's own screen
+/// instead uses the return and hardware blanking timers in [DisplaySettings].
+enum IdleAppearance { dim, blank }
+
+typedef NowPlayingIdle = ({IdleAppearance appearance, int seconds});
+
+class NowPlayingIdleNotifier extends Notifier<NowPlayingIdle> {
+  static const appearanceKey = 'Kalinka.display.idleAppearance';
+  static const secondsKey = 'Kalinka.display.idleSeconds';
+
+  @override
+  NowPlayingIdle build() {
+    final prefs = ref.read(sharedPrefsProvider);
+    return (
+      appearance:
+          IdleAppearance.values.asNameMap()[prefs.getString(appearanceKey)] ??
+          IdleAppearance.dim,
+      seconds: (prefs.getInt(secondsKey) ?? 120).clamp(
+        0,
+        DisplaySettings.maxSeconds,
+      ),
+    );
+  }
+
+  Future<void> setAppearance(IdleAppearance appearance) async {
+    state = (appearance: appearance, seconds: state.seconds);
+    await ref
+        .read(sharedPrefsProvider)
+        .setString(appearanceKey, appearance.name);
+  }
+
+  Future<void> setSeconds(int seconds) async {
+    final value = seconds.clamp(0, DisplaySettings.maxSeconds);
+    state = (appearance: state.appearance, seconds: value);
+    await ref.read(sharedPrefsProvider).setInt(secondsKey, value);
+  }
+}
+
+final nowPlayingIdleProvider =
+    NotifierProvider<NowPlayingIdleNotifier, NowPlayingIdle>(
+      NowPlayingIdleNotifier.new,
+    );
+
+class DisplayDateFormatNotifier extends Notifier<DisplayDateFormat> {
+  static const preferenceKey = 'Kalinka.display.dateFormat';
+
+  @override
+  DisplayDateFormat build() {
+    final name = ref.read(sharedPrefsProvider).getString(preferenceKey);
+    return DisplayDateFormat.values.asNameMap()[name] ??
+        DisplayDateFormat.dayMonth;
+  }
+
+  Future<void> set(DisplayDateFormat format) async {
+    state = format;
+    await ref.read(sharedPrefsProvider).setString(preferenceKey, format.name);
+  }
+}
+
+final displayDateFormatProvider =
+    NotifierProvider<DisplayDateFormatNotifier, DisplayDateFormat>(
+      DisplayDateFormatNotifier.new,
+    );
+
+/// Null follows the platform's clock preference. flutter-pi has no platform
+/// preference and defaults to a 12-hour clock until one is chosen.
 class Use24HourClockNotifier extends Notifier<bool?> {
   static const preferenceKey = 'Kalinka.display.use24HourClock';
 
   @override
-  bool? build() => ref.read(displayPreferencesAvailableProvider)
-      ? ref.read(sharedPrefsProvider).getBool(preferenceKey)
-      : null;
+  bool? build() => ref.read(sharedPrefsProvider).getBool(preferenceKey);
 
-  Future<void> set(bool use24Hour) async {
+  Future<void> set(bool? use24Hour) async {
     state = use24Hour;
-    await ref.read(sharedPrefsProvider).setBool(preferenceKey, use24Hour);
+    final prefs = ref.read(sharedPrefsProvider);
+    if (use24Hour == null) {
+      await prefs.remove(preferenceKey);
+    } else {
+      await prefs.setBool(preferenceKey, use24Hour);
+    }
   }
 }
 
@@ -82,15 +146,12 @@ final use24HourClockProvider = NotifierProvider<Use24HourClockNotifier, bool?>(
   Use24HourClockNotifier.new,
 );
 
-/// Applies to Now Playing on this device, including manually opened kiosks;
-/// on everywhere but a kiosk launch, where it can be switched off.
+/// Applies to full-screen Now Playing on this device.
 class KioskPixelShiftNotifier extends Notifier<bool> {
   static const preferenceKey = 'Kalinka.display.pixelShift';
 
   @override
-  bool build() =>
-      !ref.read(displayPreferencesAvailableProvider) ||
-      (ref.read(sharedPrefsProvider).getBool(preferenceKey) ?? true);
+  bool build() => ref.read(sharedPrefsProvider).getBool(preferenceKey) ?? true;
 
   Future<void> setEnabled(bool enabled) async {
     state = enabled;

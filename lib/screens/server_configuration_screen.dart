@@ -7,7 +7,6 @@ import '../widgets/settings_navigation.dart';
 import '../data_model/configuration_sections.dart';
 import '../data_model/presentation_schema.dart';
 import '../providers/connection_settings_provider.dart';
-import '../providers/kiosk_provider.dart';
 import '../providers/server_info_provider.dart';
 import '../providers/server_update_provider.dart';
 import '../providers/settings_provider.dart';
@@ -17,7 +16,6 @@ import '../utils/wasm_renderer_preference.dart';
 import '../utils/web_build_target.dart';
 import '../widgets/box_section.dart';
 import '../widgets/configuration_appearance.dart';
-import '../widgets/display_settings_section.dart';
 import '../widgets/kalinka_button.dart';
 import '../widgets/kalinka_dialog.dart';
 import '../widgets/log_export_dialog.dart';
@@ -131,18 +129,6 @@ class ServerSettingsBody extends ConsumerWidget {
                     section != SettingsDestination.queue || group.length > 1,
                 showServerUpdate: false,
               ),
-          if (general && ref.watch(displayPreferencesAvailableProvider)) ...[
-            heading('This display'),
-            Padding(
-              padding: ConfigurationAppearance.sectionPadding(context)
-                  .copyWith(top: 0),
-              child: Text(
-                'These preferences apply only to this screen.',
-                style: KalinkaTextStyles.trayRowSublabel,
-              ),
-            ),
-            const DisplaySettingsSection(),
-          ],
           if (general && (sections.updates.isNotEmpty || showUpdate)) ...[
             heading('Software updates'),
             SettingsCard(

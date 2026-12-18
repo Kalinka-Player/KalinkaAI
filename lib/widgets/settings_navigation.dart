@@ -155,7 +155,7 @@ class SettingsNavigation extends InheritedWidget {
   final String? rendererName;
   bool get wide => sidebarWidth > 0;
 
-  /// Leave room for five rows of Overview tiles on the 1024 × 600 display.
+  /// Leave room for six rows of Overview tiles on the 1024 × 600 display.
   bool shortLayout(BuildContext context) =>
       wide && MediaQuery.sizeOf(context).height <= 620;
 
@@ -413,7 +413,7 @@ class _NavigationListState extends State<_NavigationList> {
     final nav = widget.nav;
     final sheet = widget.sheetStatus != null;
     final compact = MediaQuery.sizeOf(context).height <= 700;
-    // Keep both groups in view at 1024 × 600 without shrinking tap targets.
+    // Keep both groups in view on a 1024 × 600 display.
     final shortRail = !sheet && nav.shortLayout(context);
     final current = nav.activeSubpage;
     Widget row(
@@ -442,6 +442,7 @@ class _NavigationListState extends State<_NavigationList> {
           selected: selected,
           expanded: expanded,
           sheet: sheet,
+          dense: shortRail && nav.entries.length > 10,
           nested: nested,
           note: note,
           onTap: open == null ? null : select,
@@ -514,12 +515,13 @@ class _NavItem extends StatelessWidget {
     required this.selected,
     required this.expanded,
     required this.nested,
+    required this.dense,
     required this.sheet,
     required this.onTap,
     this.note,
   });
   final String id, title;
-  final bool selected, expanded, nested, sheet;
+  final bool selected, expanded, nested, dense, sheet;
   final String? note;
   final VoidCallback? onTap;
   @override
@@ -558,7 +560,7 @@ class _NavItem extends StatelessWidget {
             focusColor: Colors.transparent,
             onTap: onTap,
             child: Container(
-              constraints: const BoxConstraints(minHeight: 48),
+              constraints: BoxConstraints(minHeight: dense ? 44 : 48),
               // Draw the marker over the outline when the selected row has focus.
               foregroundDecoration: selected
                   ? const BoxDecoration(
@@ -765,12 +767,16 @@ class _OverviewTile extends StatelessWidget {
               minHeight: stacked
                   ? 108
                   : compact
-                  ? 72
+                  ? 60
                   : 84,
             ),
             padding: EdgeInsets.symmetric(
               horizontal: stacked ? 12 : 16,
-              vertical: compact || stacked ? 12 : 16,
+              vertical: stacked
+                  ? 12
+                  : compact
+                  ? 7
+                  : 16,
             ),
             child: !stacked
                 ? Row(

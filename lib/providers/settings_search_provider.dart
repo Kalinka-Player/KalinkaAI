@@ -158,6 +158,7 @@ SettingsIndex settingsIndex(
             'hostname host name ethernet wifi local address',
           SettingsDestination.sources => 'library streaming services',
           SettingsDestination.devices => 'amplifiers receivers',
+          SettingsDestination.display => 'screen kiosk full-screen now playing',
           SettingsDestination.output => 'renderer',
           SettingsDestination.drives => 'mounts USB disk NAS',
           SettingsDestination.power => 'shutdown reboot',
@@ -170,6 +171,28 @@ SettingsIndex settingsIndex(
   if (server) {
     _streamer(index, ref, entries);
     _plugins(index, ref);
+  }
+  if (entries.contains(SettingsDestination.display)) {
+    void displayRow(String title, [String aliases = '']) => index.add(
+      SettingsDestination.display,
+      title,
+      anchor: title,
+      aliases: aliases,
+    );
+    if (ref.watch(localDisplayKioskProvider)) {
+      displayRow('Return to now playing', 'resume idle timeout');
+      displayRow('Blank screen after', 'sleep timeout');
+    } else {
+      displayRow('Idle timeout', 'screen sleep timer');
+      displayRow('When idle', 'dim black blank screen');
+    }
+    displayRow('Time format', 'clock 12hr 24hr');
+    displayRow('Date format', 'clock calendar');
+    if (ref.watch(meterStylesProvider).isNotEmpty) {
+      displayRow('Now Playing shows', 'meters spectrum cover');
+    }
+    displayRow('Pixel shift', 'burn-in');
+    if (ref.watch(kioskLaunchProvider)) displayRow('On-screen keyboard');
   }
   if (entries.contains(SettingsDestination.output)) {
     final active = rendererId == null
@@ -267,30 +290,6 @@ void _streamer(
         'Add network share',
         aliases: 'SMB NFS NAS mount',
         anchor: 'Found on your network',
-      );
-    }
-  }
-  if (ref.watch(displayPreferencesAvailableProvider)) {
-    heading('This display', aliases: 'screen');
-    final timeouts =
-        ref.watch(kioskLaunchProvider) ||
-        (ref.watch(localDisplayKioskProvider) &&
-            ref.watch(
-              settingsProvider.select(
-                (s) => s.values['base_config.display.enabled'] == true,
-              ),
-            ));
-    for (final name in [
-      if (timeouts) ...['Return to now playing', 'Blank screen after'],
-      'Time format',
-      if (ref.watch(meterStylesProvider).isNotEmpty) 'Now Playing shows',
-      'Pixel shift',
-      'On-screen keyboard',
-    ]) {
-      row(
-        name,
-        'This display',
-        aliases: name == 'Now Playing shows' ? 'meters' : '',
       );
     }
   }
