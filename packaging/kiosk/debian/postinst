@@ -15,7 +15,7 @@ if [ "$1" = "configure" ]; then
     systemctl start kalinka-kiosk-sync.path
     # Picks up the new build if the display is on, starts it if it was
     # switched on before this was installed.
-    systemctl try-restart kalinka-kiosk.service || true
+    systemctl try-restart kalinka-kiosk.service kalinka-kiosk-cec.service || true
     systemctl start kalinka-kiosk-sync.service || true
   fi
 fi

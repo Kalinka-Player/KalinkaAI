@@ -4,8 +4,9 @@
 The server's expert settings `base_config.display.*` decide whether it runs:
 
   kalinka-kiosk-ctl sync      (root) start, restart or stop the display to match
+                              the settings and the screens
   kalinka-kiosk-ctl prepare   (root) resolve the launch settings for `run`;
-                              exits 1 while the display is off
+                              exits 1 while the display is off or no screen is awake
   kalinka-kiosk-ctl run       exec flutter-pi with them, as the service user
   kalinka-kiosk-ctl restore-display  (root) return the console and panel to their prior state
 """
@@ -28,10 +29,13 @@ CONFIG = os.environ.get("KALINKA_CONFIG", "/etc/kalinka/kalinka_conf.cfg")
 RUN_DIR = os.environ.get("RUNTIME_DIRECTORY", "/run/kalinka-kiosk")
 BUNDLE = "/usr/lib/kalinka-kiosk/bundle"
 UNIT = "kalinka-kiosk.service"
+CEC_UNIT = "kalinka-kiosk-cec.service"
+TV_POWER = Path("/run/kalinka-kiosk-cec/tv.json")
 BACKLIGHT_DIR = Path("/sys/class/backlight")
 DRM_DIR = Path("/sys/class/drm")
-# Privileged hooks own this file. RUN_DIR belongs to the display service user.
+# Privileged hooks own these files. RUN_DIR belongs to the display service user.
 VT_STATE = Path("/run/kalinka-kiosk-vt.json")
+SCREENS_SEEN = Path("/run/kalinka-kiosk-screens.json")
 ACTIVE_TTY = Path("/sys/class/tty/tty0/active")
 VC_DIR = Path("/sys/class/vc")
 # Linux UAPI, <linux/kd.h> and <linux/vt.h>.
@@ -77,10 +81,14 @@ def _prepare_console():
         _switch_vt(tty, kiosk)
 
 
+def _write_json(path, value):
+    pending = path.with_name(f".{path.name}.{os.getpid()}")
+    pending.write_text(json.dumps(value))
+    pending.replace(path)
+
+
 def _save_console(saved):
-    pending = VT_STATE.with_suffix(".tmp")
-    pending.write_text(json.dumps(saved))
-    pending.replace(VT_STATE)
+    _write_json(VT_STATE, saved)
 
 
 def _restore_console():
@@ -130,6 +138,87 @@ def _display_diagonal_inches():
     if width_cm and height_cm:
         return math.hypot(width_cm, height_cm) / 2.54
     return None
+
+
+def _outputs():
+    """(card, connector ID, name, status, has EDID) per output, in the order
+    flutter-pi tries them."""
+    found = []
+    for status in DRM_DIR.glob("card*-*/status"):
+        output = status.parent
+        try:
+            card = int(output.name.split("-", 1)[0].removeprefix("card"))
+            state = status.read_text().strip()
+        except (OSError, ValueError):
+            continue
+        try:
+            connector_id = int((output / "connector_id").read_text())
+        except (OSError, ValueError):
+            connector_id = math.inf
+        try:
+            edid = bool((output / "edid").read_bytes())
+        except OSError:
+            edid = False
+        found.append((card, connector_id, output.name, state, edid))
+    return sorted(found)
+
+
+def _tv_power():
+    """{(card, connector ID): "on", "standby" or None} for each output the CEC
+    helper follows."""
+    try:
+        return {tuple(report["connector"]): report["power"]
+                for report in json.loads(TV_POWER.read_text())}
+    except (OSError, ValueError, TypeError, KeyError):
+        return {}
+
+
+def _first_output():
+    """flutter-pi draws on the first connected output: (card, connector ID,
+    name, has EDID), or None. It has no option to choose another."""
+    try:
+        seen = set(json.loads(SCREENS_SEEN.read_text()))
+    except (OSError, ValueError, TypeError):
+        seen = set()
+    known, first = set(seen), None
+    for card, connector_id, name, state, edid in _outputs():
+        if state == "disconnected":
+            known.discard(name)  # A screen plugged in later starts afresh.
+        elif state == "connected":
+            if edid:
+                known.add(name)
+            first = first or (card, connector_id, name, edid)
+    if known != seen:
+        try:
+            _write_json(SCREENS_SEEN, sorted(known))
+        except OSError as error:
+            print(f"Could not record screens: {error}", file=sys.stderr)
+    return first, known
+
+
+def _screen():
+    """The output flutter-pi will draw on as (name, has EDID); None while
+    there is none or it is asleep.
+
+    An output sleeps while its TV reports standby over HDMI-CEC, or once it
+    has lost the EDID it sent since boot: a TV in standby can stay connected
+    without one. Panels, and some HDMI screens, never send an EDID.
+    """
+    first, known = _first_output()
+    if first is None:
+        return None
+    card, connector_id, name, edid = first
+    if _tv_power().get((card, connector_id)) == "standby" or (not edid and name in known):
+        return None
+    return name, edid
+
+
+def _cec_follows_another_output():
+    """The CEC helper picks its port as it starts: whether it follows only
+    ports other than the one the display now draws on."""
+    followed = _tv_power()
+    first, _ = _first_output()
+    return bool(followed) and first is not None and first[:2] not in followed
 
 
 def _backlight_file():
@@ -246,24 +335,57 @@ def _applied():
         return None
 
 
+def _settings():
+    """desired(), or {} while the display is on but its settings can't be
+    resolved, such as a named interface without an address: prepare then
+    fails, and the service retries it."""
+    try:
+        return desired()
+    except (OSError, ValueError) as error:
+        print(f"Launch settings unavailable: {error}", file=sys.stderr)
+        return {}
+
+
 def sync():
-    want = desired()
-    if want is None:
-        action = "stop"
-    elif want != _applied():
-        action = "restart"
-    else:
-        action = "start"
-    subprocess.run(["systemctl", action, UNIT], check=True)
+    # A hotplug or TV power change during this run merges into it, so check
+    # again after acting.
+    acted_on = None
+    for _ in range(5):
+        want, screen = _settings(), _screen()
+        if (want, screen) == acted_on:
+            return
+        acted_on = want, screen
+        if want is None:
+            subprocess.run(["systemctl", "stop", UNIT, CEC_UNIT], check=True)
+            continue
+        # The CEC helper watches the TV while the display waits for it.
+        helper = "restart" if _cec_follows_another_output() else "start"
+        subprocess.run(["systemctl", helper, CEC_UNIT], check=False)
+        if screen is None:
+            print("No screen is connected and awake; waiting for one")
+            action = "stop"
+        else:
+            applied = _applied() or {}
+            drawn = applied.pop("screen", None)
+            # flutter-pi picks its output and mode only as it starts: follow
+            # a new first output, or the EDID of a TV that slept at launch.
+            moved = drawn is not None and (drawn[0] != screen[0] or screen[1] > drawn[1])
+            if moved:
+                print(f"Restarting the display for {screen[0]}")
+            action = "restart" if moved or (want and want != applied) else "start"
+        subprocess.run(["systemctl", action, UNIT], check=True)
 
 
 def prepare():
     try:
         want = desired()
+        screen = _screen()
+        if screen is None:
+            want = None
         if want is not None:
             os.makedirs(RUN_DIR, exist_ok=True)
             with open(_launch_file(), "w") as f:
-                json.dump(want, f)
+                json.dump({**want, "screen": screen}, f)
             _prepare_backlight()
             _prepare_console()
     except (OSError, ValueError) as e:

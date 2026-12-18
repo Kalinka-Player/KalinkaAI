@@ -45,8 +45,7 @@ mkdir -p "$STAGE/DEBIAN" "$LIB/bundle" "$STAGE/usr/lib/systemd/system"
 tar -C "$BUNDLE" --exclude=./linux --exclude=./.last_build_id -cf - . |
   tar -C "$LIB/bundle" -xf -
 install -m 0755 packaging/kiosk/kalinka-kiosk-{ctl,cec} "$LIB/"
-install -Dm 0644 packaging/kiosk/70-kalinka-cec.rules \
-  "$STAGE/usr/lib/udev/rules.d/70-kalinka-cec.rules"
+install -Dm 0644 -t "$STAGE/usr/lib/udev/rules.d" packaging/kiosk/*.rules
 install -m 0644 packaging/kiosk/systemd/*.service packaging/kiosk/systemd/*.path \
   "$STAGE/usr/lib/systemd/system/"
 
