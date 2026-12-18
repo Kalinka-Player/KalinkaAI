@@ -12,6 +12,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:web_socket_channel/web_socket_channel.dart';
 import 'package:kalinka/data_model/data_model.dart';
+import 'package:kalinka/data_model/display_date_format.dart';
 import 'package:kalinka/data_model/playqueue_events.dart' show PlayQueueEvent;
 import 'package:kalinka/data_model/plugin_catalog.dart';
 import 'package:kalinka/data_model/presentation_schema.dart';
@@ -576,11 +577,7 @@ Future<ProviderContainer> _container(
       ...overrides,
       sharedPrefsProvider.overrideWithValue(prefs),
       localDisplayKioskProvider.overrideWithValue(localDisplay),
-      kioskLaunchProvider.overrideWithValue(kioskLaunch),
-      // The streamer's own display is always a kiosk launch.
-      displayPreferencesAvailableProvider.overrideWithValue(
-        kioskLaunch || localDisplay,
-      ),
+      kioskLaunchProvider.overrideWithValue(kioskLaunch || localDisplay),
       if (box != null) ...[
         supervisorApiProvider.overrideWithValue(box),
         serverIdentityProvider.overrideWith((ref) async => 'box-1'),
@@ -727,9 +724,8 @@ Future<void> _navigate(
 }
 
 Future<void> _openDisplaySettings(WidgetTester tester) async {
-  await _navigate(tester, 'server');
-  await tester.ensureVisible(find.text('This display'));
-  await tester.pumpAndSettle();
+  await _navigate(tester, 'display');
+  expect(find.byKey(const ValueKey('display-settings')), findsOneWidget);
 }
 
 Future<void> _tapTab(WidgetTester tester, PluginTab tab) =>
@@ -1108,6 +1104,7 @@ void main() {
         'Playback queue',
         'Audio output',
         'HiFi control',
+        'This display',
       ]);
       expect(group('Streamer'), [
         'General',
@@ -1206,16 +1203,21 @@ void main() {
       expect(container.read(settingsProvider).stagedChanges, {
         'base_config.queue.keep_playing': false,
       });
-      if (kiosk) {
-        container.read(settingsProvider.notifier).discardAll();
-        await tester.pumpAndSettle();
-        await _openDisplaySettings(tester);
-        expect(find.text('Time format'), findsOneWidget);
-        expect(find.text('Now Playing shows'), findsOneWidget);
-        expect(find.text('On-screen keyboard'), findsOneWidget);
-        if (captures != null) {
-          await _captureWindow(tester, '$captures/settings-kiosk-display.png');
-        }
+      await _openDisplaySettings(tester);
+      expect(container.read(settingsProvider).stagedChanges, {
+        'base_config.queue.keep_playing': false,
+      });
+      container.read(settingsProvider.notifier).discardAll();
+      await tester.pumpAndSettle();
+      expect(find.text('Time format'), findsOneWidget);
+      expect(find.text('Date format'), findsOneWidget);
+      expect(find.text('Now Playing shows'), findsOneWidget);
+      expect(
+        find.text('On-screen keyboard'),
+        kiosk ? findsOneWidget : findsNothing,
+      );
+      if (captures != null) {
+        await _captureWindow(tester, '$captures/settings-display-$width.png');
       }
       expect(tester.takeException(), isNull);
     });
@@ -1227,7 +1229,7 @@ void main() {
     (320.0, 1.0, false),
     (390.0, 2.0, false),
   ]) {
-    testWidgets('Overview groups three and five tiles at $width / $scale', (
+    testWidgets('Overview groups four and five tiles at $width / $scale', (
       tester,
     ) async {
       final proxy = _Proxy({'enabled': true, 'catalog_browsing': true})
@@ -1249,14 +1251,15 @@ void main() {
       );
       Rect tile(String name) =>
           tester.getRect(find.byKey(ValueKey('settings-tile-$name')));
-      final lead = tile('sources');
+      final lead = tile('server');
       final pairs = [
-        (tile('output'), tile('devices')),
+        (tile('sources'), tile('output')),
+        (tile('devices'), tile('display')),
         (tile('network'), tile('drives')),
         (tile('power'), tile('expert')),
       ];
-      expect(lead.bottom, lessThan(tile('devices').top));
-      expect(tile('server').width, lead.width);
+      expect(tile('output').bottom, lessThan(tile('devices').top));
+      expect(tile('display').bottom, lessThan(lead.top));
       expect(tile('server').bottom, lessThan(tile('network').top));
       expect(tile('drives').bottom, lessThan(tile('power').top));
       for (final (left, right) in pairs) {
@@ -1437,7 +1440,7 @@ void main() {
 
   group('Display settings', () {
     for (final enabled in [false, true]) {
-      testWidgets('timeouts follow the saved display setting: $enabled', (
+      testWidgets('local timers work regardless of server settings: $enabled', (
         tester,
       ) async {
         final container = await _container(
@@ -1453,34 +1456,25 @@ void main() {
         await _openDisplaySettings(tester);
         expect(find.text('Pixel shift'), findsOneWidget);
         expect(find.text('On-screen keyboard'), findsOneWidget);
-        expect(
-          find.text('Return to now playing'),
-          enabled ? findsOneWidget : findsNothing,
-        );
-        expect(
-          find.text('Blank screen after'),
-          enabled ? findsOneWidget : findsNothing,
-        );
+        expect(find.text('Return to now playing'), findsOneWidget);
+        expect(find.text('Blank screen after'), findsOneWidget);
+        expect(find.text('Idle timeout'), findsNothing);
       });
     }
 
-    for (final (size, scale, kioskLaunch) in const [
-      (Size(400, 850), 1.0, false),
-      (Size(320, 800), 2.0, false),
-      (Size(900, 600), 1.0, true),
+    for (final (size, scale) in const [
+      (Size(400, 850), 1.0),
+      (Size(320, 800), 2.0),
+      (Size(900, 600), 1.0),
     ]) {
       testWidgets(
-        'display timeouts save without server changes at $size / $scale '
-        '(launch flag: $kioskLaunch)',
+        'display timeouts save without server changes at $size / $scale',
         (tester) async {
           final container = await _container(
             _Proxy({'enabled': true, 'catalog_browsing': true}),
             _CatalogApi(_catalog()),
-            localDisplay: !kioskLaunch,
-            kioskLaunch: kioskLaunch,
-            settings: _serverSettings().copyWith(
-              values: {'base_config.display.enabled': !kioskLaunch},
-            ),
+            localDisplay: true,
+            settings: _serverSettings(),
           );
           await _screen(
             tester,
@@ -1500,16 +1494,19 @@ void main() {
             find.descendant(of: blank, matching: find.text('5 min')),
             findsOneWidget,
           );
-          expect(
-            tester.getRect(kiosk).left,
-            greaterThan(
-              tester.getRect(find.text('Return to now playing')).right,
-            ),
-          );
-          expect(
-            tester.getRect(blank).left,
-            greaterThan(tester.getRect(find.text('Blank screen after')).right),
-          );
+          for (final (control, title) in [
+            (kiosk, 'Return to now playing'),
+            (blank, 'Blank screen after'),
+          ]) {
+            final label = tester.getRect(find.text(title));
+            final menu = tester.getRect(control);
+            if (scale == 2) {
+              expect(menu.top, greaterThan(label.bottom));
+              expect(menu.left, label.left);
+            } else {
+              expect(menu.left, greaterThan(label.right));
+            }
+          }
           await tester.ensureVisible(kiosk);
           await tester.pumpAndSettle();
           await tester.tap(kiosk);
@@ -1717,37 +1714,120 @@ void main() {
     });
 
     for (final kioskLaunch in [false, true]) {
-      testWidgets('This display shows only on a kiosk launch: $kioskLaunch', (
-        tester,
-      ) async {
-        final container = await _container(
-          _Proxy({'enabled': true, 'catalog_browsing': true}),
-          _CatalogApi(_catalog()),
-          kioskLaunch: kioskLaunch,
-          settings: _serverSettings().copyWith(
-            values: {'base_config.display.enabled': true},
-          ),
-        );
-        await _screen(tester, container);
-        await _navigate(tester, 'server');
-        expect(
-          find.text('This display'),
-          kioskLaunch ? findsOneWidget : findsNothing,
-        );
-        if (kioskLaunch) {
+      testWidgets(
+        'This display is separate from General, kiosk launch $kioskLaunch',
+        (tester) async {
+          final container = await _container(
+            _Proxy({'enabled': true, 'catalog_browsing': true}),
+            _CatalogApi(_catalog()),
+            kioskLaunch: kioskLaunch,
+            settings: _serverSettings().copyWith(
+              values: {'base_config.display.enabled': true},
+            ),
+          );
+          await _screen(tester, container);
+          await _navigate(tester, 'server');
+          expect(find.text('Time format'), findsNothing);
+          await _openDisplaySettings(tester);
+          expect(find.text('Streamer details'), findsNothing);
           for (final text in [
-            'These preferences apply only to this screen.',
             'Time format',
-            'On-screen keyboard',
+            'Date format',
             'Pixel shift',
-            'Return to now playing',
+            'Idle timeout',
+            'When idle',
           ]) {
             expect(find.text(text), findsOneWidget, reason: text);
           }
-        }
-        expect(tester.takeException(), isNull);
-      });
+          expect(
+            find.text('On-screen keyboard'),
+            kioskLaunch ? findsOneWidget : findsNothing,
+          );
+          expect(find.text('Now Playing shows'), findsNothing);
+          expect(find.text('Return to now playing'), findsNothing);
+          expect(find.text('Blank screen after'), findsNothing);
+          expect(tester.takeException(), isNull);
+        },
+      );
     }
+
+    testWidgets(
+      'search opens Date format on a regular client and edits stay local',
+      (tester) async {
+        final container = await _container(
+          _Proxy({'enabled': true, 'catalog_browsing': true}),
+          _CatalogApi(_catalog()),
+        );
+        await _screen(tester, container, initial: SettingsDestination.overview);
+        await tester.tap(find.byKey(const ValueKey('settings-search')));
+        await tester.pumpAndSettle();
+        final input = find.byKey(const ValueKey('settings-search-query'));
+        for (final hidden in [
+          'on-screen keyboard',
+          'return to now playing',
+          'now playing shows',
+        ]) {
+          await tester.enterText(input, hidden);
+          await tester.pumpAndSettle();
+          expect(
+            find.text('No matching settings'),
+            findsOneWidget,
+            reason: hidden,
+          );
+        }
+        await tester.enterText(input, 'date format');
+        await tester.pumpAndSettle();
+        final result = find.widgetWithText(ListTile, 'Date format');
+        expect(
+          find.descendant(of: result, matching: find.text('This display')),
+          findsOneWidget,
+        );
+        await tester.tap(result);
+        await tester.pumpAndSettle();
+        final date = find.byKey(const ValueKey('display-date-format'));
+        expect(date.hitTestable(), findsOneWidget);
+        expect(
+          find.ancestor(
+            of: date,
+            matching: find.byWidgetPredicate(
+              (w) => w is SettingsHighlight && w.active,
+            ),
+          ),
+          findsOneWidget,
+        );
+        await tester.pump(SettingsHighlight.duration);
+        Future<void> choose(String key, String choice) async {
+          final target = find.byKey(ValueKey('display-$key'));
+          await tester.ensureVisible(target);
+          await tester.pumpAndSettle();
+          await tester.tap(target, kind: ui.PointerDeviceKind.mouse);
+          await tester.pumpAndSettle();
+          await tester.tap(
+            find.text(choice).last,
+            kind: ui.PointerDeviceKind.mouse,
+          );
+          await tester.pumpAndSettle();
+        }
+
+        await choose('date-format', '2026-09-29');
+        expect(
+          container.read(displayDateFormatProvider),
+          DisplayDateFormat.iso,
+        );
+        await choose('time-format', '24hr');
+        expect(container.read(use24HourClockProvider), isTrue);
+        await choose('time-format', 'Device default');
+        expect(container.read(use24HourClockProvider), isNull);
+        await choose('idle-appearance', 'Black screen');
+        await choose('idle-seconds', '5 min');
+        expect(container.read(nowPlayingIdleProvider), (
+          appearance: IdleAppearance.blank,
+          seconds: 300,
+        ));
+        expect(container.read(settingsProvider).hasPendingChanges, isFalse);
+        expect(tester.takeException(), isNull);
+      },
+    );
   });
 
   for (final feed in ['available', 'unavailable', 'error', 'disabled']) {

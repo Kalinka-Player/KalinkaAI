@@ -48,7 +48,7 @@ Future<ProviderContainer> pumpKeyboard(
     overrides: [
       sharedPrefsProvider.overrideWithValue(prefs),
       localDisplayKioskProvider.overrideWithValue(localKiosk),
-      displayPreferencesAvailableProvider.overrideWithValue(true),
+      kioskLaunchProvider.overrideWithValue(true),
     ],
   );
   addTearDown(container.dispose);

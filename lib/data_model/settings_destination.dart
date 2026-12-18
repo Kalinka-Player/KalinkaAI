@@ -28,6 +28,12 @@ enum SettingsDestination {
     'Listening',
     'Amplifiers and receivers',
   ),
+  display(
+    'This display',
+    Icons.tv_outlined,
+    'Listening',
+    'Full-screen Now Playing and clock',
+  ),
   server(
     'General',
     Icons.tune_rounded,
