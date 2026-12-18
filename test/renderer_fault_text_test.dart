@@ -7,6 +7,19 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:kalinka/utils/renderer_fault_text.dart';
 
 void main() {
+  test('explains the two ALSA poll messages without rewriting unrelated faults', () {
+    const explanation =
+        'The audio device may be disconnected. Check its power and cable, then try again.';
+    expect(playbackFaultText('Internal error: Poll error'), explanation);
+    expect(playbackFaultText('Poll error'), explanation);
+    expect(playbackFaultText('Network poll error'), 'Network poll error');
+    expect(
+      playbackFaultText('Internal error: File not found'),
+      'Internal error: File not found',
+    );
+    expect(playbackFaultText('   '), 'This track couldn’t be played.');
+  });
+
   group('nameRenderersIn', () {
     test('swaps an id — and the noun in front of it — for the name', () {
       expect(

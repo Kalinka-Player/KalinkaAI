@@ -23,6 +23,7 @@ import 'column_separator.dart';
 import 'gradient_progress_line.dart';
 import 'kalinka_toast_overlay.dart' show kalinkaMiniPlayerHeight;
 import 'play_pause_glyph.dart';
+import 'playback_error.dart';
 import 'playback_progress_slider.dart';
 import 'procedural_album_art.dart';
 import 'renderer_switcher.dart';
@@ -57,7 +58,15 @@ class MiniPlayer extends ConsumerStatefulWidget {
   /// Marks the output switcher for the first-run tour.
   final Key? outputSwitcherKey;
 
-  const MiniPlayer({super.key, this.onTap, this.outputSwitcherKey});
+  /// A queue bar stays mounted while it slides out of sight.
+  final bool showErrorPopup;
+
+  const MiniPlayer({
+    super.key,
+    this.onTap,
+    this.outputSwitcherKey,
+    this.showErrorPopup = true,
+  });
 
   @override
   ConsumerState<MiniPlayer> createState() => _MiniPlayerState();
@@ -320,7 +329,6 @@ class _MiniPlayerState extends ConsumerState<MiniPlayer>
           fallbackTrackImageSmall:
               s.playbackState.currentTrack?.artwork?.smallest,
           fallbackDurationMs: s.playbackState.audioInfo?.durationMs ?? 0,
-          errorMessage: s.playbackState.message,
           exclusive: s.playbackControl.isExclusive,
         ),
       ),
@@ -795,28 +803,31 @@ class _MiniPlayerState extends ConsumerState<MiniPlayer>
       away: isOffline,
       child: Opacity(
         opacity: hasTrack ? 1.0 : 0.4,
-        child: TransportButton(
-          hitDiameter: large ? 52 : 46,
-          background: Colors.white,
-          // Ripple has to read against the white face, so use a dark tint.
-          splashColor: KalinkaColors.background.withValues(alpha: 0.18),
-          highlightColor: KalinkaColors.background.withValues(alpha: 0.08),
-          onTap: disabled
-              ? null
-              : () => sendPlayPauseCommand(
-                  ref,
-                  playerState,
-                  exclusive: exclusive,
-                ),
-          // Fixed glyph slot keeps visual weight stable across states and
-          // prevents the spinner from appearing offset against the icon.
-          child: SizedBox(
-            width: glyph,
-            height: glyph,
-            child: PlayPauseGlyph(
-              playerState: playerState,
-              iconSize: glyph,
-              spinnerSize: glyph - 4,
+        child: PlaybackErrorAnchor(
+          visible: widget.showErrorPopup,
+          child: TransportButton(
+            hitDiameter: large ? 52 : 46,
+            background: Colors.white,
+            // Ripple has to read against the white face, so use a dark tint.
+            splashColor: KalinkaColors.background.withValues(alpha: 0.18),
+            highlightColor: KalinkaColors.background.withValues(alpha: 0.08),
+            onTap: disabled
+                ? null
+                : () => sendPlayPauseCommand(
+                    ref,
+                    playerState,
+                    exclusive: exclusive,
+                  ),
+            // Fixed glyph slot keeps visual weight stable across states and
+            // prevents the spinner from appearing offset against the icon.
+            child: SizedBox(
+              width: glyph,
+              height: glyph,
+              child: PlayPauseGlyph(
+                playerState: playerState,
+                iconSize: glyph,
+                spinnerSize: glyph - 4,
+              ),
             ),
           ),
         ),

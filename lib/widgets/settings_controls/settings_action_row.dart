@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../theme/app_theme.dart';
+import '../settings_search_anchor.dart';
 import '../../utils/click_cursor.dart';
 
 /// A settings card row that acts when tapped — opens a screen, a page or a
@@ -25,13 +26,17 @@ class SettingsActionRow extends StatelessWidget {
   });
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) =>
+      SettingsSearchAnchor(label, child: _content(context));
+
+  Widget _content(BuildContext context) {
     final enabled = onTap != null;
     // Ink paints on the nearest Material, which must sit above the card's
     // fill for the press to show.
     return Material(
       color: Colors.transparent,
       child: InkWell(
+        hoverDuration: Duration.zero,
         onTap: onTap,
         focusNode: focusNode,
         mouseCursor: clickCursor(interactive: enabled),
@@ -77,7 +82,9 @@ class SettingsActionRow extends StatelessWidget {
                     icon,
                     size: 20,
                     color: enabled
-                        ? KalinkaColors.textSecondary
+                        ? (icon == Icons.chevron_right
+                              ? KalinkaColors.accentTint
+                              : KalinkaColors.textSecondary)
                         : KalinkaColors.textMuted,
                   ),
                 ),

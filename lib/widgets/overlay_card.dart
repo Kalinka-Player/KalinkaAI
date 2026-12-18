@@ -140,9 +140,7 @@ class _AccentMark extends StatelessWidget {
   }
 }
 
-/// Shared dismiss button for dialogs, popovers and sheets. The filter card's
-/// 34dp ring sits inside a 48dp target, with the same neutral feedback for
-/// hover and press and a primary outline for keyboard focus.
+/// Shared dismiss button for dialogs, popovers and sheets.
 class OverlayCloseButton extends StatelessWidget {
   final VoidCallback onTap;
   final String label;
@@ -154,11 +152,32 @@ class OverlayCloseButton extends StatelessWidget {
   });
 
   @override
+  Widget build(BuildContext context) =>
+      OverlayIconButton(icon: Icons.close_rounded, label: label, onTap: onTap);
+}
+
+/// A round button in a dialog's, popover's or sheet's header. The filter
+/// card's 34dp ring sits inside a 48dp target, with the same neutral feedback
+/// for hover and press and a primary outline for keyboard focus. Without
+/// [onTap] it is disabled.
+class OverlayIconButton extends StatelessWidget {
+  final IconData icon;
+  final VoidCallback? onTap;
+  final String label;
+
+  const OverlayIconButton({
+    super.key,
+    required this.icon,
+    required this.onTap,
+    required this.label,
+  });
+
+  @override
   Widget build(BuildContext context) {
     return IconButton(
       tooltip: label,
       onPressed: onTap,
-      icon: Icon(Icons.close_rounded, size: 18, semanticLabel: label),
+      icon: Icon(icon, size: 18, semanticLabel: label),
       style: ButtonStyle(
         fixedSize: const WidgetStatePropertyAll(Size.square(34)),
         minimumSize: const WidgetStatePropertyAll(Size.square(34)),
@@ -167,8 +186,10 @@ class OverlayCloseButton extends StatelessWidget {
         visualDensity: VisualDensity.standard,
         tapTargetSize: MaterialTapTargetSize.padded,
         shape: const WidgetStatePropertyAll(CircleBorder()),
-        foregroundColor: const WidgetStatePropertyAll(
-          KalinkaColors.textPrimary,
+        foregroundColor: WidgetStateProperty.resolveWith(
+          (states) => states.contains(WidgetState.disabled)
+              ? KalinkaColors.textMuted
+              : KalinkaColors.textPrimary,
         ),
         overlayColor: const WidgetStatePropertyAll(Colors.transparent),
         backgroundColor: WidgetStateProperty.resolveWith(

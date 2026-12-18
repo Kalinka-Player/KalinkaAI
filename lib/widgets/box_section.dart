@@ -16,23 +16,21 @@ import 'settings_controls/settings_action_row.dart';
 import 'settings_controls/settings_card.dart';
 import 'timezone_row.dart';
 
-/// Management actions for the server's hardware, through its supervisor.
-/// Optional server actions remain available without a matching supervisor.
-class BoxSection extends ConsumerWidget {
-  final String title;
-  final List<Widget> leadingActions;
+/// The browser dashboard is unavailable on a local flutter-pi screen.
+class StreamerDashboardRow extends ConsumerWidget {
+  const StreamerDashboardRow._(this.page);
+  final Uri page;
 
-  /// Opens the box's network page; the row shows only for a box.
-  final VoidCallback? onNetwork;
+  static Widget? forDevice(WidgetRef ref) {
+    if (ref.watch(localDisplayKioskProvider) ||
+        ref.watch(boxControlProvider).value == null) {
+      return null;
+    }
+    final api = ref.watch(supervisorApiProvider);
+    return api == null ? null : StreamerDashboardRow._(api.page);
+  }
 
-  const BoxSection({
-    super.key,
-    this.title = 'STREAMER',
-    this.leadingActions = const [],
-    this.onNetwork,
-  });
-
-  Future<void> _openDashboard(WidgetRef ref, Uri page) async {
+  Future<void> _openDashboard(WidgetRef ref) async {
     final toast = ref.read(toastProvider.notifier);
     try {
       if (await launchUrl(page, mode: LaunchMode.externalApplication)) return;
@@ -47,83 +45,93 @@ class BoxSection extends ConsumerWidget {
   }
 
   @override
+  Widget build(BuildContext context, WidgetRef ref) => SettingsActionRow(
+    label: 'Streamer dashboard',
+    sublabel:
+        'Versions, memory and processor use, and reinstalling '
+        'Kalinka, in the browser',
+    trailing: Icons.open_in_new,
+    leading: Icons.dashboard_outlined,
+    onTap: () => _openDashboard(ref),
+  );
+}
+
+/// This is the clock on the streamer. The screen's time format is local.
+class StreamerTimezoneCard extends ConsumerWidget {
+  const StreamerTimezoneCard({super.key});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    if (ref.watch(supervisorApiProvider) == null) {
+      return const SizedBox.shrink();
+    }
+    final timezone = ref.watch(boxTimezoneProvider).value;
+    if (timezone == null || timezone.control == null) {
+      return const SizedBox.shrink();
+    }
+    return SettingsCard(
+      children: [
+        TimezoneRow(box: timezone, leading: Icons.schedule, inPanel: true),
+      ],
+    );
+  }
+}
+
+/// Power actions apply to the entire streamer, separately from restarting Core.
+class BoxSection extends ConsumerWidget {
+  const BoxSection({super.key});
+
+  @override
   Widget build(BuildContext context, WidgetRef ref) {
     final control = ref.watch(boxControlProvider).value;
-    final api = ref.watch(supervisorApiProvider);
-    final timezone = ref.watch(boxTimezoneProvider).value;
-    final hasBox = control != null && api != null;
-    if (!hasBox && leadingActions.isEmpty) return const SizedBox.shrink();
+    if (control == null ||
+        ref.watch(supervisorApiProvider) == null ||
+        !(control.offers(BoxAction.reboot) ||
+            control.offers(BoxAction.powerOff))) {
+      return const SizedBox.shrink();
+    }
     final configured = ConfigurationAppearance.active(context);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         Padding(
           padding: ConfigurationAppearance.sectionPadding(context),
-          child: Text(title, style: KalinkaTextStyles.sectionHeaderMuted),
+          child: Semantics(
+            header: true,
+            child: Text('Streamer', style: KalinkaTextStyles.settingsHeading),
+          ),
         ),
         SettingsCard(
           children: [
-            ...leadingActions,
-            if (hasBox) ...[
-              if (onNetwork case final onNetwork?)
-                SettingsActionRow(
-                  label: 'Network',
-                  sublabel: 'How it connects, and the Wi-Fi network it joins',
-                  leading: configured ? Icons.wifi : null,
-                  onTap: onNetwork,
-                ),
-              if (!ref.watch(localDisplayKioskProvider))
-                SettingsActionRow(
-                  label: 'Streamer dashboard',
-                  sublabel:
-                      'Versions, memory and processor use, and reinstalling '
-                      'Kalinka, in the browser',
-                  trailing: Icons.open_in_new,
-                  leading: configured ? Icons.dashboard_outlined : null,
-                  onTap: () => _openDashboard(ref, api.page),
-                ),
-              if (timezone != null)
-                TimezoneRow(
-                  box: timezone,
-                  leading: configured ? Icons.schedule : null,
+            if (control.offers(BoxAction.reboot))
+              SettingsActionRow(
+                label: 'Restart streamer',
+                sublabel:
+                    'Restarts the whole player. It is back in a minute '
+                    'or two',
+                leading: configured ? Icons.autorenew : null,
+                trailing: configured ? null : Icons.autorenew,
+                onTap: () =>
+                    runBoxAction(context, ref, BoxAction.reboot, inPanel: true),
+              ),
+            if (control.offers(BoxAction.powerOff)) ...[
+              SettingsActionRow(
+                label:
+                    ref.watch(currentPowerOffStatusProvider)?.countdownLabel ??
+                    'Power off streamer',
+                sublabel:
+                    'Shuts the player down safely, so it can be '
+                    'unplugged',
+                leading: configured ? Icons.power_settings_new : null,
+                trailing: configured ? null : Icons.power_settings_new,
+                onTap: () => runBoxAction(
+                  context,
+                  ref,
+                  BoxAction.powerOff,
                   inPanel: true,
                 ),
-              if (control.offers(BoxAction.reboot))
-                SettingsActionRow(
-                  label: 'Restart streamer',
-                  sublabel:
-                      'Restarts the whole player. It is back in a minute '
-                      'or two',
-                  leading: configured ? Icons.autorenew : null,
-                  trailing: configured ? null : Icons.autorenew,
-                  onTap: () => runBoxAction(
-                    context,
-                    ref,
-                    BoxAction.reboot,
-                    inPanel: true,
-                  ),
-                ),
-              if (control.offers(BoxAction.powerOff)) ...[
-                SettingsActionRow(
-                  label:
-                      ref
-                          .watch(currentPowerOffStatusProvider)
-                          ?.countdownLabel ??
-                      'Power off streamer',
-                  sublabel:
-                      'Shuts the player down safely, so it can be '
-                      'unplugged',
-                  leading: configured ? Icons.power_settings_new : null,
-                  trailing: configured ? null : Icons.power_settings_new,
-                  onTap: () => runBoxAction(
-                    context,
-                    ref,
-                    BoxAction.powerOff,
-                    inPanel: true,
-                  ),
-                ),
-                const BoxPowerOffTimer(),
-              ],
+              ),
+              const BoxPowerOffTimer(),
             ],
           ],
         ),

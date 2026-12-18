@@ -37,6 +37,8 @@ class SettingsNumericInput extends StatefulWidget {
 }
 
 class _SettingsNumericInputState extends State<SettingsNumericInput> {
+  // A newly mounted input must never restore the settings page's vertical offset.
+  final _scroll = ScrollController(keepScrollOffset: false);
   late final TextEditingController _controller;
   late final FocusNode _focusNode;
   bool _hadFocus = false;
@@ -98,6 +100,7 @@ class _SettingsNumericInputState extends State<SettingsNumericInput> {
     _commitIfChanged();
     _focusNode.removeListener(_onFocusChange);
     _focusNode.dispose();
+    _scroll.dispose();
     _controller.dispose();
     super.dispose();
   }
@@ -150,6 +153,7 @@ class _SettingsNumericInputState extends State<SettingsNumericInput> {
       child: AppKeyboardTextEntry(
         child: TextField(
           controller: _controller,
+          scrollController: _scroll,
           focusNode: _focusNode,
           keyboardType: const TextInputType.numberWithOptions(decimal: true),
           textAlign: TextAlign.right,

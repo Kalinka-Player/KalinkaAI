@@ -23,7 +23,7 @@ class SettingsUpdatesButton extends ConsumerWidget {
         child: IconButton(
           style: kalinkaIconButtonStyle,
           onPressed: () =>
-              ref.read(musicSourcesSettingsRequestProvider.notifier).open(),
+              ref.read(settingsOverviewRequestProvider.notifier).open(),
           icon: Icon(
             Icons.system_update_alt,
             size: 24,

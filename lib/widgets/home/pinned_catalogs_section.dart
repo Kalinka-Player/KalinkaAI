@@ -660,7 +660,10 @@ int _listRowsFor(PinnedCatalog pin, {required bool wide}) =>
 // those browsable covers together, preserving order and their destinations.
 bool _usesArtworkPreview(List<BrowseItem> items) =>
     items.isNotEmpty &&
-    items.every((item) => item.album != null || item.playlist != null);
+    items.every(
+      (item) =>
+          item.album != null || item.playlist != null || item.hasPlayableCover,
+    );
 
 String _countLabel(int count, PreviewContentType? kind) {
   final (one, many) = switch (kind) {

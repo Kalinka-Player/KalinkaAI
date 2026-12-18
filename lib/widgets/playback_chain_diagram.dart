@@ -8,9 +8,13 @@ import 'audio_signal_path.dart';
 import 'tap_highlight.dart';
 
 const _markerSize = 32.0;
-const _turnGutter = 18.0;
+// Two 124dp stages still fit between the turns on a 360dp phone.
+const _turnGutter = 16.0;
 const _rowTop = 8.0;
-const _lineColor = KalinkaColors.textMuted;
+// Include space around every marker in the hit area. Borrow it from the
+// row gutters so the connector still passes through the marker centres.
+const _stagePadding = EdgeInsets.symmetric(horizontal: 8, vertical: 6);
+const _lineColor = KalinkaColors.borderDefault;
 
 /// A vertical signal path beside settings, or a folded path above them.
 class PlaybackChainDiagram extends StatelessWidget {
@@ -65,9 +69,9 @@ class PlaybackChainDiagram extends StatelessWidget {
       child: Padding(
         padding: EdgeInsets.fromLTRB(
           linear ? 0 : _turnGutter,
-          _rowTop,
+          _rowTop - _stagePadding.top,
           linear ? 0 : _turnGutter,
-          12,
+          12 - _stagePadding.bottom,
         ),
         child: Row(
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -145,12 +149,10 @@ class _Stage extends StatelessWidget {
           children: [
             Text(
               stage.label,
-              style: onTap == null
-                  ? KalinkaTextStyles.trayRowLabel
-                  : KalinkaTextStyles.trayRowLabel.copyWith(
-                      decoration: TextDecoration.underline,
-                      decorationColor: KalinkaColors.textMuted,
-                    ),
+              style: KalinkaTextStyles.trayRowLabel.copyWith(
+                fontSize: 14,
+                fontWeight: FontWeight.w500,
+              ),
               textAlign: align,
             ),
             if (stage.bitPerfect case final kept?) StepMark(bitPerfect: kept),
@@ -175,10 +177,7 @@ class _Stage extends StatelessWidget {
               Expanded(child: label),
             ],
           )
-        : Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 5),
-            child: Column(children: [marker, const SizedBox(height: 7), label]),
-          );
+        : Column(children: [marker, const SizedBox(height: 7), label]);
     return Semantics(
       container: true,
       sortKey: OrdinalSortKey(index.toDouble()),
@@ -191,16 +190,20 @@ class _Stage extends StatelessWidget {
       onTap: onTap,
       excludeSemantics: true,
       child: onTap == null
-          ? content
+          ? Padding(padding: _stagePadding, child: content)
           : TapHighlight(
+              animate: false,
               onTap: onTap,
               focusable: true,
               borderRadius: BorderRadius.circular(8),
-              child: ConstrainedBox(
-                constraints: const BoxConstraints(
-                  minHeight: kMinInteractiveDimension,
+              child: Padding(
+                padding: _stagePadding,
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(
+                    minHeight: kMinInteractiveDimension,
+                  ),
+                  child: Align(alignment: Alignment.topCenter, child: content),
                 ),
-                child: Align(alignment: Alignment.topCenter, child: content),
               ),
             ),
     );
@@ -232,7 +235,7 @@ class _TrackPainter extends CustomPainter {
       ..style = PaintingStyle.stroke;
     const y = _rowTop + _markerSize / 2;
     if (linear) {
-      const x = _markerSize / 2;
+      final x = _stagePadding.left + _markerSize / 2;
       canvas.drawLine(
         Offset(x, incoming ? 0 : y),
         Offset(x, outgoing ? size.height : y),

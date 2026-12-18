@@ -56,6 +56,7 @@ class SettingsEnumDropdown extends StatelessWidget {
       ),
       clipBehavior: Clip.antiAlias,
       child: InkWell(
+        hoverDuration: Duration.zero,
         mouseCursor: WidgetStateMouseCursor.clickable,
         onTap: () => _openPicker(context),
         child: Padding(
@@ -64,6 +65,7 @@ class SettingsEnumDropdown extends StatelessWidget {
             children: [
               Expanded(
                 child: Tooltip(
+                  waitDuration: const Duration(milliseconds: 500),
                   message: label,
                   excludeFromSemantics: true,
                   child: Text(

@@ -9,7 +9,11 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:package_info_plus/package_info_plus.dart';
+import 'package:kalinka/widgets/settings_controls/settings_section.dart';
+import 'package:kalinka/widgets/settings_navigation.dart';
 import 'package:kalinka/data_model/data_model.dart';
+import 'package:kalinka/data_model/display_date_format.dart';
+import 'package:kalinka/providers/display_settings_provider.dart';
 import 'package:kalinka/data_model/browse_filters.dart';
 import 'package:kalinka/data_model/plugin_catalog.dart';
 import 'package:kalinka/data_model/log_export.dart';
@@ -23,8 +27,6 @@ import 'package:kalinka/widgets/settings_updates_button.dart';
 import 'package:kalinka/providers/box_control_provider.dart';
 import 'package:kalinka/providers/power_off_status_provider.dart';
 import 'package:kalinka/providers/supervisor_api.dart';
-import 'package:kalinka/widgets/settings_controls/settings_enum_pills.dart';
-import 'package:kalinka/widgets/settings_controls/settings_toggle.dart';
 import 'package:kalinka/data_model/renderer_config.dart';
 import 'package:kalinka/providers/app_state_provider.dart';
 import 'package:kalinka/providers/catalog_cards_provider.dart';
@@ -34,6 +36,10 @@ import 'package:kalinka/providers/collections_provider.dart';
 import 'package:kalinka/providers/connection_state_provider.dart';
 import 'package:kalinka/providers/modules_state_provider.dart';
 import 'package:kalinka/providers/plugin_catalog_provider.dart';
+import 'package:kalinka/providers/queue_features_provider.dart';
+import 'package:kalinka/providers/renderer_host_provider.dart';
+import 'package:kalinka/providers/storage_volumes_provider.dart';
+import 'package:kalinka/renderer/renderer_identity.dart';
 import 'package:kalinka/providers/renderer_settings_provider.dart';
 import 'package:kalinka/providers/shell_nav_provider.dart';
 import 'package:kalinka/providers/renderer_settings_route_provider.dart';
@@ -44,7 +50,8 @@ import 'package:kalinka/providers/server_update_provider.dart';
 import 'package:kalinka/providers/settings_provider.dart';
 import 'package:kalinka/screens/plugin_catalog_screen.dart';
 import 'package:kalinka/providers/kiosk_provider.dart';
-import 'package:kalinka/screens/log_export_screen.dart';
+import 'package:kalinka/widgets/log_export_dialog.dart';
+import 'package:kalinka/widgets/settings_controls/settings_toggle.dart';
 import 'package:kalinka/widgets/settings_controls/settings_action_row.dart';
 import 'package:kalinka/screens/renderer_settings_screen.dart';
 import 'package:kalinka/theme/app_theme.dart';
@@ -176,6 +183,49 @@ class _RendererApi extends _Api {
           },
         ],
       });
+}
+
+class _SearchRendererApi extends _RendererApi {
+  int configReads = 0;
+
+  @override
+  Future<RendererConfigSnapshot> getRendererConfig(String rendererId) async {
+    configReads++;
+    return RendererConfigSnapshot.fromJson({
+      'sections': [
+        {
+          'path': 'output',
+          'title': 'Output',
+          'fields': [
+            {
+              'path': 'output.device',
+              'title': 'Output device',
+              'type': 'string',
+              'value': 'DAC',
+            },
+            {
+              'path': 'output.channel_map',
+              'title': 'Map',
+              'type': 'string',
+              'value': 'L R SUB',
+            },
+            {
+              'path': 'output.subwoofer',
+              'title': 'Subwoofer',
+              'type': 'bool',
+              'value': 'false',
+            },
+            {
+              'path': 'output.crossover_hz',
+              'title': 'Crossover',
+              'type': 'int',
+              'value': '80',
+            },
+          ],
+        },
+      ],
+    });
+  }
 }
 
 class _Settings extends SettingsNotifier {
@@ -402,12 +452,12 @@ void main() {
       }
       await tester.pumpAndSettle();
       expect(menu, findsNothing);
-      for (final label in [
-        'Music sources, 1 update available',
-        'HiFi control, 1 update available',
-        'Streamer, system update available',
-      ]) {
-        expect(find.byTooltip(label), findsOneWidget);
+      for (final item in ['sources', 'devices', 'server']) {
+        final tile = find.byKey(ValueKey('settings-tile-$item'));
+        expect(
+          find.descendant(of: tile, matching: find.byIcon(Icons.circle)),
+          findsOneWidget,
+        );
       }
       await capture(
         tester,
@@ -800,6 +850,211 @@ void main() {
     });
   }
 
+  for (final (size, kiosk) in [
+    (const Size(1368, 769.5), true),
+    (const Size(1024, 720), false),
+  ]) {
+    testWidgets(
+      'arrows cross the Settings sidebar in both directions at $size',
+      (tester) async {
+        final key = GlobalKey();
+        await _pump(
+          tester,
+          size: size,
+          captureKey: key,
+          extra: [localDisplayKioskProvider.overrideWithValue(kiosk)],
+        );
+        Future<void> press(LogicalKeyboardKey key) async {
+          await tester.sendKeyEvent(key);
+          await tester.pumpAndSettle();
+        }
+
+        final rail = find.byType(ShellNavigation);
+        final sidebar = find.byKey(const ValueKey('settings-sidebar'));
+        final sources = find.byKey(const ValueKey('settings-tile-sources'));
+        final output = find.byKey(const ValueKey('settings-tile-output'));
+        final devices = find.byKey(const ValueKey('settings-tile-devices'));
+        final display = find.byKey(const ValueKey('settings-tile-display'));
+
+        final search = find.byKey(const ValueKey('settings-search'));
+        final back = find.byKey(const ValueKey('settings-back'));
+        final settings = _nav('configuration');
+        for (var i = 0; i < 12 && !focusIsOn(settings); i++) {
+          await press(LogicalKeyboardKey.arrowDown);
+        }
+        expect(focusIsOn(settings), isTrue);
+        await press(LogicalKeyboardKey.enter);
+        expect(focusIsOn(sources), isTrue);
+        await press(LogicalKeyboardKey.arrowRight);
+        expect(focusIsOn(output), isTrue);
+        await press(LogicalKeyboardKey.arrowUp);
+        expect(focusIsOn(search), isTrue);
+        await press(LogicalKeyboardKey.arrowLeft);
+        expect(focusIsOn(back), isTrue);
+        await press(LogicalKeyboardKey.arrowDown);
+        expect(
+          focusIsOn(find.byKey(const ValueKey('settings-nav-overview'))),
+          isTrue,
+        );
+        await capture(tester, key, 'settings-selected-${size.width.toInt()}');
+        await press(LogicalKeyboardKey.arrowUp);
+        expect(focusIsOn(back), isTrue);
+        await press(LogicalKeyboardKey.arrowRight);
+        expect(focusIsOn(search), isTrue);
+        await press(LogicalKeyboardKey.arrowDown);
+        expect(focusIsOn(output), isTrue);
+        await press(LogicalKeyboardKey.arrowDown);
+        expect(focusIsOn(display), isTrue);
+        await press(LogicalKeyboardKey.arrowLeft);
+        expect(focusIsOn(devices), isTrue);
+        expect(
+          focusOutlineIn(devices, KalinkaColors.textPrimary),
+          findsOneWidget,
+        );
+        await capture(tester, key, 'settings-content-${size.width.toInt()}');
+        await press(LogicalKeyboardKey.arrowLeft);
+        // The nearest row depends on how the tile subtitles wrap.
+        final nav = SettingsNavigation.maybeOf(tester.element(devices))!;
+        final rows = [
+          for (final entry in nav.entries)
+            find.byKey(ValueKey('settings-nav-${entry.name}')),
+        ];
+        double distance(Finder row) =>
+            (tester.getCenter(row).dy - tester.getCenter(devices).dy).abs();
+        rows.sort((a, b) => distance(a).compareTo(distance(b)));
+        expect(focusIsOn(rows.first), isTrue);
+        expect(
+          focusOutlineIn(rows.first, KalinkaColors.textPrimary),
+          findsOneWidget,
+        );
+        await capture(tester, key, 'settings-sidebar-${size.width.toInt()}');
+        await press(LogicalKeyboardKey.arrowLeft);
+        expect(focusIsOn(rail), isTrue);
+        await press(LogicalKeyboardKey.arrowRight);
+        expect(focusIsOn(sidebar), isTrue);
+        await press(LogicalKeyboardKey.arrowRight);
+        expect(
+          FocusManager.instance.primaryFocus?.nearestScope?.debugLabel,
+          'content',
+        );
+        expect(sources, findsOneWidget);
+      },
+    );
+  }
+
+  testWidgets('remote edits Date format and returns to the Settings sidebar', (
+    tester,
+  ) async {
+    final key = GlobalKey();
+    final container = await _pump(
+      tester,
+      size: const Size(1368, 769.5),
+      captureKey: key,
+      extra: [
+        localDisplayKioskProvider.overrideWithValue(true),
+        kioskLaunchProvider.overrideWithValue(true),
+      ],
+    );
+    container.read(settingsOverviewRequestProvider.notifier).open();
+    await tester.pumpAndSettle();
+    Future<void> press(LogicalKeyboardKey key) async {
+      await tester.sendKeyEvent(key);
+      await tester.pumpAndSettle();
+    }
+
+    final row = find.byKey(const ValueKey('settings-nav-display'));
+    final date = find.byKey(const ValueKey('display-date-format'));
+    traversableFocusNodesIn(row).single.requestFocus();
+    await tester.pump();
+    await press(LogicalKeyboardKey.enter);
+    await press(LogicalKeyboardKey.arrowRight);
+    for (var i = 0; i < 7 && !focusIsOn(date); i++) {
+      await press(LogicalKeyboardKey.arrowDown);
+    }
+    expect(focusIsOn(date), isTrue);
+    await press(LogicalKeyboardKey.enter);
+    expect(
+      find.byType(PopupMenuItem<DisplayDateFormat>),
+      findsNWidgets(DisplayDateFormat.values.length),
+    );
+    await press(LogicalKeyboardKey.arrowDown);
+    await press(LogicalKeyboardKey.arrowDown);
+    await capture(tester, key, 'display-date-picker');
+    await press(LogicalKeyboardKey.enter);
+    expect(
+      container.read(displayDateFormatProvider),
+      DisplayDateFormat.monthDay,
+    );
+    expect(focusIsOn(date), isTrue);
+    await press(LogicalKeyboardKey.arrowLeft);
+    expect(focusIsOn(find.byKey(const ValueKey('settings-sidebar'))), isTrue);
+  });
+
+  for (final section in ['expert', 'devices']) {
+    testWidgets('Right from the $section sidebar row reaches a page control', (
+      tester,
+    ) async {
+      final container = await _pump(
+        tester,
+        extra: [localDisplayKioskProvider.overrideWithValue(true)],
+      );
+      container.read(settingsOverviewRequestProvider.notifier).open();
+      await tester.pumpAndSettle();
+      final row = find.byKey(ValueKey('settings-nav-$section'));
+      traversableFocusNodesIn(row).single.requestFocus();
+      await tester.pump();
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.pumpAndSettle();
+      expect(focusIsOn(row), isTrue);
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
+      await tester.pumpAndSettle();
+      if (section == 'expert') {
+        expect(
+          FocusManager.instance.primaryFocus?.debugLabel,
+          'Text entry navigation',
+        );
+        await tester.sendKeyEvent(LogicalKeyboardKey.arrowLeft);
+        await tester.pumpAndSettle();
+        expect(
+          focusIsOn(find.byKey(const ValueKey('settings-sidebar'))),
+          isTrue,
+        );
+      } else {
+        expect(
+          find.text('The catalog lists no plugins of this kind yet.'),
+          findsOneWidget,
+        );
+        expect(
+          focusIsOn(find.byKey(const ValueKey('settings-search'))),
+          isTrue,
+        );
+      }
+    });
+  }
+
+  testWidgets('compact Settings keeps the direct path to the app rail', (
+    tester,
+  ) async {
+    final key = GlobalKey();
+    final container = await _pump(
+      tester,
+      size: const Size(1024, 600),
+      captureKey: key,
+      extra: [localDisplayKioskProvider.overrideWithValue(true)],
+    );
+    container.read(settingsOverviewRequestProvider.notifier).open();
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('settings-sidebar')), findsNothing);
+    expect(
+      focusIsOn(find.byKey(const ValueKey('settings-tile-sources'))),
+      isTrue,
+    );
+    await capture(tester, key, 'settings-compact');
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowLeft);
+    await tester.pumpAndSettle();
+    expect(focusIsOn(find.byType(ShellNavigation)), isTrue);
+  });
+
   testWidgets('Back from Settings opens the rail without moving its rows', (
     tester,
   ) async {
@@ -837,7 +1092,7 @@ void main() {
     final positions = iconPositions();
     await tester.sendKeyEvent(LogicalKeyboardKey.enter);
     await tester.pumpAndSettle();
-    final streamer = find.byKey(const ValueKey('catalog-tab-server'));
+    final streamer = find.byKey(const ValueKey('settings-nav-server'));
     traversableFocusNodesIn(streamer).first.requestFocus();
     await tester.pump();
     await tester.sendKeyEvent(LogicalKeyboardKey.enter);
@@ -847,8 +1102,8 @@ void main() {
         .controller!;
     scroll.jumpTo(scroll.position.maxScrollExtent / 2);
     await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('server-summary')), findsOneWidget);
     final offset = scroll.offset;
-    expect(offset, greaterThan(0));
     final pane = tester.getRect(find.byType(PluginCatalogScreen));
     expect(tester.getSize(rail).width, lessThan(100));
     expect(iconPositions(), positions);
@@ -988,7 +1243,7 @@ void main() {
   }
 
   testWidgets(
-    'remote enters Settings from the rail and keeps nested pages in the main pane',
+    'remote opens the logs dialog from General and returns to its row',
     (tester) async {
       await _pump(
         tester,
@@ -1019,12 +1274,12 @@ void main() {
       );
       await activate(_nav('configuration'));
       expect(focusIsOn(find.byType(PluginCatalogScreen)), isTrue);
-      final streamer = find.byKey(const ValueKey('catalog-tab-server'));
-      await activate(streamer);
-      expect(focusIsOn(streamer), isTrue);
+      final general = find.byKey(const ValueKey('settings-nav-server'));
+      await activate(general);
+      expect(focusIsOn(general), isTrue);
       await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
       await tester.pumpAndSettle();
-      expect(focusIsOn(streamer), isFalse);
+      expect(focusIsOn(general), isFalse);
       final logs = find.widgetWithText(
         SettingsActionRow,
         'Download server logs',
@@ -1032,44 +1287,29 @@ void main() {
       await tester.ensureVisible(logs);
       await tester.pumpAndSettle();
       await activate(logs);
-      final panel = find.byType(LogExportScreen);
-      expect(focusIsOn(panel), isTrue);
-      expect(
-        FocusManager.instance.primaryFocus?.nearestScope?.debugLabel,
-        'content',
-      );
-      final pills = find.descendant(
-        of: panel,
-        matching: find.byType(SettingsEnumPills),
-      );
-      List<FocusNode> segments() => traversableFocusNodesIn(pills).toList();
-      expect(segments(), hasLength(3));
-      expect(focusIsOn(pills), isTrue);
-      await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
+      final panel = find.byType(LogExportDialog);
+      final range = find.byType(DropdownButton<String>);
+      expect(focusIsOn(range), isTrue);
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.pumpAndSettle();
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
       await tester.pumpAndSettle();
       await tester.sendKeyEvent(LogicalKeyboardKey.enter);
       await tester.pumpAndSettle();
-      expect(tester.widget<SettingsEnumPills>(pills).selected, '24 hours');
-      await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
-      await tester.pumpAndSettle();
-      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
-      await tester.pumpAndSettle();
-      expect(tester.widget<SettingsEnumPills>(pills).selected, '7 days');
+      expect(tester.widget<DropdownButton<String>>(range).value, 'Last 7 days');
+      final row = find.widgetWithText(ListTile, 'Include local renderer logs');
+      expect(traversableFocusNodesIn(row), hasLength(1));
+      await activate(row);
       final toggle = find.descendant(
         of: panel,
         matching: find.byType(SettingsToggle),
       );
-      expect(traversableFocusNodesIn(toggle), hasLength(1));
-      await activate(toggle);
       expect(tester.widget<SettingsToggle>(toggle).value, isTrue);
-      expect(focusIsOn(toggle), isTrue);
       await tester.sendKeyEvent(LogicalKeyboardKey.escape);
       await tester.pumpAndSettle();
       expect(panel, findsNothing);
       expect(focusIsOn(logs), isTrue);
-      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
-      await tester.pumpAndSettle();
-      expect(focusIsOn(_nav('configuration')), isTrue);
+      expect(logs, findsOneWidget);
       expect(find.byType(PluginCatalogScreen), findsOneWidget);
     },
   );
@@ -1122,7 +1362,7 @@ void main() {
           .read(rendererSettingsRouteProvider.notifier)
           .open('living', 'Living Room');
       await tester.pumpAndSettle();
-      await tester.tap(find.text('Output'));
+      await tester.tap(find.widgetWithText(SettingsActionRow, 'Output'));
       await tester.pumpAndSettle();
       final settings = find.byType(RendererSettingsScreen);
       final field = find.descendant(
@@ -1181,12 +1421,13 @@ void main() {
         .read(rendererSettingsRouteProvider.notifier)
         .open('living', 'Living Room');
     await tester.pumpAndSettle();
-    await tester.tap(
-      find.descendant(
-        of: find.byType(RendererSettingsScreen),
-        matching: find.text('Output'),
-      ),
+    final output = find.descendant(
+      of: find.byType(RendererSettingsScreen),
+      matching: find.widgetWithText(SettingsActionRow, 'Output'),
     );
+    await tester.ensureVisible(output);
+    await tester.pumpAndSettle();
+    await tester.tap(output);
     await tester.pumpAndSettle();
     final field = find.descendant(
       of: find.byType(RendererSettingsScreen),
@@ -1263,8 +1504,14 @@ void main() {
         await tester.pumpAndSettle();
         final section = find.ancestor(
           of: find.descendant(of: panel, matching: find.text('Output')),
-          matching: find.byType(ListTile),
+          matching: find.byType(SettingsActionRow),
         );
+        expect(
+          focusIsOn(find.byKey(const ValueKey('settings-renderer-picker'))),
+          isTrue,
+        );
+        await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+        await tester.pumpAndSettle();
         expect(focusIsOn(section), isTrue);
         await tester.sendKeyEvent(LogicalKeyboardKey.enter);
         await tester.pumpAndSettle();
@@ -1272,9 +1519,23 @@ void main() {
           (w) => w is SchemaFieldRenderer && w.field.label == 'Mono',
         );
         expect(focusIsOn(mono), isTrue);
-        await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+        await tester.sendKeyEvent(LogicalKeyboardKey.arrowLeft);
         await tester.pumpAndSettle();
-        expect(panel, findsOneWidget);
+        expect(
+          focusIsOn(find.byKey(const ValueKey('settings-sidebar'))),
+          isTrue,
+        );
+        await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
+        await tester.pumpAndSettle();
+        expect(focusIsOn(panel), isTrue);
+        expect(
+          FocusManager.instance.primaryFocus?.nearestScope?.debugLabel,
+          'content',
+        );
+        expect(
+          find.byKey(const ValueKey('settings-parent')).hitTestable(),
+          findsOneWidget,
+        );
         await tester.sendKeyEvent(LogicalKeyboardKey.escape);
         await tester.pumpAndSettle();
         expect(panel, findsNothing);
@@ -1283,7 +1544,249 @@ void main() {
     );
   }
 
+  for (final size in [const Size(390, 844), const Size(1440, 900)]) {
+    testWidgets('Only Audio output switches renderers at $size', (
+      tester,
+    ) async {
+      final key = GlobalKey();
+      final container = await _pump(
+        tester,
+        api: _SearchRendererApi(),
+        size: size,
+        captureKey: key,
+        extra: [
+          queueFeaturesProvider.overrideWith((_) async => QueueFeatures.none),
+          storageVolumesProvider.overrideWithBuild((_, _) async => const []),
+          rendererIdentityProvider.overrideWith(
+            (_) async => const RendererIdentity(
+              rendererId: 'this-device',
+              instanceId: 'test',
+              friendlyName: 'Test',
+              softwareVersion: 'test',
+              os: 'linux',
+            ),
+          ),
+        ],
+      );
+      container
+          .read(rendererSettingsRouteProvider.notifier)
+          .open('living', 'Living Room');
+      await tester.pumpAndSettle();
+      final picker = find.byKey(const ValueKey('settings-renderer-picker'));
+      final indicator = find.byKey(const ValueKey('settings-renderer-label'));
+      expect(indicator, findsNothing);
+      await tester.tap(picker);
+      await tester.pumpAndSettle();
+      expect(find.byType(RendererPickerContent), findsOneWidget);
+      Navigator.of(tester.element(find.byType(RendererPickerContent))).pop();
+      await tester.pumpAndSettle();
+
+      if (captures != null) {
+        final context = tester.element(picker);
+        await tester.runAsync(() async {
+          for (final asset in ['speaker_main', 'speaker_sub']) {
+            await precacheImage(
+              AssetImage('assets/images/$asset.png'),
+              context,
+            );
+          }
+        });
+      }
+      final speakers = find.text('Speaker configuration').hitTestable();
+      await tester.tap(speakers.last);
+      await tester.pumpAndSettle();
+      expect(picker, findsNothing);
+      expect(
+        find.descendant(of: indicator, matching: find.text('Living Room')),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(of: indicator, matching: find.text('Connected')),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(
+          of: indicator,
+          matching: find.byIcon(Icons.keyboard_arrow_down_rounded),
+        ),
+        findsNothing,
+      );
+      expect(traversableFocusNodesIn(indicator), isEmpty);
+      await tester.tap(
+        find.descendant(of: indicator, matching: find.text('Living Room')),
+      );
+      await tester.pumpAndSettle();
+      expect(find.byType(RendererPickerContent), findsNothing);
+      expect(find.text('Channel mapping').hitTestable(), findsOneWidget);
+      await capture(tester, key, 'speaker-indicator-${size.width.toInt()}');
+    });
+  }
+
+  testWidgets(
+    'Search navigates from Overview into the active renderer and back to a server heading',
+    (tester) async {
+      final api = _SearchRendererApi();
+      final key = GlobalKey();
+      await _pump(
+        tester,
+        api: api,
+        captureKey: key,
+        size: const Size(1440, 900),
+      );
+      await tester.tap(_nav('configuration'));
+      await tester.pumpAndSettle();
+      final search = find
+          .byKey(const ValueKey('settings-search'))
+          .hitTestable();
+      final query = find.byKey(const ValueKey('settings-search-query'));
+      await tester.tap(search);
+      await tester.pumpAndSettle();
+      await tester.enterText(query, 'speaker');
+      await tester.pumpAndSettle();
+      expect(
+        find.widgetWithText(ListTile, 'Speaker configuration'),
+        findsOneWidget,
+      );
+      await capture(tester, key, 'search-speakers');
+      await tester.enterText(query, 'speaker configuration');
+      await tester.pumpAndSettle();
+      expect(api.configReads, 1);
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+      await tester.pumpAndSettle();
+      expect(find.text('Channel mapping').hitTestable(), findsOneWidget);
+      expect(find.text('Subwoofer').hitTestable(), findsNWidgets(2));
+      await tester.tap(search);
+      await tester.pumpAndSettle();
+      await tester.enterText(query, 'Diagnostics');
+      await tester.pumpAndSettle();
+      await tester.tap(find.widgetWithText(ListTile, 'Diagnostics'));
+      await tester.pumpAndSettle();
+      expect(find.byType(RendererSettingsScreen), findsNothing);
+      expect(find.text('Download server logs').hitTestable(), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'Overview opens Audio output and keeps access to the other settings',
+    (tester) async {
+      final key = GlobalKey();
+      await _pump(
+        tester,
+        captureKey: key,
+        api: _RendererApi(),
+        size: const Size(1680, 960),
+        extra: [
+          queueFeaturesProvider.overrideWith((_) async => QueueFeatures.none),
+          storageVolumesProvider.overrideWithBuild((_, _) async => const []),
+          rendererIdentityProvider.overrideWith(
+            (_) async => const RendererIdentity(
+              rendererId: 'this-device',
+              instanceId: 'test',
+              friendlyName: 'Test',
+              softwareVersion: 'test',
+              os: 'linux',
+            ),
+          ),
+        ],
+      );
+      await tester.tap(_nav('configuration'));
+      await tester.pumpAndSettle();
+      await capture(tester, key, 'player');
+      final audio = find.byKey(const ValueKey('settings-tile-output'));
+      await tester.ensureVisible(audio);
+      await tester.pumpAndSettle();
+      await tester.tap(audio);
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const ValueKey('settings-renderer-picker')).hitTestable(),
+        findsOneWidget,
+      );
+      final panel = find.byType(RendererSettingsScreen);
+      final picker = find.byKey(const ValueKey('settings-renderer-picker'));
+      expect(
+        tester.getTopLeft(picker).dy - tester.getTopLeft(panel).dy,
+        lessThan(110),
+      );
+      await capture(tester, key, 'player-audio');
+      final nav = find
+          .byKey(const ValueKey('settings-nav-overview'))
+          .hitTestable();
+      await tester.tap(nav);
+      await tester.pumpAndSettle();
+      expect(find.byType(RendererSettingsScreen), findsNothing);
+      expect(audio.hitTestable(), findsOneWidget);
+    },
+  );
+
   for (final width in [375.0, 1440.0]) {
+    testWidgets('settings selections replace each other at $width', (
+      tester,
+    ) async {
+      await _pump(tester, api: _RendererApi(), size: Size(width, 900));
+      final compact = width < 400;
+      if (compact) {
+        await tester.tap(find.byType(ServerChip));
+        await tester.pumpAndSettle();
+        await tester.tap(
+          find.descendant(
+            of: find.byType(ServerSheetContent),
+            matching: find.text('Settings'),
+          ),
+        );
+      } else {
+        await tester.tap(_nav('configuration'));
+      }
+      await tester.pumpAndSettle();
+      Finder visible(String key) => find.byKey(ValueKey(key)).hitTestable();
+      Future<void> select(String id) async {
+        if (compact) {
+          await tester.tap(visible('settings-sections'));
+          await tester.pumpAndSettle();
+        }
+        await tester.tap(visible('settings-nav-$id'));
+        await tester.pumpAndSettle();
+      }
+
+      final overview = visible('settings-tile-sources');
+      if (!compact) {
+        final mouse = await tester.createGesture(
+          kind: ui.PointerDeviceKind.mouse,
+        );
+        await mouse.addPointer(location: Offset.zero);
+        await mouse.moveTo(tester.getCenter(overview));
+        await tester.pump();
+        expect(
+          tester.binding.mouseTracker.debugDeviceActiveCursor(1),
+          SystemMouseCursors.click,
+        );
+        await mouse.removePointer();
+      }
+      await select('server');
+      await select('output');
+      await select('renderer-output');
+      expect(find.text('Mute').hitTestable(), findsOneWidget);
+      await tester.tap(visible('settings-back'));
+      await tester.pumpAndSettle();
+      if (compact) {
+        expect(visible('settings-renderer-picker'), findsOneWidget);
+        expect(find.text('Mute'), findsNothing);
+        await tester.binding.handlePopRoute();
+        await tester.pumpAndSettle();
+      }
+      expect(find.byType(RendererSettingsScreen), findsNothing);
+      if (compact) {
+        expect(overview, findsOneWidget);
+        await select('output');
+        await select('server');
+        await tester.binding.handlePopRoute();
+        await tester.pumpAndSettle();
+        expect(overview, findsOneWidget);
+        await tester.binding.handlePopRoute();
+        await tester.pumpAndSettle();
+      }
+      expect(find.byType(PluginCatalogScreen), findsNothing);
+    });
+
     testWidgets(
       'renderer settings own toolbar and content over Streamer at $width',
       (tester) async {
@@ -1305,10 +1808,14 @@ void main() {
           await tester.tap(_nav('configuration'));
         }
         await tester.pumpAndSettle();
-        final streamer = find.byKey(const ValueKey('catalog-tab-server'));
+        final streamer = find.byKey(const ValueKey('settings-tile-server'));
+        await tester.ensureVisible(streamer);
+        await tester.pumpAndSettle();
         await tester.tap(streamer);
         await tester.pumpAndSettle();
-        traversableFocusNodesIn(streamer).first.requestFocus();
+        traversableFocusNodesIn(find.byKey(const ValueKey('settings-back')))
+            .first
+            .requestFocus();
         await tester.pump();
         expect(
           FocusManager.instance.primaryFocus?.nearestScope?.debugLabel,
@@ -1361,8 +1868,27 @@ void main() {
         );
         final section = find.ancestor(
           of: find.descendant(of: panel, matching: find.text('Output')),
-          matching: find.byType(ListTile),
+          matching: find.byType(SettingsActionRow),
         );
+        expect(
+          focusIsOn(find.byKey(const ValueKey('settings-renderer-picker'))),
+          isTrue,
+        );
+        await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+        await tester.pumpAndSettle();
+        if (width == 375) {
+          expect(
+            focusIsOn(
+              find.ancestor(
+                of: find.text('Signal path'),
+                matching: find.byType(SettingsSection),
+              ),
+            ),
+            isTrue,
+          );
+          await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+          await tester.pumpAndSettle();
+        }
         expect(focusIsOn(section), isTrue);
         await tester.sendKeyEvent(LogicalKeyboardKey.enter);
         await tester.pumpAndSettle();
@@ -1387,16 +1913,24 @@ void main() {
         expect(container.read(renderer).staged, {'output.Mute': true});
         await tester.binding.handlePopRoute();
         await tester.pumpAndSettle();
-        expect(find.text('Output'), findsOneWidget);
-        await tester.binding.handlePopRoute();
-        await tester.pumpAndSettle();
+        if (width == 375) {
+          expect(
+            find.widgetWithText(SettingsActionRow, 'Output'),
+            findsOneWidget,
+          );
+          await tester.binding.handlePopRoute();
+          await tester.pumpAndSettle();
+        }
         // Leaving asks what becomes of the staged edit.
         expect(find.text('Apply your changes?'), findsOneWidget);
         expect(find.textContaining('Mute'), findsWidgets);
         await tester.tap(_dialogDiscard);
         await tester.pumpAndSettle();
         expect(panel, findsNothing);
-        expect(traversableFocusNodesIn(streamer), isNotEmpty);
+        expect(
+          traversableFocusNodesIn(find.byType(PluginCatalogScreen)),
+          isNotEmpty,
+        );
         expect(
           focusIsOn(output),
           isTrue,
@@ -1701,7 +2235,7 @@ void main() {
       expect(find.byType(CollectionsSection), findsNothing);
       expect(_nav('collections'), rail ? findsOneWidget : findsNothing);
       expect(find.byType(CatalogCardsSection), findsNothing);
-      expect(find.byTooltip('Music source settings'), findsOneWidget);
+      expect(find.byTooltip('Open settings'), findsOneWidget);
       expect(tester.state(find.byType(SearchSessionView)), same(homeState));
       expect(find.byType(Drawer), findsNothing);
       expect(tester.takeException(), isNull);

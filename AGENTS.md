@@ -1,3 +1,16 @@
-# Agent instructions
+# Working on Kalinka
 
-Follow Kalinka design guidelines: [PALETTE.md](PALETTE.md) for colour and the crimson fill-or-outline rule, and [docs/settings-design-guide.md](docs/settings-design-guide.md) for settings screens.
+Use the guide for the code you are changing. Each links to the implementation and focused tests.
+
+| Task | Guide |
+| --- | --- |
+| Style any Flutter UI | [Palette and shared controls](PALETTE.md). Follow the [crimson fill-or-outline rule](PALETTE.md#fill-or-outline). |
+| Change a Settings screen, field or search result | [Settings](docs/settings-design-guide.md) |
+| Change navigation, search, catalog pages or playback actions | [Browsing and playback](docs/browsing-design-guide.md) |
+| Change Home pins, previews or layout | [Home catalogs](docs/home-catalogs.md) |
+| Change Android playback routes, notifications or hardware volume | [Android output switcher](docs/android-output-switcher.md) |
+
+Run the relevant tests from the repository root. For UI changes, check the affected pane
+with touch, pointer and keyboard. Use [Flutter captures](docs/settings-design-guide.md#verify)
+to review Settings. Keep temporary captures outside the repository. The
+[archived prototypes](docs/mocks/README.md) explore earlier designs.

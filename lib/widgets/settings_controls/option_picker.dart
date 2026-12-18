@@ -70,6 +70,7 @@ class OptionRow extends StatelessWidget {
     return Material(
       color: Colors.transparent,
       child: InkWell(
+        hoverDuration: Duration.zero,
         onTap: onTap,
         mouseCursor: clickCursor(interactive: true),
         overlayColor: WidgetStateProperty.resolveWith(

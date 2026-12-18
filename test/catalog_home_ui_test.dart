@@ -290,7 +290,7 @@ void main() {
 
   // Where the rail shows, Configuration is on it and Home has no gear.
   for (final size in [const Size(375, 812)]) {
-    testWidgets('Music sources gear opens Configuration and returns at $size', (
+    testWidgets('Home Settings opens Overview and returns at $size', (
       tester,
     ) async {
       await pumpHomeShell(
@@ -324,7 +324,7 @@ void main() {
       // The gear ends Home's line of sources.
       expect(find.text('BROWSE SOURCES'), findsNothing);
       expect(find.text('LISTENING ON'), findsNothing);
-      final gear = find.byTooltip('Music source settings');
+      final gear = find.byTooltip('Open settings');
       await tester.ensureVisible(gear);
       await tester.pumpAndSettle();
       final homeRect = tester.getRect(find.byType(SearchZeroState));
@@ -339,13 +339,14 @@ void main() {
         find.descendant(of: settings, matching: find.text('Settings')),
         findsOneWidget,
       );
-      final sourceTab = find
-          .descendant(
-            of: find.byKey(const ValueKey('catalog-tab-sources')),
-            matching: find.byType(Semantics),
-          )
-          .first;
-      expect(tester.widget<Semantics>(sourceTab).properties.selected, isTrue);
+      expect(
+        find.descendant(of: settings, matching: find.text('Music sources')),
+        findsWidgets,
+      );
+      expect(
+        find.byKey(const ValueKey('settings-tile-sources')),
+        findsOneWidget,
+      );
       if (size.width >= 900) {
         expect(tester.getRect(settings).left, homeRect.left);
         expect(tester.getRect(settings).width, homeRect.width);
@@ -365,7 +366,7 @@ void main() {
     tester,
   ) async {
     await pump(tester);
-    expect(find.byTooltip('Music source settings'), findsOneWidget);
+    expect(find.byTooltip('Open settings'), findsOneWidget);
     expect(find.byKey(const ValueKey('home-source-alpha')), findsOneWidget);
   });
 

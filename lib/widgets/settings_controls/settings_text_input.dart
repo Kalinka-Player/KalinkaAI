@@ -51,6 +51,8 @@ class SettingsTextInput extends StatefulWidget {
 }
 
 class _SettingsTextInputState extends State<SettingsTextInput> {
+  // A newly mounted input must never restore the settings page's vertical offset.
+  final _scroll = ScrollController(keepScrollOffset: false);
   late final TextEditingController _controller;
   late final FocusNode _focusNode;
 
@@ -77,6 +79,7 @@ class _SettingsTextInputState extends State<SettingsTextInput> {
   @override
   void dispose() {
     _focusNode.dispose();
+    _scroll.dispose();
     _controller.dispose();
     super.dispose();
   }
@@ -98,6 +101,7 @@ class _SettingsTextInputState extends State<SettingsTextInput> {
     final field = AppKeyboardTextEntry(
       child: TextField(
         controller: _controller,
+        scrollController: _scroll,
         focusNode: _focusNode,
         autofocus: widget.autofocus,
         obscureText: widget.obscureText,

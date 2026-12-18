@@ -484,10 +484,20 @@ void main() {
   ) async {
     await _pump(tester, _Api());
 
-    final streamer = _top(tester, find.text('ON THIS STREAMER'));
-    final usb = _top(tester, find.text('USB'));
-    final saved = _top(tester, find.text('SAVED NETWORK SHARES'));
-    final found = _top(tester, find.text('FOUND ON YOUR NETWORK'));
+    double headingTop(String title) {
+      final heading = find.text(title);
+      expect(
+        tester.widget<Text>(heading).style,
+        KalinkaTextStyles.settingsHeading,
+        reason: title,
+      );
+      return _top(tester, heading);
+    }
+
+    final streamer = headingTop('On this streamer');
+    final usb = headingTop('USB');
+    final saved = headingTop('Saved network shares');
+    final found = headingTop('Found on your network');
     expect(streamer < _top(tester, find.text('Samsung 980')), isTrue);
     expect(_top(tester, find.text('Samsung 980')) < usb, isTrue);
     expect(usb < _top(tester, find.text('SanDisk Ultra')), isTrue);
@@ -495,6 +505,10 @@ void main() {
     expect(saved < _top(tester, find.text('flac')), isTrue);
     expect(_top(tester, find.text('flac')) < found, isTrue);
     expect(found < _top(tester, find.text('video')), isTrue);
+    final add = find.byKey(const ValueKey('add-share'));
+    expect(add, findsOneWidget);
+    expect(_top(tester, add), greaterThan(_top(tester, find.text('video'))));
+    expect(find.text('Add network share'), findsOneWidget);
 
     expect(find.text('212 GB free'), findsOneWidget);
     expect(find.byKey(const ValueKey('no-mount-helper')), findsNothing);
@@ -675,7 +689,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(
       _top(tester, find.text('video')) <
-          _top(tester, find.text('FOUND ON YOUR NETWORK')),
+          _top(tester, find.text('Found on your network')),
       isTrue,
     );
     expect(_statusOf(tester, _video), 'Mounting…');
@@ -935,7 +949,9 @@ void main() {
     tester,
   ) async {
     await _pump(tester, _Api(), size: const Size(1200, 800));
-    await _tap(tester, find.byKey(const ValueKey('add-share')));
+    final add = find.byKey(const ValueKey('add-share'));
+    await tester.scrollUntilVisible(add, 300);
+    await _tap(tester, add);
 
     expect(find.byType(KalinkaAnchoredSurface), findsNothing);
     expect(
@@ -1079,6 +1095,11 @@ void main() {
     final api = _Api()..listing = _listing(scanning: true, found: false);
     await _pump(tester, api);
     expect(find.text('Looking for shares…'), findsOneWidget);
+    final add = find.byKey(const ValueKey('add-share'));
+    expect(
+      _top(tester, add),
+      greaterThan(_top(tester, find.text('Looking for shares…'))),
+    );
     expect(find.text('No shares found on your network.'), findsNothing);
 
     api.listing = _listing(found: false);
@@ -1087,7 +1108,10 @@ void main() {
 
     expect(find.text('Looking…'), findsNothing);
     expect(find.text('No shares found on your network.'), findsOneWidget);
-    expect(find.byKey(const ValueKey('add-share')), findsOneWidget);
+    expect(
+      _top(tester, add),
+      greaterThan(_top(tester, find.text('No shares found on your network.'))),
+    );
   });
 
   testWidgets(

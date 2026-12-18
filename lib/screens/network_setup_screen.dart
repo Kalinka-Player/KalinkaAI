@@ -6,6 +6,8 @@ import 'package:url_launcher/url_launcher.dart';
 import '../providers/network_setup_api.dart';
 import '../providers/networked_boxes_provider.dart';
 import '../providers/provisioning_controller.dart';
+import '../utils/streamer_finder.dart';
+import '../utils/streamer_names.dart';
 import '../widgets/onboarding/hotspot_setup_guide.dart';
 import '../widgets/onboarding/onboarding_step_scaffold.dart';
 import '../widgets/onboarding/step_network.dart';
@@ -30,12 +32,39 @@ class _NetworkSetupScreenState extends ConsumerState<NetworkSetupScreen> {
   Map<String, dynamic>? _status;
   bool _submitted = false;
   bool _busy = false;
+  // Only a browser page follows the player; the native app returns to discovery.
+  final StreamerFinder? _finder = kIsWeb
+      ? StreamerFinder(
+          open: (player) => launchUrl(player, webOnlyWindowName: '_self'),
+        )
+      : null;
   bool get _needsActivation =>
       widget.hotspot && kIsWeb && Uri.base.host != hotspotAddress;
   bool get _connected => (_status?['network'] as Map?)?['connected'] == true;
   String? get _serverId => _status?['server_id'] as String?;
   bool get _showHotspotGuide =>
       widget.hotspot && (_needsActivation || _status == null);
+
+  Uri _player(Uri address) {
+    final id = _serverId;
+    return address.replace(
+      queryParameters: id == null ? null : {networkedQuery: id},
+    );
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    _finder?.addListener(_showFinder);
+  }
+
+  void _showFinder() => setState(() {});
+
+  @override
+  void dispose() {
+    _finder?.dispose();
+    super.dispose();
+  }
 
   Future<void> _continue() async {
     if (_needsActivation) {
@@ -45,24 +74,16 @@ class _NetworkSetupScreenState extends ConsumerState<NetworkSetupScreen> {
       );
       return;
     }
-    final network = _status?['network'] as Map?;
-    final setup = _status?['setup'] as Map?;
-    final host = _connected ? network!['address'] as String : 'kalinka.local';
-    final port = setup?['port'] as int? ?? 8000;
+    final player = playerAddress(_status);
     if (kIsWeb) {
-      final id = _serverId;
       await launchUrl(
-        Uri(
-          scheme: 'http',
-          host: host,
-          port: port,
-          queryParameters: id == null ? null : {networkedQuery: id},
-        ),
+        _finder?.found ?? _player(player),
         webOnlyWindowName: '_self',
       );
     } else if (_connected) {
-      Navigator.of(context)
-          .pop(ProvisionedEndpoint('Kalinka', host, port, _serverId));
+      Navigator.of(context).pop(
+        ProvisionedEndpoint('Kalinka', player.host, player.port, _serverId),
+      );
     } else {
       (widget.onReturnToDiscovery ?? () => Navigator.of(context).pop())();
     }
@@ -85,11 +106,13 @@ class _NetworkSetupScreenState extends ConsumerState<NetworkSetupScreen> {
       nextEnabled:
           _needsActivation ||
           (_connected && !_busy) ||
-          (_submitted && !_connected),
+          (_submitted &&
+              !_connected &&
+              (_finder == null || _finder.found != null)),
       nextLabel: _needsActivation
           ? 'Open activation page'
           : _submitted && !_connected
-          ? (kIsWeb ? 'Open player on home network' : 'Return to discovery')
+          ? (kIsWeb ? 'Open player' : 'Return to discovery')
           : _submitted && _connected
           ? (kIsWeb ? 'Open player' : 'Continue')
           : 'Keep this connection',
@@ -98,8 +121,17 @@ class _NetworkSetupScreenState extends ConsumerState<NetworkSetupScreen> {
         if (!_needsActivation)
           NetworkSetupPanel(
             endpoint: widget.endpoint,
+            finder: _finder,
             onBusy: (busy) {
               if (mounted) setState(() => _busy = busy);
+            },
+            onLost: () {
+              if (!_connected) {
+                _finder?.find(
+                  _player(playerAddressByName(_status)),
+                  serverId: _serverId,
+                );
+              }
             },
             onStatus: (status) {
               if (mounted) {
@@ -107,6 +139,7 @@ class _NetworkSetupScreenState extends ConsumerState<NetworkSetupScreen> {
                   _status = status;
                   _submitted = status['submitted'] == true;
                 });
+                if (!_submitted) _finder?.stop();
                 // Setup skips Network for this box once the app finds it
                 // again on the home network.
                 if (_submitted) {

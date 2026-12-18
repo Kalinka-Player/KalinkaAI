@@ -67,6 +67,7 @@ class _Segment extends StatelessWidget {
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(7)),
         clipBehavior: Clip.antiAlias,
         child: InkWell(
+          hoverDuration: Duration.zero,
           canRequestFocus: false,
           mouseCursor: WidgetStateMouseCursor.clickable,
           onTap: onTap,

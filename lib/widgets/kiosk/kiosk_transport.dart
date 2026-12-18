@@ -10,6 +10,7 @@ import '../../providers/now_playing_provider.dart';
 import '../../theme/app_theme.dart';
 import '../../utils/playback_utils.dart';
 import '../play_pause_glyph.dart';
+import '../playback_error.dart';
 import '../transport_button.dart';
 
 /// Shuffle, previous, play/pause, next and repeat, sized for a room: a
@@ -87,31 +88,33 @@ class KioskTransport extends ConsumerWidget {
             opacity: transport.hasTrack ? 1.0 : 0.35,
             // The glow spills past the ring, so the button is drawn larger
             // than the ring itself.
-            child: TransportButton(
-              hitDiameter: ring + 2 * glow,
-              onTap: transport.playPauseDisabled
-                  ? null
-                  : () => sendPlayPauseCommand(
-                      ref,
-                      transport.playerState,
-                      exclusive: transport.exclusive,
-                    ),
-              child: CustomPaint(
-                size: Size.square(ring + 2 * glow),
-                painter: _RingPainter(
-                  radius: ring / 2,
-                  stroke: s(2.5),
-                  glow: glow,
-                ),
-                child: SizedBox.square(
-                  dimension: ring + 2 * glow,
-                  child: Center(
-                    child: PlayPauseGlyph(
-                      playerState: transport.playerState,
-                      iconSize: s(56),
-                      spinnerSize: s(40),
-                      spinnerStrokeWidth: s(3.5),
-                      color: KalinkaColors.textPrimary,
+            child: PlaybackErrorAnchor(
+              child: TransportButton(
+                hitDiameter: ring + 2 * glow,
+                onTap: transport.playPauseDisabled
+                    ? null
+                    : () => sendPlayPauseCommand(
+                        ref,
+                        transport.playerState,
+                        exclusive: transport.exclusive,
+                      ),
+                child: CustomPaint(
+                  size: Size.square(ring + 2 * glow),
+                  painter: _RingPainter(
+                    radius: ring / 2,
+                    stroke: s(2.5),
+                    glow: glow,
+                  ),
+                  child: SizedBox.square(
+                    dimension: ring + 2 * glow,
+                    child: Center(
+                      child: PlayPauseGlyph(
+                        playerState: transport.playerState,
+                        iconSize: s(56),
+                        spinnerSize: s(40),
+                        spinnerStrokeWidth: s(3.5),
+                        color: KalinkaColors.textPrimary,
+                      ),
                     ),
                   ),
                 ),

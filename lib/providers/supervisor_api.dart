@@ -28,6 +28,13 @@ const setTimezoneAction = 'set_timezone';
 /// restart on the new zone.
 const _timezoneTimeout = Duration(seconds: 40);
 
+/// The action that gives one of the box's connections a fixed IPv4 address,
+/// or hands it back to DHCP. It takes the settings, so it is no [BoxAction].
+const setIpv4Action = 'set_ipv4';
+
+/// The action that deletes a Wi-Fi network the box has saved.
+const forgetNetworkAction = 'forget_network';
+
 /// What the box's supervisor can be asked to do, by its name in the API.
 enum BoxAction {
   restartServer('restart_core'),
@@ -89,6 +96,12 @@ class SupervisorInfo {
 
   /// Whether the box can be set to another time zone.
   bool get setsTimezone => actions.contains(setTimezoneAction);
+
+  /// Whether the box can give its connections fixed addresses.
+  bool get setsAddresses => actions.contains(setIpv4Action);
+
+  /// Whether the box lists the Wi-Fi networks it saved, and forgets them.
+  bool get forgetsNetworks => actions.contains(forgetNetworkAction);
 
   /// Null when [json] is not a supervisor's answer.
   static SupervisorInfo? fromJson(Object? json) {
@@ -306,6 +319,22 @@ String boxRefusal(String code, {String noun = 'streamer'}) => switch (code) {
     'Setting that sound card up failed. Try again in a moment.',
   'unknown_timezone' =>
     'The $noun does not have that time zone. Choose one from its list.',
+  'invalid_address' =>
+    'Enter an address on the network the subnet mask gives, other than its '
+        'first and last address.',
+  'invalid_gateway' =>
+    'The gateway must be another address on the same network.',
+  'invalid_dns' => 'Enter DNS servers as IPv4 addresses, each once.',
+  'no_connection' =>
+    'That connection is not up any more. Check the cable or Wi-Fi.',
+  'no_change' ||
+  'not_kept' => 'The $noun went back to its previous address settings.',
+  'wrong_address' => 'The $noun did not answer at its new address.',
+  'network_unavailable' =>
+    'The $noun’s network service did not answer. Try again in a moment.',
+  'network_in_use' =>
+    'The $noun is connected to that network. Join another one first.',
+  'unknown_network' => 'The $noun no longer has that network saved.',
   _ => 'The $noun could not do that.',
 };
 
@@ -473,26 +502,37 @@ class DioSupervisorApi implements SupervisorApi {
     String action,
     Map<String, Object> body, {
     Duration? receiveTimeout,
-  }) async {
-    try {
-      final response = await _client.post(
-        '/v$_protocol/actions/$action',
-        data: body,
-        options: Options(receiveTimeout: receiveTimeout),
-      );
-      return response.data;
-    } on DioException catch (e) {
-      final response = e.response;
-      if (response == null) {
-        throw BoxActionException('unreachable', boxRefusal('unreachable'));
-      }
-      final detail = response.data is Map ? response.data['detail'] : null;
-      final code =
-          (detail is Map ? detail['code']?.toString() : null) ?? 'error';
-      throw BoxActionException(code, boxRefusal(code));
+  }) => postBoxAction(_client, action, body, receiveTimeout: receiveTimeout);
+}
+
+/// Asks the supervisor [client] reaches to carry out [action], and returns its
+/// answer. Throws [BoxActionException] when it refuses or cannot be reached.
+Future<Object?> postBoxAction(
+  Dio client,
+  String action,
+  Map<String, Object> body, {
+  Duration? receiveTimeout,
+}) async {
+  try {
+    final response = await client.post(
+      supervisorPath('actions/$action'),
+      data: body,
+      options: Options(receiveTimeout: receiveTimeout),
+    );
+    return response.data;
+  } on DioException catch (e) {
+    final response = e.response;
+    if (response == null) {
+      throw BoxActionException('unreachable', boxRefusal('unreachable'));
     }
+    final detail = response.data is Map ? response.data['detail'] : null;
+    final code = (detail is Map ? detail['code']?.toString() : null) ?? 'error';
+    throw BoxActionException(code, boxRefusal(code));
   }
 }
+
+/// The supervisor's path for [resource] in the protocol this app speaks.
+String supervisorPath(String resource) => '/v$_protocol/$resource';
 
 /// The supervisor beside the connected server, or null when the server is
 /// reached over TLS: that is a server on the internet, not a box on this

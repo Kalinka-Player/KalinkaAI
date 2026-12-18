@@ -182,8 +182,7 @@ Future<ProviderContainer> pumpHomeShell(
       urlResolverProvider.overrideWithValue(UrlResolver('')),
       serverAnswering('home-shell'),
       // The keyboard choice applies only on a kiosk launch.
-      if (onScreenKeyboard)
-        displayPreferencesAvailableProvider.overrideWithValue(true),
+      if (onScreenKeyboard) kioskLaunchProvider.overrideWithValue(true),
       ...overrides,
     ],
   );

@@ -25,6 +25,9 @@ class EntityIdConverter implements JsonConverter<EntityId, String> {
   }
 }
 
+/// How the server delivered the playback state in this update.
+enum PlaybackUpdate { live, replay }
+
 /// Immutable state for a play queue.
 @JsonSerializable()
 class PlayQueueState {
@@ -32,6 +35,10 @@ class PlayQueueState {
   final List<Track> trackList;
   final PlaybackMode playbackMode;
   final int seq;
+
+  /// Null for queue edits and other events that carry no playback report.
+  @JsonKey(includeFromJson: false, includeToJson: false)
+  final PlaybackUpdate? playbackUpdate;
 
   /// Renderer topology as the replay reported it. Null on a server that
   /// predates the renderer events — distinct from [], which is a server
@@ -70,6 +77,7 @@ class PlayQueueState {
     required this.trackList,
     required this.playbackMode,
     required this.seq,
+    this.playbackUpdate,
     this.renderers,
     this.currentRendererId,
     this.selectedRendererId,
@@ -89,6 +97,7 @@ class PlayQueueState {
 
   PlayQueueState copyWith({
     PlaybackState? playbackState,
+    PlaybackUpdate? playbackUpdate,
     List<Track>? trackList,
     PlaybackMode? playbackMode,
     ModulesAndDevices? modules,
@@ -98,6 +107,7 @@ class PlayQueueState {
     required int seq,
   }) => PlayQueueState(
     playbackState: playbackState ?? this.playbackState,
+    playbackUpdate: playbackUpdate,
     trackList: trackList ?? this.trackList,
     playbackMode: playbackMode ?? this.playbackMode,
     seq: seq,
@@ -110,6 +120,16 @@ class PlayQueueState {
     keepPlaying: keepPlaying ?? this.keepPlaying,
     playbackEvents: playbackEvents ?? this.playbackEvents,
   );
+
+  /// Queue position takes precedence over the last reported track, which
+  /// can outlive a queue edit. An exclusive stream owns its own metadata.
+  Track? get nowPlayingTrack {
+    final current = playbackState.currentTrack;
+    if (playbackControl.isExclusive) return current;
+    final index = playbackState.index ?? 0;
+    if (index >= 0 && index < trackList.length) return trackList[index];
+    return trackList.isNotEmpty ? current : null;
+  }
 
   /// The latest details of each kind reported in the play the state names.
   Map<String, Map<String, Object?>> get currentPlaybackEvents =>
@@ -125,6 +145,7 @@ class PlayQueueState {
         );
         return copyWith(
           playbackState: nextPlaybackState,
+          playbackUpdate: PlaybackUpdate.live,
           playbackEvents: playbackEvents.following(
             playbackState,
             nextPlaybackState,
@@ -285,6 +306,7 @@ class PlayQueueState {
           state.trackList.length,
         );
         return PlayQueueState(
+          playbackUpdate: PlaybackUpdate.replay,
           playbackState: nextPlaybackState,
           trackList: state.trackList,
           playbackMode: state.playbackMode,

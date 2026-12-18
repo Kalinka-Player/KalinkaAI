@@ -48,9 +48,10 @@ class HomePreviewChoices extends StatelessWidget {
   );
 }
 
-/// Four choices across when they fit, otherwise two or one for enlarged text.
+/// All choices across when they fit, otherwise two or one for enlarged text.
 class HomePreviewGrid extends StatelessWidget {
   final double width;
+  final List<HomePreviewType> choices;
   final HomePreviewType selected;
   final ValueChanged<HomePreviewType> onSelected;
   final Color sourceColor;
@@ -59,6 +60,7 @@ class HomePreviewGrid extends StatelessWidget {
   const HomePreviewGrid({
     super.key,
     required this.width,
+    this.choices = HomePreviewType.choices,
     required this.selected,
     required this.onSelected,
     this.sourceColor = KalinkaColors.accent,
@@ -68,8 +70,9 @@ class HomePreviewGrid extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final scale = MediaQuery.textScalerOf(context).scale(14) / 14;
-    final columns = width >= 4 * 88 * scale + 24
-        ? 4
+    final columns =
+        width >= choices.length * 88 * scale + 8 * (choices.length - 1)
+        ? choices.length
         : width >= 2 * 88 * scale + 8
         ? 2
         : 1;
@@ -78,7 +81,7 @@ class HomePreviewGrid extends StatelessWidget {
       spacing: 8,
       runSpacing: 8,
       children: [
-        for (final type in HomePreviewType.choices)
+        for (final type in choices)
           SizedBox(
             width: optionWidth,
             child: HomePreviewOption(

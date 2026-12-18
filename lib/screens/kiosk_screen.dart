@@ -15,6 +15,7 @@ import '../providers/kalinka_ws_api_provider.dart';
 import '../providers/kiosk_provider.dart';
 import '../providers/level_feed_provider.dart';
 import '../providers/now_playing_provider.dart';
+import '../providers/playback_failure_provider.dart';
 import '../providers/renderer_provider.dart';
 import '../providers/source_modules_provider.dart';
 import '../providers/url_resolver.dart';
@@ -119,7 +120,6 @@ typedef _TrackView = ({
 
 class _KioskScreenState extends ConsumerState<KioskScreen> {
   static const _restAfter = Duration(seconds: 10);
-  static const _dimAfter = Duration(minutes: 2);
   static const _volumeFor = Duration(seconds: 3);
 
   // Left alone, the output panel gives the screen back to the music.
@@ -159,6 +159,7 @@ class _KioskScreenState extends ConsumerState<KioskScreen> {
   Timer? _volumeTimer;
   Timer? _outputsTimer;
   Timer? _dimTimer;
+  final _pointers = <int>{};
   final _pillLink = LayerLink();
   final _outputFocus = FocusNode(debugLabel: 'Kiosk output');
   Timer? _shiftTimer;
@@ -185,16 +186,21 @@ class _KioskScreenState extends ConsumerState<KioskScreen> {
     ref.listenManual(playerStateProvider.select((s) => s.state), (_, next) {
       switch (next) {
         case PlayerStateType.playing:
-          // Music on a dimmed display brings the picture back, not the
-          // controls: they rest again once it has run for a while.
-          if (_dimmed) setState(() => _dimmed = false);
-          _armRest();
         case PlayerStateType.buffering:
-          break;
+          // Playback wakes the picture even while the stream is buffering.
+          _dimTimer?.cancel();
+          if (_dimmed) setState(() => _dimmed = false);
+          if (next == PlayerStateType.playing) _armRest();
         default:
           _wake();
       }
     });
+    if (ref.read(kioskProvider).lock != KioskLock.server) {
+      ref.listenManual(
+        nowPlayingIdleProvider.select((idle) => idle.seconds),
+        (_, _) => _wake(),
+      );
+    }
     _wake();
     ref.listenManual(kioskPixelShiftProvider, (_, enabled) {
       _shiftTimer?.cancel();
@@ -221,22 +227,40 @@ class _KioskScreenState extends ConsumerState<KioskScreen> {
     super.dispose();
   }
 
-  bool get _playing {
-    final state = ref.read(playerStateProvider).state;
-    return state == PlayerStateType.playing ||
-        state == PlayerStateType.buffering;
-  }
-
   void _armDim() {
     _dimTimer?.cancel();
     // The local display's configurable blanking timer owns its idle state.
     // Avoid a second dim layer that would consume another tap after wake.
-    if (ref.read(kioskProvider).lock == KioskLock.server) return;
-    _dimTimer = Timer(_dimAfter, () {
-      if (!mounted || _playing) return;
+    if (_pointers.isNotEmpty ||
+        ref.read(kioskProvider).lock == KioskLock.server) {
+      return;
+    }
+    final state = ref.read(playerStateProvider).state;
+    if (state != PlayerStateType.paused && state != PlayerStateType.stopped) {
+      return;
+    }
+    final seconds = ref.read(nowPlayingIdleProvider).seconds;
+    if (seconds == 0) return;
+    _dimTimer = Timer(Duration(seconds: seconds), () {
+      if (!mounted) return;
       _closeOutputs();
       setState(() => _dimmed = true);
     });
+  }
+
+  // Start counting idle time after the last finger or trackpad gesture lifts.
+  void _pointerDown(PointerEvent event) {
+    _pointers.add(event.pointer);
+    _recordActivity();
+  }
+
+  void _pointerUp(PointerEvent event) {
+    if (_pointers.remove(event.pointer) && _pointers.isEmpty) _armDim();
+  }
+
+  void _pointerActivity(PointerEvent event) {
+    // Leave playback and the local display's hardware timer alone.
+    if (_dimmed || _dimTimer?.isActive == true) _recordActivity();
   }
 
   void _armRest() {
@@ -416,11 +440,15 @@ class _KioskScreenState extends ConsumerState<KioskScreen> {
         playQueueStateStoreProvider.select((s) => s.playbackState.index ?? 0),
       ),
     );
-    final stopped = ref.watch(
-      playerStateProvider.select((s) => s.state == PlayerStateType.stopped),
-    );
-    // Stopped is standby too: the queue ran out, or someone pressed stop.
-    final standby = track == null || stopped;
+    // A live failure stays with the track until the popup closes. A replay
+    // of an earlier failure goes straight to the explanation on standby.
+    final notice = ref.watch(playbackErrorNoticeProvider);
+    final playback = ref.watch(playerStateProvider.select((s) => s.state));
+    final standby =
+        track == null ||
+        (!notice &&
+            (playback == PlayerStateType.stopped ||
+                playback == PlayerStateType.error));
     // Meters in place of the cover, in a style the server can feed.
     final styles = ref.watch(meterStylesProvider);
     final metersOffered = styles.isNotEmpty;
@@ -435,6 +463,10 @@ class _KioskScreenState extends ConsumerState<KioskScreen> {
     // Home temporarily returns to the main interface.
     final lock = ref.watch(kioskProvider.select((s) => s.lock));
     final showHome = lock == KioskLock.server;
+    final blank =
+        !showHome &&
+        ref.watch(nowPlayingIdleProvider.select((idle) => idle.appearance)) ==
+            IdleAppearance.blank;
     final canExit = lock == KioskLock.none;
     final volume = ref.watch(volumeAvailableProvider);
     // Somewhere else the music could go, for the panel to offer.
@@ -477,7 +509,13 @@ class _KioskScreenState extends ConsumerState<KioskScreen> {
         },
         child: Listener(
           behavior: HitTestBehavior.translucent,
-          onPointerDown: (_) => _recordActivity(),
+          onPointerDown: _pointerDown,
+          onPointerUp: _pointerUp,
+          onPointerCancel: _pointerUp,
+          onPointerHover: _pointerActivity,
+          onPointerSignal: _pointerActivity,
+          onPointerPanZoomStart: _pointerDown,
+          onPointerPanZoomEnd: _pointerUp,
           child: Material(
             color: KalinkaColors.background,
             child: LayoutBuilder(
@@ -652,12 +690,13 @@ class _KioskScreenState extends ConsumerState<KioskScreen> {
                           ),
                         ),
                       ],
-                    // Dimmed, not blanked: the clock still reads.
                     IgnorePointer(
                       child: AnimatedOpacity(
                         opacity: _dimmed ? 1 : 0,
                         duration: const Duration(milliseconds: 1500),
-                        child: const ColoredBox(color: Color(0xB3000000)),
+                        child: ColoredBox(
+                          color: blank ? Colors.black : const Color(0xB3000000),
+                        ),
                       ),
                     ),
                     if (splash)
@@ -1291,41 +1330,8 @@ class _FillArt extends StatelessWidget {
   }
 }
 
-const _weekdays = [
-  'Monday',
-  'Tuesday',
-  'Wednesday',
-  'Thursday',
-  'Friday',
-  'Saturday',
-  'Sunday',
-];
-const _months = [
-  'January',
-  'February',
-  'March',
-  'April',
-  'May',
-  'June',
-  'July',
-  'August',
-  'September',
-  'October',
-  'November',
-  'December',
-];
-
-/// `Tuesday, 29 September` — no year, nothing shouted.
-String kioskDate(DateTime d) =>
-    '${_weekdays[d.weekday - 1]}, ${d.day} ${_months[d.month - 1]}';
-
-/// `Tue 29 Sep 2026`, under the header's clock.
-String kioskShortDate(DateTime d) =>
-    '${_weekdays[d.weekday - 1].substring(0, 3)} ${d.day} '
-    '${_months[d.month - 1].substring(0, 3)} ${d.year}';
-
 /// The time over the date, at the header's far end.
-class _TimeAndDate extends StatelessWidget {
+class _TimeAndDate extends ConsumerWidget {
   final double scale;
 
   /// On a small screen: the date nearer the time's size, so it still reads.
@@ -1341,9 +1347,10 @@ class _TimeAndDate extends StatelessWidget {
   });
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     double s(double v) => v * scale;
     final shadows = shadowed ? kioskTextPolish : null;
+    final date = ref.watch(displayDateFormatProvider);
     return KioskClock(
       builder: (context, now) => Column(
         mainAxisSize: MainAxisSize.min,
@@ -1364,7 +1371,7 @@ class _TimeAndDate extends StatelessWidget {
           ),
           SizedBox(height: s(3)),
           Text(
-            kioskShortDate(now),
+            date.format(now, compact: true),
             style: KalinkaFonts.sans(
               fontSize: s(compact ? 17 : 14),
               color: KalinkaColors.textPrimary.withValues(alpha: 0.76),
@@ -1392,9 +1399,15 @@ class _StandbyView extends ConsumerWidget {
       connectionSettingsProvider.select((s) => s.name),
     );
 
+    final date = ref.watch(displayDateFormatProvider);
+    final error = ref.watch(playbackErrorMessageProvider);
+    final failed = connected && error != null;
     final String headline;
     final String hint;
-    if (connected) {
+    if (failed) {
+      headline = 'Playback error';
+      hint = error;
+    } else if (connected) {
       headline = 'Ready to play';
       hint = 'Choose music in the Kalinka app to play here.';
     } else {
@@ -1408,41 +1421,79 @@ class _StandbyView extends ConsumerWidget {
         builder: (context, now) => Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Text(
-              KioskClock.time(context, now),
-              style: KalinkaFonts.display(
-                fontSize: s(104),
-                color: KalinkaColors.frost,
-                height: 1,
+            // Keep even a 12-hour clock on one line on small displays,
+            // leaving room for the reason and Resume below it.
+            FittedBox(
+              fit: BoxFit.scaleDown,
+              child: Text(
+                KioskClock.time(context, now),
+                style: KalinkaFonts.display(
+                  fontSize: s(104),
+                  color: KalinkaColors.frost,
+                  height: 1,
+                ),
               ),
             ),
             SizedBox(height: s(14)),
             Text(
-              kioskDate(now),
+              date.format(now, compact: false),
               style: KalinkaFonts.sans(
                 fontSize: s(19),
                 color: KalinkaColors.textPrimary.withValues(alpha: 0.78),
               ),
             ),
             SizedBox(height: s(44)),
-            Text(
-              headline,
-              style: KalinkaFonts.sans(
-                fontSize: s(19),
-                fontWeight: FontWeight.w500,
-                color: KalinkaColors.textPrimary,
+            if (failed)
+              Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(
+                    Icons.warning_rounded,
+                    size: math.max(22, s(26)),
+                    color: KalinkaColors.statusError,
+                  ),
+                  SizedBox(width: math.max(8, s(10))),
+                  Flexible(
+                    child: Text(
+                      headline,
+                      style: KalinkaFonts.sans(
+                        fontSize: math.max(18, s(22)),
+                        fontWeight: FontWeight.w600,
+                        color: KalinkaColors.statusError,
+                      ),
+                    ),
+                  ),
+                ],
+              )
+            else
+              Text(
+                headline,
+                style: KalinkaFonts.sans(
+                  fontSize: s(19),
+                  fontWeight: FontWeight.w500,
+                  color: KalinkaColors.textPrimary,
+                ),
+              ),
+            SizedBox(height: failed ? math.max(6, s(8)) : s(6)),
+            Flexible(
+              child: SingleChildScrollView(
+                primary: false,
+                child: ConstrainedBox(
+                  constraints: BoxConstraints(maxWidth: s(540)),
+                  child: Text(
+                    hint,
+                    textAlign: TextAlign.center,
+                    style: KalinkaFonts.sans(
+                      fontSize: failed ? math.max(15, s(18)) : s(15),
+                      color: failed
+                          ? KalinkaColors.textPrimary
+                          : KalinkaColors.textSecondary,
+                    ),
+                  ),
+                ),
               ),
             ),
-            SizedBox(height: s(6)),
-            Text(
-              hint,
-              textAlign: TextAlign.center,
-              style: KalinkaFonts.sans(
-                fontSize: s(15),
-                color: KalinkaColors.textSecondary,
-              ),
-            ),
-            if (connected) _ResumeButton(scale: scale),
+            if (connected) _ResumeButton(scale: scale, failed: failed),
           ],
         ),
       ),
@@ -1454,8 +1505,9 @@ class _StandbyView extends ConsumerWidget {
 /// otherwise carry on from where it stopped.
 class _ResumeButton extends ConsumerWidget {
   final double scale;
+  final bool failed;
 
-  const _ResumeButton({required this.scale});
+  const _ResumeButton({required this.scale, required this.failed});
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -1470,7 +1522,7 @@ class _ResumeButton extends ConsumerWidget {
       ),
     );
     if (queue.exclusive || queue.length == 0) return const SizedBox.shrink();
-    final finished = queue.index >= queue.length - 1;
+    final finished = !failed && queue.index >= queue.length - 1;
     final api = ref.read(kalinkaWsApiProvider);
 
     return Padding(

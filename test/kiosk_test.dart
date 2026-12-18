@@ -11,6 +11,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kalinka/data_model/data_model.dart';
+import 'package:kalinka/data_model/display_date_format.dart';
 import 'package:kalinka/data_model/ext_device_events.dart';
 import 'package:kalinka/data_model/kalinka_ws_api.dart';
 import 'package:kalinka/data_model/playqueue_events.dart';
@@ -42,6 +43,7 @@ import 'package:kalinka/widgets/kiosk/kiosk_output_panel.dart';
 import 'package:kalinka/widgets/kiosk/kiosk_progress_bar.dart';
 import 'package:kalinka/widgets/kiosk/kiosk_splash.dart';
 import 'package:kalinka/widgets/kiosk/kiosk_track_text.dart';
+import 'package:kalinka/widgets/kiosk/kiosk_transport.dart';
 import 'package:kalinka/widgets/kiosk/kiosk_volume_control.dart';
 import 'package:kalinka/widgets/kiosk/local_kiosk_host.dart';
 import 'package:kalinka/widgets/keyboard/app_keyboard_navigation.dart';
@@ -203,12 +205,15 @@ PlayQueueState _queue(
   int index = 0,
   int seq = 1,
   PlaybackMode? mode,
+  String? message,
 }) {
   final tracks = [_track(1), _track(2), _track(3)];
   return PlayQueueState(
+    playbackUpdate: PlaybackUpdate.live,
     playbackState: PlaybackState(
       state: state,
       currentTrack: tracks[index],
+      message: message,
       index: index,
       mimeType: 'audio/flac',
       audioInfo: AudioInfo(
@@ -451,7 +456,10 @@ void main() {
   });
 
   test('the date reads plainly, without the year', () {
-    expect(kioskDate(DateTime(2026, 9, 29)), 'Tuesday, 29 September');
+    expect(
+      DisplayDateFormat.dayMonth.format(DateTime(2026, 9, 29), compact: false),
+      'Tuesday, 29 September',
+    );
   });
 
   group('server display idle mode', () {
@@ -1276,7 +1284,10 @@ void main() {
   });
 
   test('under the header\'s clock, the date is short', () {
-    expect(kioskShortDate(DateTime(2026, 10, 2)), 'Fri 2 Oct 2026');
+    expect(
+      DisplayDateFormat.dayMonth.format(DateTime(2026, 10, 2), compact: true),
+      'Fri 2 Oct 2026',
+    );
   });
 
   test('a renderer left at its default name goes by its machine', () {
@@ -2256,6 +2267,106 @@ void main() {
     expect(h.api.sent, [const QueueCommand.play(index: 0)]);
   });
 
+  testWidgets(
+    'a live error stays on the playing screen for five seconds, then Resume retries even the last track',
+    (tester) async {
+      const reason =
+          'The audio device may be disconnected. Check its power and cable, then try again.';
+      final h = await _pump(tester, _queue(PlayerStateType.playing, index: 2));
+      h.queue.set(
+        _queue(
+          PlayerStateType.error,
+          index: 2,
+          message: 'Internal error: Poll error',
+        ),
+      );
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 4999));
+      expect(find.text(reason), findsOneWidget);
+      expect(find.byIcon(Icons.warning_rounded), findsOneWidget);
+      expect(find.byType(KioskTransport), findsOneWidget);
+      expect(find.text('Resume'), findsNothing);
+      await tester.pump(const Duration(milliseconds: 1));
+      await tester.pump(const Duration(seconds: 1));
+      expect(find.byType(KioskTransport), findsNothing);
+      expect(find.text(reason), findsOneWidget);
+      expect(find.byIcon(Icons.warning_rounded), findsOneWidget);
+      expect(find.text('Ready to play'), findsNothing);
+      expect(find.text('Play again'), findsNothing);
+      await tester.tap(find.text('Resume'));
+      expect(h.api.sent, [const QueueCommand.play()]);
+      h.queue.set(_queue(PlayerStateType.playing, index: 2));
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 1));
+      expect(find.text(reason), findsNothing);
+      expect(find.byIcon(Icons.warning_rounded), findsNothing);
+      expect(find.byType(KioskTransport), findsOneWidget);
+      h.queue.set(_queue(PlayerStateType.stopped, index: 2));
+      await tester.pump();
+      expect(find.text('Play again'), findsOneWidget);
+    },
+  );
+
+  testWidgets('kiosk explains a replayed failure on standby without a popup', (
+    tester,
+  ) async {
+    const reason = 'Output unavailable';
+    final h = await _pump(tester, _emptyQueue, size: const Size(480, 320));
+    final failure = _queue(PlayerStateType.error, message: reason);
+    h.queue.set(
+      PlayQueueState.empty.apply(
+        PlayQueueEvent.replayEvent(state: failure, serverTimeNs: 100, seq: 12),
+        101,
+      ),
+    );
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 1));
+    expect(find.text(reason), findsOneWidget);
+    expect(find.text('Resume'), findsOneWidget);
+    expect(find.byType(KioskTransport), findsNothing);
+    expect(find.byTooltip('Dismiss playback error'), findsNothing);
+    h.queue.set(_queue(PlayerStateType.stopped));
+    await tester.pump();
+    expect(find.text(reason), findsOneWidget);
+    h.queue.set(_queue(PlayerStateType.stopped, index: 1));
+    await tester.pump();
+    expect(find.text(reason), findsNothing);
+  });
+
+  testWidgets('a successful retry cancels the pending switch to standby', (
+    tester,
+  ) async {
+    final h = await _pump(tester, _queue(PlayerStateType.playing));
+    h.queue.set(_queue(PlayerStateType.error));
+    await tester.pump();
+    expect(find.text('This track couldn’t be played.'), findsOneWidget);
+    h.queue.set(_queue(PlayerStateType.playing));
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 6));
+    expect(find.text('Playback error'), findsNothing);
+    expect(find.byType(KioskTransport), findsOneWidget);
+    expect(find.text('Resume'), findsNothing);
+  });
+
+  testWidgets('dismissing a kiosk error moves to Resume and keeps the reason', (
+    tester,
+  ) async {
+    final h = await _pump(
+      tester,
+      _queue(PlayerStateType.playing),
+      size: const Size(300, 300),
+    );
+    final message = 'Output unavailable. ' * 30;
+    h.queue.set(_queue(PlayerStateType.error, message: message));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Dismiss playback error'));
+    await tester.pumpAndSettle();
+    expect(find.text('Resume').hitTestable(), findsOneWidget);
+    expect(find.text(message.trim()), findsOneWidget);
+    expect(find.byType(KioskTransport), findsNothing);
+    expect(h.api.sent, isEmpty);
+  });
+
   testWidgets('stopped mid-queue, it resumes where it was', (tester) async {
     final h = await _pump(tester, _queue(PlayerStateType.stopped, index: 1));
 
@@ -2836,6 +2947,182 @@ void main() {
     await tester.tap(find.byIcon(Icons.play_arrow_rounded));
     await tester.pump();
     expect(h.api.sent, [const QueueCommand.pause(paused: false)]);
+  });
+
+  test('date formats distinguish day and month and pad numeric dates', () {
+    final date = DateTime(2026, 9, 2);
+    expect(
+      [
+        for (final format in DisplayDateFormat.values)
+          format.format(date, compact: true),
+      ],
+      [
+        'Wed 2 Sep 2026',
+        'Wed Sep 2, 2026',
+        'Wed 02/09/2026',
+        'Wed 09/02/2026',
+        'Wed 2026-09-02',
+      ],
+    );
+    expect(
+      DisplayDateFormat.monthDay.format(date, compact: false),
+      'Wednesday, September 2',
+    );
+  });
+
+  testWidgets('the selected date format appears in playback and standby', (
+    tester,
+  ) async {
+    final h = await _pump(
+      tester,
+      _queue(PlayerStateType.playing),
+      preferences: {DisplayDateFormatNotifier.preferenceKey: 'iso'},
+    );
+    expect(
+      find.textContaining(RegExp(r'^\w{3} \d{4}-\d{2}-\d{2}$')),
+      findsOneWidget,
+    );
+    h.queue.set(_queue(PlayerStateType.stopped, seq: 2));
+    await tester.pumpAndSettle();
+    expect(
+      find.textContaining(RegExp(r'^\w+, \d{4}-\d{2}-\d{2}$')),
+      findsOneWidget,
+    );
+  });
+
+  testWidgets('full-screen idle can go black and a tap wakes without playing', (
+    tester,
+  ) async {
+    final h = await _pump(
+      tester,
+      _queue(PlayerStateType.stopped, index: 1),
+      preferences: {
+        NowPlayingIdleNotifier.appearanceKey: 'blank',
+        NowPlayingIdleNotifier.secondsKey: 60,
+      },
+    );
+    final layer = find.byWidgetPredicate(
+      (w) =>
+          w is AnimatedOpacity &&
+          w.child is ColoredBox &&
+          (w.child! as ColoredBox).color == Colors.black,
+    );
+    double opacity() => tester.widget<AnimatedOpacity>(layer).opacity;
+    await tester.pump(const Duration(seconds: 59));
+    expect(opacity(), 0);
+    await tester.pump(const Duration(seconds: 1));
+    expect(opacity(), 1);
+    await tester.tap(find.text('Resume'), warnIfMissed: false);
+    await tester.pumpAndSettle();
+    expect(opacity(), 0);
+    expect(h.api.sent, isEmpty);
+  });
+
+  testWidgets('buffering wakes a black screen and errors stay visible', (
+    tester,
+  ) async {
+    final h = await _pump(
+      tester,
+      _queue(PlayerStateType.paused),
+      preferences: {
+        NowPlayingIdleNotifier.appearanceKey: 'blank',
+        NowPlayingIdleNotifier.secondsKey: 60,
+      },
+    );
+    final black = find.byWidgetPredicate(
+      (w) =>
+          w is AnimatedOpacity &&
+          w.opacity == 1 &&
+          w.child is ColoredBox &&
+          (w.child! as ColoredBox).color == Colors.black,
+    );
+    await tester.pump(const Duration(minutes: 1));
+    expect(black, findsOneWidget);
+    h.queue.set(_queue(PlayerStateType.buffering, seq: 2));
+    await tester.pump();
+    expect(black, findsNothing);
+    h.queue.set(_queue(PlayerStateType.error, seq: 3));
+    await tester.pump(const Duration(minutes: 2));
+    expect(black, findsNothing);
+  });
+
+  testWidgets('full-screen idle waits for the last touch to end', (
+    tester,
+  ) async {
+    await _pump(
+      tester,
+      _queue(PlayerStateType.stopped, index: 1),
+      preferences: {NowPlayingIdleNotifier.secondsKey: 60},
+    );
+    final resume = find.text('Resume').hitTestable();
+    final first = await tester.startGesture(const Offset(20, 20));
+    final second = await tester.startGesture(const Offset(100, 100));
+    await first.up();
+    await tester.pump(const Duration(minutes: 2));
+    expect(resume, findsOneWidget);
+    await second.cancel();
+    await tester.pump(const Duration(seconds: 59));
+    expect(resume, findsOneWidget);
+    await tester.pump(const Duration(seconds: 1));
+    expect(resume, findsNothing);
+  });
+
+  testWidgets('mouse movement and scrolling reset full-screen idle', (
+    tester,
+  ) async {
+    await _pump(
+      tester,
+      _queue(PlayerStateType.stopped, index: 1),
+      preferences: {NowPlayingIdleNotifier.secondsKey: 60},
+    );
+    final resume = find.text('Resume').hitTestable();
+    final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+    await mouse.addPointer(location: const Offset(20, 20));
+    addTearDown(mouse.removePointer);
+    await tester.pump(const Duration(seconds: 45));
+    await mouse.moveTo(const Offset(100, 100));
+    await tester.pump(const Duration(seconds: 45));
+    expect(resume, findsOneWidget);
+    await tester.sendEventToBinding(
+      const PointerScrollEvent(
+        position: Offset(100, 100),
+        scrollDelta: Offset(0, 10),
+      ),
+    );
+    await tester.pump(const Duration(seconds: 45));
+    expect(resume, findsOneWidget);
+    await tester.pump(const Duration(seconds: 15));
+    expect(resume, findsNothing);
+    await mouse.moveTo(const Offset(200, 200));
+    await tester.pump();
+    expect(resume, findsOneWidget);
+  });
+
+  testWidgets('changing the full-screen timeout replaces a pending timer', (
+    tester,
+  ) async {
+    final h = await _pump(tester, _queue(PlayerStateType.stopped, index: 1));
+    final idle = h.container.read(nowPlayingIdleProvider.notifier);
+    final resume = find.text('Resume').hitTestable();
+    await idle.setSeconds(60);
+    await tester.pump(const Duration(minutes: 1));
+    expect(resume, findsNothing);
+    await idle.setSeconds(0);
+    await tester.pump();
+    expect(resume, findsOneWidget);
+    await tester.pump(const Duration(minutes: 3));
+    expect(resume, findsOneWidget);
+  });
+
+  testWidgets('zero leaves a manual display awake', (tester) async {
+    final h = await _pump(
+      tester,
+      _queue(PlayerStateType.stopped, index: 1),
+      preferences: {NowPlayingIdleNotifier.secondsKey: 0},
+    );
+    await tester.pump(const Duration(minutes: 5));
+    await tester.tap(find.text('Resume'));
+    expect(h.api.sent, [const QueueCommand.play()]);
   });
 
   testWidgets('idle, it dims; the touch that wakes it acts on nothing', (
