@@ -20,7 +20,7 @@ Expert settings.
 | Network | Requires both a Supervisor API and box status. Gate host name, Wi-Fi and per-interface IP controls independently. |
 | Drives & shares | Storage settings and any available live drive and share list. |
 | Power & restart | Server restart plus device restart, shutdown and inactivity timer where Supervisor supports them. |
-| Expert settings | Last entry. Use the renderer schema in Audio output and the server schema elsewhere. |
+| Expert settings | Last entry. Use the renderer schema in Audio output and the server schema elsewhere. Keep the same title for both, without the renderer name. |
 
 For schema changes, check [server grouping](../lib/data_model/configuration_sections.dart),
 [renderer grouping](../lib/providers/renderer_dashboard_sections.dart) and the
