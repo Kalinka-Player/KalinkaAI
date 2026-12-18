@@ -54,8 +54,9 @@ class ExpertFieldList extends StatefulWidget {
 }
 
 class _ExpertFieldListState extends State<ExpertFieldList> {
-  // Keep each editor from restoring the outer list's vertical scroll offset.
-  final _fieldStorage = PageStorageBucket();
+  // Like the row editors, the search box scrolls horizontally and must not
+  // read or overwrite the page's saved vertical scroll position.
+  final _searchScroll = ScrollController(keepScrollOffset: false);
   final _searchController = TextEditingController();
   final _searchFocusNode = SettingsEditingFocusNode();
   String _query = '';
@@ -74,6 +75,7 @@ class _ExpertFieldListState extends State<ExpertFieldList> {
     _debounce?.cancel();
     _searchController.removeListener(_onSearchChanged);
     _searchController.dispose();
+    _searchScroll.dispose();
     _searchFocusNode.dispose();
     super.dispose();
   }
@@ -85,9 +87,13 @@ class _ExpertFieldListState extends State<ExpertFieldList> {
   /// state on every keystroke.
   void _onSearchChanged() {
     _debounce?.cancel();
+    // The controller also reports caret and selection changes. Keep the
+    // mounted rows intact when the filter text hasn't changed.
+    final query = _searchController.text;
+    if (query == _query) return;
     _debounce = Timer(const Duration(milliseconds: 150), () {
       if (!mounted) return;
-      setState(() => _query = _searchController.text);
+      setState(() => _query = query);
     });
   }
 
@@ -123,16 +129,19 @@ class _ExpertFieldListState extends State<ExpertFieldList> {
     final list = SliverMainAxisGroup(
       slivers: [
         PinnedHeaderSliver(
-          child: _SearchBar(
-            controller: _searchController,
-            focusNode: _searchFocusNode,
-            gutter: gutter,
-            // Tiny match counter inside the search field only when the
-            // query is actually narrowing things — avoids permanent
-            // chrome that adds visual noise the rest of the time.
-            matchCount: _query.trim().isEmpty
-                ? null
-                : '${filtered.length} / ${all.length}',
+          child: SelectionContainer.disabled(
+            child: _SearchBar(
+              controller: _searchController,
+              scrollController: _searchScroll,
+              focusNode: _searchFocusNode,
+              gutter: gutter,
+              // Tiny match counter inside the search field only when the
+              // query is actually narrowing things — avoids permanent
+              // chrome that adds visual noise the rest of the time.
+              matchCount: _query.trim().isEmpty
+                  ? null
+                  : '${filtered.length} / ${all.length}',
+            ),
           ),
         ),
         if (filtered.isEmpty)
@@ -193,12 +202,11 @@ class _ExpertFieldListState extends State<ExpertFieldList> {
           ),
       ],
     );
-    final fields = PageStorage(bucket: _fieldStorage, child: list);
-    if (widget.sliver) return fields;
+    if (widget.sliver) return list;
     return SelectionArea(
       child: CustomScrollView(
         scrollCacheExtent: ExpertFieldList.cacheExtent,
-        slivers: [fields],
+        slivers: [list],
       ),
     );
   }
@@ -212,11 +220,13 @@ class _ExpertFieldListState extends State<ExpertFieldList> {
 
 class _SearchBar extends StatelessWidget {
   final TextEditingController controller;
+  final ScrollController scrollController;
   final FocusNode focusNode;
   final String? matchCount;
   final double gutter;
   const _SearchBar({
     required this.controller,
+    required this.scrollController,
     required this.focusNode,
     required this.gutter,
     this.matchCount,
@@ -247,6 +257,7 @@ class _SearchBar extends StatelessWidget {
               child: AppKeyboardTextEntry(
                 child: TextField(
                   controller: controller,
+                  scrollController: scrollController,
                   focusNode: focusNode,
                   autocorrect: false,
                   enableSuggestions: false,
@@ -361,13 +372,17 @@ class _ExpertRow extends StatelessWidget {
       compactControl: toggle,
       control: readOnly
           ? _ReadOnlyValue(value: value)
-          : buildFieldControl(
-              field: field,
-              value: value,
-              options: binding,
-              secretHidden: binding.hasHiddenSecret(field.path),
-              onChanged: (v) => binding.stage(field.path, v),
-              compact: toggle,
+          // The editor handles its own selection. Registering its scrollable
+          // with the path selection area adds work every time a row appears.
+          : SelectionContainer.disabled(
+              child: buildFieldControl(
+                field: field,
+                value: value,
+                options: binding,
+                secretHidden: binding.hasHiddenSecret(field.path),
+                onChanged: (v) => binding.stage(field.path, v),
+                compact: toggle,
+              ),
             ),
     );
   }

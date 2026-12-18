@@ -329,12 +329,7 @@ class _WorkspaceBar extends StatelessWidget {
                         )
                       : nested
                       ? _SectionHeading(nav: nav, title: title)
-                      : _PageTitle(
-                          title,
-                          renderer: title == SettingsDestination.output.title
-                              ? null
-                              : renderer,
-                        ),
+                      : _PageTitle(title),
                 );
                 final search = KalinkaRoundIconButton(
                   key: const ValueKey('settings-search'),
@@ -435,74 +430,23 @@ class _WorkspaceBar extends StatelessWidget {
 }
 
 class _PageTitle extends StatelessWidget {
-  const _PageTitle(this.title, {this.renderer});
+  const _PageTitle(this.title);
   final String title;
-  final String? renderer;
 
   @override
   Widget build(BuildContext context) => LayoutBuilder(
     builder: (context, box) {
-      final style = KalinkaFonts.display(
-        fontSize: box.maxWidth < 420 ? 23 : 30,
-        fontWeight: FontWeight.w500,
-        letterSpacing: -.6,
-        height: 1.25,
-        color: KalinkaColors.frost,
-      );
-      final heading = Text(
+      return Text(
         title,
         maxLines: 2,
         overflow: TextOverflow.ellipsis,
-        style: style,
-      );
-      final name = renderer;
-      if (name == null || name.isEmpty) return heading;
-
-      // Reserve the entire title first. A renderer name can use spare room,
-      // but must never push the title or toolbar onto another line.
-      final scaler = MediaQuery.textScalerOf(context);
-      final measure = TextPainter(
-        text: TextSpan(text: title, style: style),
-        textDirection: Directionality.of(context),
-        textScaler: scaler,
-        maxLines: 1,
-      )..layout();
-      const gap = 10.0;
-      final fits =
-          !measure.didExceedMaxLines &&
-          measure.width + gap + scaler.scale(80) <= box.maxWidth;
-      measure.dispose();
-      if (!fits) return Tooltip(message: name, child: heading);
-
-      return Row(
-        children: [
-          heading,
-          const SizedBox(width: gap),
-          Flexible(
-            child: Tooltip(
-              message: name,
-              excludeFromSemantics: true,
-              child: DefaultTextStyle(
-                style: KalinkaTextStyles.trayRowSublabel.copyWith(fontSize: 15),
-                child: Row(
-                  key: const ValueKey('settings-renderer-label'),
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    const Text('('),
-                    Flexible(
-                      child: Text(
-                        name,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                    ),
-                    const Text(')'),
-                  ],
-                ),
-              ),
-            ),
-          ),
-        ],
+        style: KalinkaFonts.display(
+          fontSize: box.maxWidth < 420 ? 23 : 30,
+          fontWeight: FontWeight.w500,
+          letterSpacing: -.6,
+          height: 1.25,
+          color: KalinkaColors.frost,
+        ),
       );
     },
   );

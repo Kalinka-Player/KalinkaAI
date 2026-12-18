@@ -184,26 +184,32 @@ class SettingsRow extends StatelessWidget {
     },
   );
 
+  // The expert list shares one SelectionArea. Keep ordinary captions out of
+  // the screen-order sort Flutter performs as new paths enter the viewport.
+  Widget _caption(Widget child) =>
+      parameterPath == null ? child : SelectionContainer.disabled(child: child);
+
   Widget _buildInfoBlock(BuildContext context) {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       mainAxisSize: MainAxisSize.min,
       children: [
-        Wrap(
-          spacing: 8,
-          runSpacing: 2,
-          crossAxisAlignment: WrapCrossAlignment.center,
-          children: [
-            Text(label, style: KalinkaTextStyles.trayRowLabel),
-            if (helpDetails?.trim().isNotEmpty ?? false)
-              SettingsHelpButton(label: label, details: helpDetails!),
-            if (isStaged && ConfigurationAppearance.active(context))
-              const ChangedSettingLabel(),
-          ],
+        _caption(
+          Wrap(
+            spacing: 8,
+            runSpacing: 2,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              Text(label, style: KalinkaTextStyles.trayRowLabel),
+              if (helpDetails?.trim().isNotEmpty ?? false)
+                SettingsHelpButton(label: label, details: helpDetails!),
+              if (isStaged && ConfigurationAppearance.active(context))
+                const ChangedSettingLabel(),
+            ],
+          ),
         ),
         if (parameterPath case final path?) ...[
           const SizedBox(height: 2),
-          // The list shares one SelectionArea for all parameter paths.
           Text(
             path,
             style: KalinkaFonts.mono(
@@ -215,9 +221,11 @@ class SettingsRow extends StatelessWidget {
         ],
         if (sublabel != null) ...[
           const SizedBox(height: 2),
-          InlineMarkdown(
-            text: sublabel!,
-            style: KalinkaTextStyles.trayRowSublabel,
+          _caption(
+            InlineMarkdown(
+              text: sublabel!,
+              style: KalinkaTextStyles.trayRowSublabel,
+            ),
           ),
         ],
         if (status != null) ...[

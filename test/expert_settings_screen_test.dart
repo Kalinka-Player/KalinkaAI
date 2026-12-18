@@ -1,9 +1,12 @@
+import 'package:flutter/gestures.dart' show PointerScrollEvent;
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:kalinka/data_model/presentation_schema.dart';
 import 'package:kalinka/providers/settings_provider.dart';
+import 'package:kalinka/widgets/expert_field_list.dart';
 import 'package:kalinka/widgets/expert_settings_screen.dart';
 import 'package:kalinka/widgets/settings_controls/settings_enum_dropdown.dart';
 import 'package:kalinka/widgets/settings_controls/settings_numeric_input.dart';
@@ -95,6 +98,7 @@ Future<void> _open(
   Size size = const Size(900, 800),
   ScrollController? scroll,
   double scale = 1,
+  ValueChanged<String?>? onSelectionChanged,
 }) async {
   await tester.binding.setSurfaceSize(size);
   addTearDown(() => tester.binding.setSurfaceSize(null));
@@ -115,8 +119,11 @@ Future<void> _open(
                 : Material(
                     key: const PageStorageKey('expert'),
                     child: SelectionArea(
+                      onSelectionChanged: (content) =>
+                          onSelectionChanged?.call(content?.plainText),
                       child: CustomScrollView(
                         controller: scroll,
+                        scrollCacheExtent: ExpertFieldList.cacheExtent,
                         slivers: const [ExpertSettingsScreen(sliver: true)],
                       ),
                     ),
@@ -130,54 +137,117 @@ Future<void> _open(
 }
 
 void main() {
-  testWidgets(
-    'paths and values start in place on the first frame of a scroll',
-    (tester) async {
-      final fields = List.generate(
-        80,
-        (i) => FieldSpec(
-          path: 'server.field_$i',
-          label: 'Field $i',
-          widget: WidgetKind.text,
-          type: 'str',
-          importance: Importance.expert,
-          defaultValue: 'value-$i',
-        ),
-      );
-      final state = SettingsState(
-        schema: PresentationSchema(
+  for (final width in [375.0, 900.0]) {
+    testWidgets(
+      'expert paths and values start in place when scrolling at width $width',
+      (tester) async {
+        final fields = List.generate(
+          80,
+          (i) => FieldSpec(
+            path: 'server.field_$i',
+            label: 'Field $i',
+            help: 'Help for field $i',
+            widget: switch (i % 3) {
+              0 => WidgetKind.numberInput,
+              1 => WidgetKind.text,
+              _ => WidgetKind.password,
+            },
+            type: i % 3 == 0 ? 'int' : 'str',
+            importance: Importance.expert,
+            defaultValue: i % 3 == 0 ? i : 'value-$i',
+          ),
+        );
+        final state = SettingsState(
+          schema: PresentationSchema(
+            schemaVersion: 'test',
+            pages: const [],
+            expertFields: fields,
+          ),
           schemaVersion: 'test',
-          pages: const [],
-          expertFields: fields,
-        ),
-        schemaVersion: 'test',
-      );
-      final scroll = ScrollController();
-      addTearDown(scroll.dispose);
-      await _open(tester, state, scroll: scroll);
-      // Moving past the cache builds fresh text fields while the outer list
-      // has a nonzero saved offset.
-      scroll.jumpTo(2600);
-      await tester.pump();
-      expect(find.text('server.field_0'), findsNothing);
-      final paths = find.textContaining('server.field_');
-      expect(paths, findsWidgets);
-      expect(find.byType(SelectionArea), findsOneWidget);
-      expect(find.byType(SelectableText), findsNothing);
-      final inner = find.descendant(
-        of: find.byType(TextField),
-        matching: find.byType(Scrollable),
-      );
-      final positions = tester
-          .stateList<ScrollableState>(inner)
-          .map((s) => s.position);
-      expect(positions.length, greaterThan(1));
-      expect(positions.map((p) => p.pixels), everyElement(0.0));
-      expect(positions.any((p) => p.isScrollingNotifier.value), isFalse);
-      await tester.pumpAndSettle();
-      expect(scroll.offset, 2600);
-    },
-  );
+        );
+        final scroll = ScrollController();
+        addTearDown(scroll.dispose);
+        String? selection;
+        await _open(
+          tester,
+          state,
+          size: Size(width, 800),
+          scroll: scroll,
+          onSelectionChanged: (value) => selection = value,
+        );
+        // Each wheel event saves the outer offset. The next one builds a new
+        // set of editors beyond the cache, before any animation could settle.
+        for (var i = 0; i < 2; i++) {
+          await tester.sendEventToBinding(
+            PointerScrollEvent(
+              position: tester.getCenter(find.byType(CustomScrollView)),
+              scrollDelta: const Offset(0, 1300),
+            ),
+          );
+          await tester.pump();
+        }
+        expect(find.text('server.field_0'), findsNothing);
+        final paths = find.textContaining('server.field_');
+        expect(paths, findsWidgets);
+        expect(find.byType(SelectionArea), findsOneWidget);
+        expect(find.byType(SelectableText), findsNothing);
+        final inner = find.descendant(
+          of: find.byType(TextField),
+          matching: find.byType(Scrollable),
+        );
+        final positions = tester
+            .stateList<ScrollableState>(inner)
+            .map((s) => s.position);
+        expect(positions.length, greaterThan(3));
+        expect(positions.map((p) => p.pixels), everyElement(0.0));
+        expect(positions.any((p) => p.isScrollingNotifier.value), isFalse);
+        final path = paths.hitTestable().first;
+        final pathRect = tester.getRect(path);
+        await tester.pumpAndSettle();
+        expect(tester.getRect(path), pathRect);
+        expect(scroll.offset, 2600);
+
+        // Selecting the list should copy the paths without bringing along
+        // labels, input values or the pinned search box.
+        tester
+            .state<SelectableRegionState>(find.byType(SelectableRegion))
+            .selectAll();
+        await tester.pump();
+        expect(selection, contains('server.field_'));
+        expect(selection, isNot(contains('Field ')));
+        expect(selection, isNot(contains('Help for field')));
+        expect(selection, isNot(contains('value-')));
+        expect(selection, isNot(contains('Search settings')));
+      },
+      variant: TargetPlatformVariant.only(TargetPlatform.linux),
+    );
+  }
+
+  testWidgets('selecting search text leaves the filtered editors alone', (
+    tester,
+  ) async {
+    await _open(tester, _sample());
+    final search = find.byType(TextField).first;
+    await tester.enterText(search, 'server');
+    await tester.pump(const Duration(milliseconds: 200));
+    expect(find.text('ALSA device'), findsNothing);
+    final input = find.byType(SettingsTextInput);
+    final editor = tester.widget<SettingsTextInput>(input);
+
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+    await tester.sendKeyEvent(LogicalKeyboardKey.keyA);
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+    await tester.pump(const Duration(milliseconds: 200));
+    expect(
+      tester.widget<TextField>(search).controller!.selection,
+      const TextSelection(baseOffset: 0, extentOffset: 6),
+    );
+    expect(tester.widget<SettingsTextInput>(input), same(editor));
+
+    await tester.tap(find.byIcon(Icons.close));
+    await tester.pump(const Duration(milliseconds: 200));
+    expect(find.text('ALSA device'), findsOneWidget);
+  }, variant: TargetPlatformVariant.only(TargetPlatform.linux));
 
   testWidgets('wide expert fields share the right column and switches end it', (
     tester,

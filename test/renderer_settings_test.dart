@@ -1375,6 +1375,8 @@ void main() {
     testWidgets('only the active section lists its available subpages', (
       tester,
     ) async {
+      await tester.binding.setSurfaceSize(const Size(1200, 800));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
       final config = jsonDecode(_configPayload);
       (config['sections'].first['fields'] as List).addAll([
         {
@@ -1412,10 +1414,14 @@ void main() {
       await choose(entry('expert'));
       expect(entry('speakers'), findsNothing);
       expect(entry('room-eq'), findsNothing);
+      expect(
+        find.widgetWithText(SettingsTopBar, 'Expert settings'),
+        findsOneWidget,
+      );
+      expect(find.widgetWithText(SettingsTopBar, 'Living Room'), findsNothing);
       await choose(entry('output'));
 
       await tester.binding.setSurfaceSize(const Size(390, 844));
-      addTearDown(() => tester.binding.setSurfaceSize(null));
       await tester.pumpAndSettle();
       final menu = find.byKey(const ValueKey('settings-sections'));
       await choose(menu);
