@@ -144,10 +144,8 @@ class ActiveFilterChips extends ConsumerWidget {
   }
 }
 
-/// One applied filter, drawn as a receipt: the filter card's own pill, grey,
-/// because it is the trace of a choice made in the card rather than the place
-/// the choice is made, and it stays on screen for as long as the listing does
-/// (PALETTE.md, *A receipt is grey*).
+/// Shows an applied filter until the user removes it or leaves the listing.
+/// Keep the chip neutral (PALETTE.md, “Fill or outline”).
 class ActiveFilterChip extends StatefulWidget {
   final String label;
   final VoidCallback onRemove;
