@@ -1,8 +1,7 @@
 [Unit]
 Description=Kalinka HDMI-CEC playback device
-BindsTo=kalinka-kiosk.service
-PartOf=kalinka-kiosk.service
-After=kalinka-kiosk.service
+# Started and stopped with the display setting by kalinka-kiosk-sync, and kept
+# while the display waits for the TV, to see it wake.
 ConditionPathExistsGlob=/dev/cec[0-9]*
 
 [Service]
@@ -13,3 +12,5 @@ RestartSec=3
 DynamicUser=yes
 SupplementaryGroups=video
 RuntimeDirectory=kalinka-kiosk-cec
+# Keeps the TV's power, tv.json, across restarts.
+RuntimeDirectoryPreserve=yes

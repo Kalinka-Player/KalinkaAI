@@ -1,5 +1,7 @@
 """Exercise display and HDMI-CEC setup without touching real hardware."""
+from contextlib import redirect_stderr, redirect_stdout
 import errno
+import io
 import json
 from pathlib import Path
 import runpy
@@ -25,6 +27,11 @@ class KioskLauncherTest(unittest.TestCase):
         self.state["RUN_DIR"] = str(self.root)
         self.state["BACKLIGHT_DIR"] = self.backlights
         self.state["DRM_DIR"] = self.drm
+        self.state["SCREENS_SEEN"] = self.root / "screens.json"
+        self.state["TV_POWER"] = self.root / "tv.json"
+        # Only the screen tests use the real check.
+        self.drawn_screen = self.state["_screen"]
+        self.state["_screen"] = lambda: ("card1-DSI-1", False)
         self.active_tty = self.root / "active"
         self.state["ACTIVE_TTY"] = self.active_tty
         self.state["VT_STATE"] = self.root / "vt.json"
@@ -170,6 +177,129 @@ class KioskLauncherTest(unittest.TestCase):
         edid.write_bytes(data)
         self.assertIsNone(diagonal())
 
+    def screen(self, name, connector_id, edid=b""):
+        connector = self.connector(name)
+        (connector / "connector_id").write_text(f"{connector_id}\n")
+        (connector / "edid").write_bytes(edid)
+        return connector
+
+    def tv_power(self, power, connector=35):
+        self.state["TV_POWER"].write_text(json.dumps([{"connector": [1, connector],
+                                                       "power": power}]))
+
+    def test_any_connected_screen_starts_but_a_tv_that_lost_its_edid_sleeps(self):
+        self.assertIsNone(self.drawn_screen())
+        tv = self.screen("card1-HDMI-A-1", 35)  # Some screens never send an EDID.
+        self.screen("card1-Writeback-1", 61).joinpath("status").write_text("unknown\n")
+        self.assertEqual(self.drawn_screen(), ("card1-HDMI-A-1", False))
+        (tv / "edid").write_bytes(bytes(256))
+        self.assertEqual(self.drawn_screen(), ("card1-HDMI-A-1", True))
+        (tv / "edid").write_bytes(b"")  # A TV in standby withholds it.
+        self.assertIsNone(self.drawn_screen())
+        (tv / "status").write_text("disconnected\n")
+        self.assertIsNone(self.drawn_screen())
+        (tv / "status").write_text("connected\n")  # Another screen, maybe.
+        self.assertEqual(self.drawn_screen(), ("card1-HDMI-A-1", False))
+
+    def test_a_tv_in_cec_standby_sleeps_even_beside_a_panel(self):
+        tv = self.screen("card1-HDMI-A-1", 35, bytes(256))
+        self.tv_power("standby")
+        self.assertIsNone(self.drawn_screen())
+        self.tv_power("standby", connector=44)
+        self.assertEqual(self.drawn_screen(), ("card1-HDMI-A-1", True))
+        self.tv_power("standby")
+        self.screen("card1-DSI-1", 75)  # flutter-pi would still draw on the TV.
+        self.assertIsNone(self.drawn_screen())
+        (tv / "status").write_text("disconnected\n")
+        self.assertEqual(self.drawn_screen(), ("card1-DSI-1", False))
+
+    def sync(self, during=None):
+        """Run sync; return its systemctl commands, minus "systemctl", and its log."""
+        with patch.object(self.module["subprocess"], "run", side_effect=during) as systemctl, \
+                redirect_stdout(io.StringIO()) as log:
+            self.module["sync"]()
+        return [call.args[0][1:] for call in systemctl.call_args_list], log.getvalue()
+
+    def test_display_stops_while_the_tv_sleeps_and_starts_when_it_wakes(self):
+        self.simulate_console()
+        self.state["_screen"] = self.drawn_screen
+        unit, cec = self.state["UNIT"], self.state["CEC_UNIT"]
+        self.screen("card1-HDMI-A-1", 35, bytes(256))
+        self.assertEqual(self.sync()[0], [["start", cec], ["restart", unit]])
+        self.module["prepare"]()
+        self.tv_power("standby")
+        commands, log = self.sync()
+        self.assertEqual(commands, [["start", cec], ["stop", unit]])
+        self.assertIn("waiting for one", log)
+        self.module["restore_display"]()  # The stop's ExecStopPost.
+        with self.assertRaises(SystemExit) as skipped:
+            self.module["prepare"]()  # A crash restart while the TV sleeps.
+        self.assertEqual(skipped.exception.code, 1)
+        self.assertEqual(self.active_tty.read_text(), "tty1")
+        self.tv_power("on")
+        self.assertEqual(self.sync()[0], [["start", cec], ["start", unit]])
+        self.state["_overrides"] = lambda: {"base_config.display.enabled": False}
+        self.assertEqual(self.sync()[0], [["stop", unit, cec]])
+
+    def test_a_tv_waking_during_sync_is_not_missed(self):
+        self.state["_screen"] = self.drawn_screen
+        self.state["_overrides"] = lambda: {"base_config.display.enabled": True}
+        self.screen("card1-HDMI-A-1", 35, bytes(256))
+        self.tv_power("standby")
+
+        def wake_while_stopping(command, check):
+            if command[1] == "stop":
+                self.tv_power("on")
+
+        commands, _ = self.sync(during=wake_while_stopping)
+        unit, cec = self.state["UNIT"], self.state["CEC_UNIT"]
+        self.assertEqual(commands, [["start", cec], ["stop", unit],
+                                    ["start", cec], ["restart", unit]])
+
+    def test_a_panel_beside_a_sleeping_tv_starts_and_follows_the_tv(self):
+        self.simulate_console()
+        self.state["_screen"] = self.drawn_screen
+        tv = self.screen("card1-HDMI-A-1", 35)  # Off since boot: no EDID yet.
+        self.screen("card1-DSI-1", 75)
+
+        def display():
+            return self.sync()[0][-1][0]
+
+        self.assertEqual(display(), "restart")
+        self.module["prepare"]()  # flutter-pi takes the TV, at a fallback mode.
+        self.assertEqual(display(), "start")
+        (tv / "edid").write_bytes(bytes(256))
+        commands, log = self.sync()
+        self.assertEqual(commands[-1][0], "restart")
+        self.assertIn("for card1-HDMI-A-1", log)
+        self.module["prepare"]()
+        self.assertEqual(display(), "start")
+        (tv / "status").write_text("disconnected\n")
+        self.assertEqual(display(), "restart")  # Onto the panel.
+
+    def test_cec_helper_restarts_for_the_port_the_display_moved_to(self):
+        self.state["_screen"] = self.drawn_screen
+        self.state["_overrides"] = lambda: {"base_config.display.enabled": True}
+        self.screen("card1-HDMI-A-2", 44, bytes(256))
+        self.tv_power("on", connector=44)
+        unit, cec = self.state["UNIT"], self.state["CEC_UNIT"]
+        self.assertEqual(self.sync()[0][0], ["start", cec])
+        self.screen("card1-HDMI-A-1", 35, bytes(256))  # Now the first connected.
+        self.assertEqual(self.sync()[0], [["restart", cec], ["restart", unit]])
+        self.state["TV_POWER"].unlink()  # Following nothing: it is not needed.
+        self.assertEqual(self.sync()[0][0], ["start", cec])
+
+    def test_unresolved_settings_still_start_the_display_to_retry(self):
+        self.state["_overrides"] = lambda: {"base_config.display.enabled": True,
+                                            "base_config.server.interface": "wlan0"}
+        unavailable = OSError(errno.EADDRNOTAVAIL, "Cannot assign requested address")
+        with patch.dict(self.state, {"_interface_address": Mock(side_effect=unavailable)}), \
+                redirect_stderr(io.StringIO()) as errors:
+            commands, _ = self.sync()
+        unit, cec = self.state["UNIT"], self.state["CEC_UNIT"]
+        self.assertEqual(commands, [["start", cec], ["start", unit]])
+        self.assertIn("Launch settings unavailable", errors.getvalue())
+
     def panel(self, name="panel", kind="raw"):
         directory = self.backlights / name
         directory.mkdir()
@@ -239,6 +369,7 @@ class KioskCecTest(unittest.TestCase):
     def setUp(self):
         module = runpy.run_path(str(Path(__file__).resolve().parents[1]
                                     / "packaging/kiosk/kalinka-kiosk-cec"))
+        self.cec = module
         self.configure = module["configure"]
         self.source = module["PlaybackSource"]()
         self.source.set_address(0x3000, 1 << 8)
@@ -366,8 +497,74 @@ class KioskCecTest(unittest.TestCase):
         self.assertEqual(self.first_connected_display(drm), (1, 52))
         self.configure(4, self.marker, release=False, display=(1, 75))
         self.assertEqual(self.writes, [])
-        self.configure(4, self.marker, release=False, display=(1, 52))
+        source = self.configure(4, self.marker, release=False, display=(1, 52))
         self.assertEqual(self.writes, [1])
+        self.assertEqual(source.connector, (1, 52))
+
+    def test_follows_the_tv_power_and_asks_while_unsure(self):
+        source, ask = self.source, bytes.fromhex("80 8f")
+        self.assertEqual(source.power_request(0), ask)
+        self.assertIsNone(source.power_request(29))  # Every 30 s while unsure.
+        source.reply(bytes.fromhex("08 90 01"))
+        self.assertEqual(source.tv_power, "standby")
+        self.assertEqual(source.power_request(30), ask)
+        self.assertIsNone(source.power_request(39))  # Every 10 s in standby.
+        for _ in range(3):  # A chatty TV may have woken: ask, but once a second.
+            source.reply(bytes.fromhex("0f 85"))
+        self.assertEqual(source.power_request(31), ask)
+        source.reply(bytes.fromhex("0f 85"))
+        self.assertIsNone(source.power_request(31.5))
+        self.assertEqual(source.power_request(32), ask)
+        source.reply(bytes.fromhex("08 90 00"))
+        self.assertEqual(source.tv_power, "on")
+        self.assertEqual(source.power_request(42), ask)
+        source.reply(bytes.fromhex("0f 85"))  # Nothing to learn while it is on.
+        self.assertIsNone(source.power_request(71))  # Every 30 s while on.
+        source.reply(bytes.fromhex("0f 36"))  # The TV turns off.
+        self.assertEqual(source.tv_power, "standby")
+        source.reply(bytes.fromhex("08 90 02"))  # Still waking up.
+        self.assertEqual(source.tv_power, "standby")
+        self.assertEqual(source.power_request(72), ask)
+        source.reply(bytes.fromhex("08 00 8f 04"))  # It won't say: unknown.
+        self.assertIsNone(source.tv_power)
+        source.reply(bytes.fromhex("0f 85"))  # Not asked again until due.
+        self.assertIsNone(source.power_request(81))
+        source.reply(bytes.fromhex("08 90 01"))
+        for _ in range(2):  # Missed during a hotplug.
+            source.transmitted(ask, self.cec["TX_STATUS_NACK"])
+        source.reply(bytes.fromhex("08 90 01"))
+        for _ in range(2):
+            source.transmitted(ask, self.cec["TX_STATUS_NACK"])
+        self.assertEqual(source.tv_power, "standby")
+        source.transmitted(ask, self.cec["TX_STATUS_NACK"])  # No CEC TV after all.
+        self.assertIsNone(source.tv_power)
+        source.set_address(0xffff, 0)
+        self.assertIsNone(source.power_request(100))
+        source.set_address(0x3000, 1 << 8)
+        self.assertEqual(source.power_request(100), ask)
+
+    def test_reports_tv_power_only_on_change(self):
+        path = self.marker.parent / "tv.json"
+        source = self.cec["PlaybackSource"]((1, 35))
+        report = self.cec["report_power"]
+        self.enterContext(redirect_stdout(io.StringIO()))
+        self.assertEqual(report(path, {}, []), [])
+        self.assertFalse(path.exists())
+        self.assertEqual(report(path, {4: self.cec["PlaybackSource"]()}, []), [])
+        self.assertFalse(path.exists())  # A port of unknown connector isn't listed.
+        reported = report(path, {4: source}, [])
+        self.assertEqual(json.loads(path.read_text()), [{"connector": [1, 35], "power": None}])
+        source.tv_power = "standby"
+        reported = report(path, {4: source}, reported)
+        self.assertEqual(json.loads(path.read_text()), [{"connector": [1, 35], "power": "standby"}])
+        restarted = self.cec["PlaybackSource"]((1, 35))
+        self.assertEqual(self.cec["load_power"](path, {4: restarted}), reported)
+        self.assertEqual(restarted.tv_power, "standby")
+        path.unlink()
+        self.assertEqual(report(path, {4: source}, reported), reported)
+        self.assertFalse(path.exists())
+        path.write_text("not json")
+        self.assertEqual(self.cec["load_power"](path, {4: restarted}), [])
 
 
 if __name__ == "__main__":
