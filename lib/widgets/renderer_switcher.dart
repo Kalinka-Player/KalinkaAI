@@ -247,6 +247,7 @@ Future<void> showRendererPicker(
   BuildContext context,
   WidgetRef ref, {
   bool configurable = true,
+  bool openSettingsOnSelect = false,
 }) async {
   final notifier = ref.read(rendererListProvider.notifier);
   final route = ref.read(rendererSettingsRouteProvider.notifier);
@@ -269,7 +270,13 @@ Future<void> showRendererPicker(
     // the navigator — the phone's Now Playing sheet, for one. Fall back
     // to it first so the panel is what the user ends up looking at.
     if (navigator.mounted) navigator.popUntil((r) => r.isFirst);
-    if (replacing) route.open(rendererId, rendererName);
+    if (replacing) {
+      route.open(
+        rendererId,
+        rendererName,
+        fromSettings: open?.fromSettings ?? openSettingsOnSelect,
+      );
+    }
   }
 
   // Servers with the renderer events keep the list fresh over the queue
@@ -287,11 +294,31 @@ Future<void> showRendererPicker(
     case RendererPickerIntent.configure:
       await configure(choice.rendererId, choice.rendererName);
     case RendererPickerIntent.play:
+      final previous = route.current;
+      if (openSettingsOnSelect &&
+          previous?.rendererId != choice.rendererId &&
+          !await RendererSettingsScreen.mayLeave(previous)) {
+        return;
+      }
+      if (openSettingsOnSelect &&
+          (!context.mounted || previous != route.current)) {
+        return;
+      }
       try {
         await notifier.select(
           choice.rendererId,
           rendererName: choice.rendererName,
         );
+        if (openSettingsOnSelect &&
+            context.mounted &&
+            previous == route.current &&
+            previous?.rendererId != choice.rendererId) {
+          route.open(
+            choice.rendererId,
+            choice.rendererName,
+            fromSettings: previous?.fromSettings ?? true,
+          );
+        }
       } on RendererSwitchException catch (e) {
         // Only the current output has a gear, so a renderer that refuses to
         // become current would otherwise keep its settings out of reach.

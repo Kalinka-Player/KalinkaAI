@@ -6,9 +6,12 @@ import '../providers/connection_state_provider.dart';
 import '../theme/app_theme.dart';
 import 'configuration_appearance.dart';
 import 'slide_in_panel.dart';
+import 'settings_navigation.dart';
 import 'kalinka_back_button.dart';
 import 'keyboard/app_keyboard_navigation.dart';
 import 'pending_changes.dart';
+import 'renderer_status.dart';
+import 'search/browse_toolbar_metrics.dart';
 
 /// Back to the previous page, the current page title and a connection dot.
 /// Owns the top safe inset so the header background reaches the screen edge.
@@ -38,7 +41,9 @@ class SettingsTopBar extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) => AppKeyboardRegion(
     area: AppKeyboardArea.toolbar,
-    entryFocus: entryFocus,
+    entryFocus: SettingsNavigation.maybeOf(context)?.wide == true
+        ? KeyboardEntryFocus.none
+        : entryFocus,
     child: _buildContent(context, ref),
   );
 
@@ -63,7 +68,40 @@ class SettingsTopBar extends ConsumerWidget {
       ConnectionStatus.none => (KalinkaColors.textMuted, 'Not connected'),
     };
     final saved = ref.watch(connectionSettingsProvider.select((s) => s.name));
-    final name = saved == 'Unknown' ? '' : saved;
+    final connectionLabel = saved.isEmpty || saved == 'Unknown'
+        ? label
+        : '$saved, $label';
+    final connectionIndicator = Tooltip(
+      message: label,
+      excludeFromSemantics: true,
+      child: Semantics(
+        container: true,
+        label: connectionLabel,
+        excludeSemantics: true,
+        child: SizedBox(
+          width: browseToolbarStatusWidth,
+          height: 48,
+          child: Center(
+            child: DecoratedBox(
+              key: const ValueKey('settings-connection-status'),
+              decoration: BoxDecoration(color: color, shape: BoxShape.circle),
+              child: const SizedBox.square(dimension: browseToolbarDotSize),
+            ),
+          ),
+        ),
+      ),
+    );
+    final nav = SettingsNavigation.maybeOf(context);
+    if (nav != null) {
+      return _WorkspaceBar(
+        title: title,
+        nav: nav,
+        action: action,
+        connectionIndicator: connectionIndicator,
+        connectionLabel: connectionLabel,
+        onBack: onBack ?? () => SlideInPanel.closeOf(context),
+      );
+    }
     final heading = Semantics(
       header: true,
       child: Text(title, style: KalinkaTextStyles.settingsPageTitle),
@@ -73,111 +111,75 @@ class SettingsTopBar extends ConsumerWidget {
       color: KalinkaColors.surfaceBase,
       child: SafeArea(
         bottom: false,
-        child: DecoratedBox(
-          decoration: const BoxDecoration(
-            border: Border(
-              bottom: BorderSide(color: KalinkaColors.borderSubtle),
-            ),
-          ),
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(minHeight: kKalinkaTopBarHeight),
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(6, 2, 16, 2),
-              child: IconButtonTheme(
-                data: IconButtonThemeData(style: settingsIconButtonStyle),
-                child: Builder(
-                  builder: (context) {
-                    // Large type gets the full panel width instead of a narrow
-                    // column between Back, About and the status indicator.
-                    final stacked =
-                        MediaQuery.textScalerOf(context).scale(18) > 27;
-                    final gutter = ConfigurationAppearance.gutter(context);
-                    return Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Row(
-                          children: [
-                            if (showBack)
-                              KalinkaBackButton(
-                                key: const ValueKey('settings-back'),
-                                onPressed:
-                                    onBack ??
-                                    () => SlideInPanel.closeOf(context),
-                              )
-                            else
-                              // The title on the content's gutter.
-                              SizedBox(width: gutter - 14),
-                            if (stacked)
-                              Expanded(
-                                child: pending == null
-                                    ? const SizedBox.shrink()
-                                    : _PendingRoom(
-                                        pending: pending,
-                                        titleWidth: 0,
-                                      ),
-                              )
-                            else ...[
-                              const SizedBox(width: 8),
-                              Expanded(
-                                child: pending == null
-                                    ? heading
-                                    : _PendingRoom(
-                                        pending: pending,
-                                        title: heading,
-                                        titleWidth: _titleWidth(context),
-                                      ),
-                              ),
-                            ],
-                            if (action != null) ...[
-                              const SizedBox(width: 8),
-                              action!,
-                            ],
-                            const SizedBox(width: 12),
-                            Tooltip(
-                              message: label,
-                              child: Semantics(
-                                label: name.isEmpty ? label : '$name, $label',
-                                excludeSemantics: true,
-                                child: SizedBox(
-                                  height: 48,
-                                  child: Row(
-                                    mainAxisSize: MainAxisSize.min,
-                                    children: [
-                                      DecoratedBox(
-                                        key: const ValueKey(
-                                          'settings-connection-status',
-                                        ),
-                                        decoration: BoxDecoration(
-                                          color: color,
-                                          shape: BoxShape.circle,
-                                        ),
-                                        child: const SizedBox(
-                                          width: 8,
-                                          height: 8,
-                                        ),
-                                      ),
-                                    ],
-                                  ),
-                                ),
-                              ),
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(minHeight: kKalinkaTopBarHeight),
+          child: Padding(
+            padding: browseToolbarPadding,
+            child: IconButtonTheme(
+              data: IconButtonThemeData(style: settingsIconButtonStyle),
+              child: Builder(
+                builder: (context) {
+                  // Large type gets the full panel width instead of a narrow
+                  // column between Back, About and the status indicator.
+                  final stacked =
+                      MediaQuery.textScalerOf(context).scale(18) > 27;
+                  final gutter = ConfigurationAppearance.gutter(context);
+                  return Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Row(
+                        children: [
+                          if (showBack)
+                            KalinkaBackButton(
+                              key: const ValueKey('settings-back'),
+                              onPressed:
+                                  onBack ?? () => SlideInPanel.closeOf(context),
+                            )
+                          else
+                            // The title on the content's gutter.
+                            SizedBox(width: gutter - 14),
+                          if (stacked)
+                            Expanded(
+                              child: pending == null
+                                  ? const SizedBox.shrink()
+                                  : _PendingRoom(
+                                      pending: pending,
+                                      titleWidth: 0,
+                                    ),
+                            )
+                          else ...[
+                            const SizedBox(width: 8),
+                            Expanded(
+                              child: pending == null
+                                  ? heading
+                                  : _PendingRoom(
+                                      pending: pending,
+                                      title: heading,
+                                      titleWidth: _titleWidth(context),
+                                    ),
                             ),
                           ],
-                        ),
-                        if (stacked)
-                          Padding(
-                            padding: EdgeInsets.fromLTRB(
-                              gutter - 6,
-                              0,
-                              gutter - 16,
-                              10,
-                            ),
-                            child: heading,
+                          if (action != null) ...[
+                            const SizedBox(width: 8),
+                            action!,
+                          ],
+                          connectionIndicator,
+                        ],
+                      ),
+                      if (stacked)
+                        Padding(
+                          padding: EdgeInsets.fromLTRB(
+                            gutter - browseToolbarPadding.left,
+                            0,
+                            gutter - browseToolbarPadding.right,
+                            10,
                           ),
-                      ],
-                    );
-                  },
-                ),
+                          child: heading,
+                        ),
+                    ],
+                  );
+                },
               ),
             ),
           ),
@@ -251,6 +253,7 @@ class _PendingRoom extends StatelessWidget {
 /// Native keyboard/tooltip behaviour, with the same 48dp target and focus ring
 /// for Back, About and other settings icon actions.
 final settingsIconButtonStyle = ButtonStyle(
+  animationDuration: Duration.zero,
   minimumSize: const WidgetStatePropertyAll(Size(48, 48)),
   padding: const WidgetStatePropertyAll(EdgeInsets.all(12)),
   foregroundColor: const WidgetStatePropertyAll(KalinkaColors.textPrimary),
@@ -268,3 +271,324 @@ final settingsIconButtonStyle = ButtonStyle(
         : null,
   ),
 );
+
+class _WorkspaceBar extends StatelessWidget {
+  const _WorkspaceBar({
+    required this.title,
+    required this.nav,
+    required this.action,
+    required this.connectionIndicator,
+    required this.connectionLabel,
+    required this.onBack,
+  });
+  final SettingsNavigation nav;
+  final String title, connectionLabel;
+  final Widget? action;
+  final Widget connectionIndicator;
+  final VoidCallback onBack;
+
+  @override
+  Widget build(BuildContext context) {
+    final pending = PendingChangesScope.of(context);
+    final wide = nav.wide;
+    final scale = MediaQuery.textScalerOf(context).scale(16) / 16;
+    return Material(
+      color: KalinkaColors.background,
+      child: SafeArea(
+        bottom: false,
+        child: Padding(
+          padding: EdgeInsets.only(
+            left: wide ? settingsFrameInset : browseToolbarPadding.left,
+            right: browseToolbarPadding.right,
+          ),
+          child: IconButtonTheme(
+            data: IconButtonThemeData(style: settingsIconButtonStyle),
+            child: LayoutBuilder(
+              builder: (context, box) {
+                // Keep the breadcrumb tappable when pending actions need a row.
+                const backGap = 12.0;
+                final actionWidth = action == null ? 0.0 : 48.0;
+                final usable =
+                    box.maxWidth - (wide ? 0 : 48 + backGap) - actionWidth;
+                final buttons = pending == null ? 0.0 : 96.0;
+                final nested =
+                    nav.activeSubpage != null && title != nav.current.title;
+                final titleSpace = !wide && nested ? 180 : 118;
+                final actionGap = wide ? 12.0 : 0.0;
+                final room = usable - 48 - browseToolbarStatusWidth - actionGap;
+                final twoLines =
+                    room - buttons < titleSpace * scale || scale > 1.5;
+                final renderer = nav.rendererName;
+                final heading = Semantics(
+                  header: true,
+                  child: !wide
+                      ? _Breadcrumbs(
+                          nav: nav,
+                          title: title,
+                          label: connectionLabel,
+                        )
+                      : nested
+                      ? _SectionHeading(nav: nav, title: title)
+                      : _PageTitle(title),
+                );
+                final search = KalinkaRoundIconButton(
+                  key: const ValueKey('settings-search'),
+                  icon: Icons.search,
+                  label: 'Search settings',
+                  onPressed: () => nav.search(context),
+                );
+                final controls = <Widget>[
+                  if (pending != null)
+                    PendingChangesActions(
+                      changes: pending,
+                      labelled:
+                          PendingChangesActions.labelledWidth(context) +
+                              (twoLines ? 0 : 210 * scale) <
+                          room,
+                    ),
+                  ?action,
+                ];
+                // A long heading can increase the
+                // bar height. Keep both sets of buttons on the catalogue row.
+                final height = browseToolbarHeight(
+                  context,
+                  compactTitle: !wide,
+                );
+                return Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        if (!wide) ...[
+                          SizedBox(
+                            height: height,
+                            child: Center(
+                              child: KalinkaBackButton(
+                                key: const ValueKey('settings-back'),
+                                onPressed: onBack,
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: backGap),
+                        ],
+                        Expanded(
+                          child: ConstrainedBox(
+                            constraints: BoxConstraints(minHeight: height),
+                            child: Align(
+                              alignment: Alignment.centerLeft,
+                              child: heading,
+                            ),
+                          ),
+                        ),
+                        SizedBox(
+                          height: height,
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              if (!twoLines && controls.isNotEmpty) ...[
+                                ...controls,
+                                SizedBox(width: actionGap),
+                              ],
+                              search,
+                              connectionIndicator,
+                            ],
+                          ),
+                        ),
+                      ],
+                    ),
+                    if (twoLines && controls.isNotEmpty)
+                      Wrap(alignment: WrapAlignment.end, children: controls),
+                    if (nav.current == SettingsDestination.output &&
+                        nav.activeSubpage != null &&
+                        nav.rendererId != null &&
+                        renderer != null)
+                      Padding(
+                        padding: EdgeInsets.fromLTRB(
+                          wide
+                              ? 0
+                              : settingsFrameInset - browseToolbarPadding.left,
+                          6,
+                          settingsFrameInset - browseToolbarPadding.right,
+                          8,
+                        ),
+                        child: RendererIndicator(
+                          key: const ValueKey('settings-renderer-label'),
+                          rendererId: nav.rendererId!,
+                          name: renderer,
+                        ),
+                      ),
+                  ],
+                );
+              },
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _PageTitle extends StatelessWidget {
+  const _PageTitle(this.title);
+  final String title;
+
+  @override
+  Widget build(BuildContext context) => LayoutBuilder(
+    builder: (context, box) {
+      return Text(
+        title,
+        maxLines: 2,
+        overflow: TextOverflow.ellipsis,
+        style: KalinkaFonts.display(
+          fontSize: box.maxWidth < 420 ? 23 : 30,
+          fontWeight: FontWeight.w500,
+          letterSpacing: -.6,
+          height: 1.25,
+          color: KalinkaColors.frost,
+        ),
+      );
+    },
+  );
+}
+
+/// The wide header links back to the main page of the selected section.
+class _SectionHeading extends StatelessWidget {
+  const _SectionHeading({required this.nav, required this.title});
+  final SettingsNavigation nav;
+  final String title;
+  @override
+  Widget build(BuildContext context) {
+    final parent = nav.current.title;
+    final label = Text(
+      parent,
+      maxLines: 1,
+      overflow: TextOverflow.ellipsis,
+      style: KalinkaFonts.sans(
+        fontSize: 17,
+        color: KalinkaColors.textSecondary,
+      ),
+    );
+    return LayoutBuilder(
+      builder: (context, box) => Row(
+        children: [
+          ConstrainedBox(
+            constraints: BoxConstraints(
+              maxWidth: box.maxWidth * .42,
+              minHeight: 48,
+            ),
+            child: InkWell(
+              hoverDuration: Duration.zero,
+              key: const ValueKey('settings-parent'),
+              borderRadius: BorderRadius.circular(8),
+              mouseCursor: SystemMouseCursors.click,
+              onTap: () => nav.onSelect(nav.current),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                child: Align(
+                  widthFactor: 1,
+                  alignment: Alignment.centerLeft,
+                  child: label,
+                ),
+              ),
+            ),
+          ),
+          const Padding(
+            padding: EdgeInsets.symmetric(horizontal: 5),
+            child: Icon(
+              Icons.chevron_right_rounded,
+              size: 20,
+              color: KalinkaColors.accentTint,
+            ),
+          ),
+          Expanded(child: _PageTitle(title)),
+        ],
+      ),
+    );
+  }
+}
+
+class _Breadcrumbs extends StatelessWidget {
+  const _Breadcrumbs({
+    required this.nav,
+    required this.title,
+    required this.label,
+  });
+  final SettingsNavigation nav;
+  final String title, label;
+
+  @override
+  Widget build(BuildContext context) {
+    final parent = nav.current.title == title ? 'Settings' : nav.current.title;
+    final trail = [
+      if (parent != 'Settings') 'Settings',
+      parent,
+      title,
+    ].join(' › ');
+    final menu = Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Flexible(
+          child: Text(
+            parent,
+            style: KalinkaFonts.sans(
+              fontSize: 16,
+              height: 1.25,
+              color: KalinkaColors.textSecondary,
+            ),
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+          ),
+        ),
+        const SizedBox(width: 4),
+        const Icon(
+          Icons.keyboard_arrow_down_rounded,
+          size: 20,
+          color: KalinkaColors.accentTint,
+        ),
+      ],
+    );
+    return Tooltip(
+      message: '$trail, open settings menu',
+      child: InkWell(
+        hoverDuration: Duration.zero,
+        key: const ValueKey('settings-sections'),
+        borderRadius: BorderRadius.circular(8),
+        onTap: () => nav.showSections(
+          context,
+          nav.rendererName == null ? label : '${nav.rendererName} · $label',
+        ),
+        mouseCursor: SystemMouseCursors.click,
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(minHeight: 48),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                menu,
+                const SizedBox(height: 2),
+                LayoutBuilder(
+                  builder: (context, box) => Text(
+                    title,
+                    style: KalinkaFonts.display(
+                      fontSize: (box.maxWidth / 10).clamp(20.0, 24.0),
+                      fontWeight: FontWeight.w500,
+                      letterSpacing: -.45,
+                      height: 1.25,
+                      color: KalinkaColors.frost,
+                    ),
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}

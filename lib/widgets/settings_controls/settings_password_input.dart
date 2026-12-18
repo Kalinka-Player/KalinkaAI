@@ -39,6 +39,8 @@ class _SettingsPasswordInputState extends State<SettingsPasswordInput> {
   bool _obscured = true;
   bool _hadFocus = false;
   late bool _masked;
+  // A newly mounted input must never restore the settings page's vertical offset.
+  final _scroll = ScrollController(keepScrollOffset: false);
   late final TextEditingController _controller;
   late final FocusNode _focusNode;
 
@@ -92,6 +94,7 @@ class _SettingsPasswordInputState extends State<SettingsPasswordInput> {
     _commitIfChanged();
     _focusNode.removeListener(_onFocusChange);
     _focusNode.dispose();
+    _scroll.dispose();
     _controller.dispose();
     super.dispose();
   }
@@ -127,6 +130,7 @@ class _SettingsPasswordInputState extends State<SettingsPasswordInput> {
               child: AppKeyboardTextEntry(
                 child: TextField(
                   controller: _controller,
+                  scrollController: _scroll,
                   focusNode: _focusNode,
                   obscureText: _obscured || _masked,
                   style: KalinkaTextStyles.searchBarInput.copyWith(

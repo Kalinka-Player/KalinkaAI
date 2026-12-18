@@ -323,7 +323,7 @@ void main() {
         ),
       ),
     );
-    final label = tester.getRect(find.text('BUFFERING'));
+    final label = tester.getRect(find.text('Buffering'));
     final caption = tester.getRect(
       find.text('Audio held in memory during playback.', findRichText: true),
     );

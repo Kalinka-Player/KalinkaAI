@@ -11,6 +11,7 @@ import 'package:kalinka/providers/onboarding_provider.dart';
 import 'package:kalinka/screens/setup_method_screen.dart';
 import 'package:kalinka/screens/network_setup_screen.dart';
 import 'package:kalinka/theme/app_theme.dart';
+import 'package:kalinka/widgets/configuration_appearance.dart';
 import 'package:kalinka/widgets/keyboard/app_keyboard_navigation.dart';
 import 'package:kalinka/widgets/onboarding/hotspot_setup_guide.dart';
 import 'package:kalinka/widgets/onboarding/step_network.dart';
@@ -18,41 +19,10 @@ import 'package:kalinka/widgets/settings_controls/option_picker.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'support/focus.dart';
+import 'support/setup_api_fake.dart';
 import 'support/home_shell.dart';
 import 'support/field_text.dart';
 import 'support/prefs_scope.dart';
-
-class FakeSetupApi extends NetworkSetupApi {
-  final Map<String, dynamic> response;
-  final List<String> commands = [];
-  final List<Map<String, Object>> payloads = [];
-  Future<Map<String, dynamic>> Function()? readStatus;
-  Future<void> Function(String)? sendCommand;
-  FakeSetupApi(this.response) : super(Uri.parse('http://192.168.4.1'));
-  @override
-  Future<Map<String, dynamic>> status() async =>
-      readStatus == null ? response : await readStatus!();
-  @override
-  Future<void> command(
-    String operation, [
-    Map<String, Object> fields = const {},
-  ]) async {
-    commands.add(operation);
-    payloads.add(fields);
-    await sendCommand?.call(operation);
-    if (operation == 'scan') {
-      response['setup'] = {...response['setup'] as Map, 'scan_state': 'ready'};
-    } else if (operation == 'join') {
-      response['setup'] = {...response['setup'] as Map, 'state': 1};
-    } else if (operation == 'change_network') {
-      response['setup'] = {'state': 0, 'scan_state': 'idle', 'networks': []};
-    } else if (operation == 'set_server_name') {
-      response['server_name'] = fields['name'];
-    } else if (operation == 'set_host_name') {
-      response['host_name'] = fields['name'];
-    }
-  }
-}
 
 Map<String, dynamic> status({
   String? kind,
@@ -101,6 +71,7 @@ Future<void> mountPanel(
   List<Locale> locales = const [Locale('en', 'GB')],
   SharedPreferences? prefs,
   double scale = 1,
+  bool inSettings = false,
 }) async {
   tester.platformDispatcher.localesTestValue = locales;
   addTearDown(tester.platformDispatcher.clearLocalesTestValue);
@@ -113,7 +84,7 @@ Future<void> mountPanel(
             textScaler: TextScaler.linear(scale),
             disableAnimations: true,
           ),
-          child: child!,
+          child: inSettings ? ConfigurationAppearance(child: child!) : child!,
         ),
         home: Scaffold(
           body: SingleChildScrollView(
@@ -352,6 +323,26 @@ void main() {
     await tester.pumpWidget(const SizedBox());
   });
 
+  testWidgets('Network uses the main pane headings in Settings', (
+    tester,
+  ) async {
+    final response = Completer<Map<String, dynamic>>();
+    final api = FakeSetupApi(status(kind: 'wired', state: 4))
+      ..readStatus = () => response.future;
+    await mountPanel(tester, api, inSettings: true);
+    expect(
+      tester.widget<Text>(find.text('Your streamer')).style,
+      KalinkaTextStyles.settingsHeading,
+    );
+    response.complete(api.response);
+    await tester.pump();
+    expect(
+      tester.widget<Text>(find.text('Available networks')).style,
+      KalinkaTextStyles.settingsHeading,
+    );
+    await tester.pumpWidget(const SizedBox());
+  });
+
   testWidgets('waits for box status before showing its network connection', (
     tester,
   ) async {
@@ -366,6 +357,10 @@ void main() {
     await tester.pump();
     expect(find.text('Looking for your streamer…'), findsNothing);
     expect(find.text('Connected by Ethernet'), findsOneWidget);
+    expect(
+      tester.widget<Text>(find.text('AVAILABLE NETWORKS')).style,
+      KalinkaTextStyles.sectionHeaderMuted,
+    );
     expect(find.text('Finding Wi-Fi networks…'), findsOneWidget);
     await tester.pumpWidget(const SizedBox());
   });

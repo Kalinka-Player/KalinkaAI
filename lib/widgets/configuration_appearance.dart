@@ -3,10 +3,10 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 
 import '../theme/app_theme.dart';
+import 'settings_navigation.dart';
 
-/// Shared spacing for Configuration, logs and server/output settings. On a
-/// wide panel the gutter grows, so the content keeps to
-/// [kKalinkaContentMaxWidth], centred.
+/// Settings align to the toolbar. Standalone panels keep their narrower
+/// content centred up to [kKalinkaContentMaxWidth].
 class ConfigurationAppearance extends StatelessWidget {
   final Widget child;
 
@@ -18,6 +18,7 @@ class ConfigurationAppearance extends StatelessWidget {
   static bool active(BuildContext context) => _scope(context) != null;
 
   static double gutter(BuildContext context) {
+    if (SettingsNavigation.maybeOf(context) != null) return settingsFrameInset;
     final base = MediaQuery.sizeOf(context).width < kKalinkaTabletBreakpoint
         ? 20.0
         : 25.0;

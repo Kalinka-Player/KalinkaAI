@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart';
 
+import 'settings_search_anchor.dart';
 import '../data_model/collection_entry.dart';
 import '../data_model/presentation_schema.dart';
 import '../providers/collection_entry_binding.dart';
@@ -128,7 +129,10 @@ class _SchemaCollectionRendererState extends State<SchemaCollectionRenderer> {
   }
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) =>
+      SettingsSearchAnchor(_collection.path, child: _content(context));
+
+  Widget _content(BuildContext context) {
     final binding = SettingsScope.of(context);
     _follow(binding);
     final entries = entriesOf(binding.effectiveValue(_collection.path));
@@ -303,6 +307,7 @@ class _EntryRow extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         TapHighlight(
+          animate: false,
           focusable: true,
           onTap: () => onTap(context),
           child: Padding(

@@ -245,7 +245,7 @@ const plugins = [
     notes: "Check the source repository for new releases.",
   },
 ];
-// The chosen design uses the catalog's explicit SDK type. Keep old fixtures
+// The inline layout uses the catalog's explicit SDK type. Keep old fixtures
 // without a supported type only in the superseded detail-page comparison.
 for (const p of plugins) {
   if (["radio", "qobuz", "localfiles", "jamendo", "upnp"].includes(p.id))
@@ -661,7 +661,7 @@ function render() {
     .setAttribute("aria-expanded", state.scene === "entry");
   document.querySelector("#review-caption").textContent =
     inlineMode && state.scene === "catalog"
-      ? "Chosen / Expand in place — One Plugins destination. Details, release notes and progress stay here."
+      ? "Expand in place to see details, release notes and installation progress."
       : captions[state.scene] || captions.catalog;
   document
     .querySelectorAll("[data-scene]")

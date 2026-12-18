@@ -18,13 +18,34 @@ class KalinkaBackButton extends StatelessWidget {
   });
 
   @override
+  Widget build(BuildContext context) => KalinkaRoundIconButton(
+    icon: Icons.arrow_back,
+    label: label,
+    onPressed: onPressed,
+    autofocus: autofocus,
+  );
+}
+
+class KalinkaRoundIconButton extends StatelessWidget {
+  const KalinkaRoundIconButton({
+    super.key,
+    required this.icon,
+    required this.label,
+    required this.onPressed,
+    this.autofocus = false,
+  });
+  final IconData icon;
+  final String label;
+  final VoidCallback? onPressed;
+  final bool autofocus;
+  @override
   Widget build(BuildContext context) => IconButton(
     autofocus: autofocus,
     tooltip: label,
     onPressed: onPressed == null
         ? null
         : () => KalinkaPopupOrigin.run(context, onPressed!),
-    icon: Icon(Icons.arrow_back, size: 22, semanticLabel: label),
+    icon: Icon(icon, size: 22, semanticLabel: label),
     style: ButtonStyle(
       fixedSize: const WidgetStatePropertyAll(Size.square(40)),
       minimumSize: const WidgetStatePropertyAll(Size.square(40)),

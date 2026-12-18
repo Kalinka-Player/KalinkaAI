@@ -1160,7 +1160,7 @@ void main() {
 
     testWidgets('Streamer has no sound card controls', (tester) async {
       await pump(tester, const BoxSection());
-      expect(find.text('Streamer dashboard'), findsOneWidget);
+      expect(find.text('Restart streamer'), findsOneWidget);
       expect(find.text('Sound card'), findsNothing);
     });
 

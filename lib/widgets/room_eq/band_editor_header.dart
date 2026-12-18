@@ -23,7 +23,7 @@ class BandEditorHeader extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final titleStyle = KalinkaTextStyles.cardTitle;
+    final titleStyle = KalinkaTextStyles.settingsHeading;
     final labelStyle = KalinkaTextStyles.trayRowLabel;
     final titleText = 'Band $number';
     final direction = Directionality.of(context);

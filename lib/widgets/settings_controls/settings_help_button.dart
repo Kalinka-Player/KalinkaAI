@@ -104,9 +104,7 @@ class _SettingsHelpButtonState extends State<SettingsHelpButton> {
             ? const BorderSide(color: KalinkaColors.textPrimary, width: 2)
             : BorderSide.none,
       ),
-      animationDuration: MediaQuery.disableAnimationsOf(context)
-          ? Duration.zero
-          : const Duration(milliseconds: 130),
+      animationDuration: Duration.zero,
     ),
     onPressed: _showHelp,
   );

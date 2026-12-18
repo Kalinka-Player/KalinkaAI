@@ -1,7 +1,10 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 
 import '../../data_model/presentation_schema.dart' show ConfigIssue;
 import '../../theme/app_theme.dart';
+import '../settings_search_anchor.dart';
 import 'inline_markdown.dart';
 import '../configuration_appearance.dart';
 import 'issue_notes.dart';
@@ -16,13 +19,16 @@ const double kSettingsGutter = 16;
 /// Use [isVertical] for controls that need full width (enum pills, list editors).
 class SettingsRow extends StatelessWidget {
   final String label;
+
+  /// Selectable configuration path shown below the name in Expert settings.
+  final String? parameterPath;
   final String? sublabel;
   final String? helpDetails;
   final bool isStaged;
   final Widget control;
   final bool isVertical;
 
-  /// Divide the inner row width equally, stacking both parts in compact panes.
+  /// Set the control beside the description, stacking them in compact panes.
   final bool splitColumns;
 
   /// A control as small as a switch: in split columns it ends its column, and
@@ -47,6 +53,7 @@ class SettingsRow extends StatelessWidget {
   const SettingsRow({
     super.key,
     required this.label,
+    this.parameterPath,
     this.sublabel,
     this.helpDetails,
     this.isStaged = false,
@@ -63,6 +70,14 @@ class SettingsRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final row = _content(context);
+    // Expert fields have their own filter and never receive a global search
+    // highlight. Avoid registering every lazily built row with the search scope.
+    if (parameterPath != null) return row;
+    return SettingsSearchAnchor(label, child: row);
+  }
+
+  Widget _content(BuildContext context) {
     return Container(
       color: isStaged
           ? KalinkaColors.statusPending.withValues(alpha: 0.04)
@@ -121,10 +136,11 @@ class SettingsRow extends StatelessWidget {
 
   Widget _splitRow(BuildContext context) => LayoutBuilder(
     builder: (context, constraints) {
-      const gap = 12.0;
-      final wide =
-          constraints.maxWidth >=
-          520 * MediaQuery.textScalerOf(context).scale(16) / 16;
+      final scale = MediaQuery.textScalerOf(context).scale(16) / 16;
+      final wide = constraints.maxWidth >= 520 * scale;
+      final gap = wide && parameterPath != null
+          ? (constraints.maxWidth * .05).clamp(28.0, 44.0)
+          : 12.0;
       // Same Flex > SizedBox > Align path to the control as the wide layout,
       // so crossing the breakpoint never remounts the switch and drops focus.
       if (!wide && compactControl) {
@@ -139,9 +155,12 @@ class SettingsRow extends StatelessWidget {
           ],
         );
       }
-      final width = wide
-          ? (constraints.maxWidth - gap) / 2
-          : constraints.maxWidth;
+      // Give dotted paths more room while keeping the editor usable at
+      // tablet widths. Ordinary settings keep their equal columns.
+      final available = constraints.maxWidth - gap;
+      final editorWidth = parameterPath == null
+          ? available / 2
+          : math.max(240 * scale, available * .4);
       return Flex(
         direction: wide ? Axis.horizontal : Axis.vertical,
         mainAxisSize: MainAxisSize.min,
@@ -150,9 +169,12 @@ class SettingsRow extends StatelessWidget {
             : CrossAxisAlignment.start,
         spacing: wide ? gap : 10,
         children: [
-          SizedBox(width: width, child: _buildInfoBlock(context)),
           SizedBox(
-            width: width,
+            width: wide ? available - editorWidth : constraints.maxWidth,
+            child: _buildInfoBlock(context),
+          ),
+          SizedBox(
+            width: wide ? editorWidth : constraints.maxWidth,
             child: compactControl
                 ? Align(alignment: Alignment.centerRight, child: control)
                 : control,
@@ -162,28 +184,48 @@ class SettingsRow extends StatelessWidget {
     },
   );
 
+  // The expert list shares one SelectionArea. Keep ordinary captions out of
+  // the screen-order sort Flutter performs as new paths enter the viewport.
+  Widget _caption(Widget child) =>
+      parameterPath == null ? child : SelectionContainer.disabled(child: child);
+
   Widget _buildInfoBlock(BuildContext context) {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       mainAxisSize: MainAxisSize.min,
       children: [
-        Wrap(
-          spacing: 8,
-          runSpacing: 2,
-          crossAxisAlignment: WrapCrossAlignment.center,
-          children: [
-            Text(label, style: KalinkaTextStyles.trayRowLabel),
-            if (helpDetails?.trim().isNotEmpty ?? false)
-              SettingsHelpButton(label: label, details: helpDetails!),
-            if (isStaged && ConfigurationAppearance.active(context))
-              const ChangedSettingLabel(),
-          ],
+        _caption(
+          Wrap(
+            spacing: 8,
+            runSpacing: 2,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              Text(label, style: KalinkaTextStyles.trayRowLabel),
+              if (helpDetails?.trim().isNotEmpty ?? false)
+                SettingsHelpButton(label: label, details: helpDetails!),
+              if (isStaged && ConfigurationAppearance.active(context))
+                const ChangedSettingLabel(),
+            ],
+          ),
         ),
+        if (parameterPath case final path?) ...[
+          const SizedBox(height: 2),
+          Text(
+            path,
+            style: KalinkaFonts.mono(
+              fontSize: KalinkaTypography.baseSize,
+              color: KalinkaColors.textMuted,
+              height: 1.3,
+            ),
+          ),
+        ],
         if (sublabel != null) ...[
           const SizedBox(height: 2),
-          InlineMarkdown(
-            text: sublabel!,
-            style: KalinkaTextStyles.trayRowSublabel,
+          _caption(
+            InlineMarkdown(
+              text: sublabel!,
+              style: KalinkaTextStyles.trayRowSublabel,
+            ),
           ),
         ],
         if (status != null) ...[

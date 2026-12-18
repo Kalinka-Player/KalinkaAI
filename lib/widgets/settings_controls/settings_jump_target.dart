@@ -39,7 +39,7 @@ class SettingsJumpTargetState extends State<SettingsJumpTarget> {
     );
     _highlight?.cancel();
     setState(() {
-      _highlight = Timer(const Duration(milliseconds: 1500), () {
+      _highlight = Timer(SettingsHighlight.duration, () {
         setState(() => _highlight = null);
       });
     });
@@ -57,15 +57,56 @@ class SettingsJumpTargetState extends State<SettingsJumpTarget> {
     focusNode: _focus,
     skipTraversal: true,
     includeSemantics: false,
-    child: DecoratedBox(
-      position: DecorationPosition.foreground,
-      decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(8),
-        border: _highlight == null
-            ? null
-            : Border.all(color: KalinkaColors.textPrimary, width: 2),
-      ),
-      child: widget.child,
-    ),
+    child: SettingsHighlight(active: _highlight != null, child: widget.child),
   );
+}
+
+/// A temporary outline shared by signal path shortcuts and Settings search.
+/// Keep the decoration in the tree so changing it never moves a control or
+/// replaces an editor with an unsaved draft.
+class SettingsHighlight extends StatelessWidget {
+  const SettingsHighlight({
+    super.key,
+    required this.active,
+    required this.child,
+    this.radius = 8,
+    this.outset = EdgeInsets.zero,
+  });
+  static const duration = Duration(milliseconds: 1500);
+  final bool active;
+  final double radius;
+  final EdgeInsets outset;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    final outline = active
+        ? BoxDecoration(
+            borderRadius: BorderRadius.circular(radius),
+            border: Border.all(color: KalinkaColors.textPrimary, width: 2),
+          )
+        : const BoxDecoration();
+    if (outset == EdgeInsets.zero) {
+      return DecoratedBox(
+        position: DecorationPosition.foreground,
+        decoration: outline,
+        child: child,
+      );
+    }
+    return Stack(
+      fit: StackFit.passthrough,
+      clipBehavior: Clip.none,
+      children: [
+        child,
+        if (active)
+          Positioned(
+            left: -outset.left,
+            right: -outset.right,
+            top: -outset.top,
+            bottom: -outset.bottom,
+            child: IgnorePointer(child: DecoratedBox(decoration: outline)),
+          ),
+      ],
+    );
+  }
 }

@@ -56,6 +56,25 @@ class RendererSettingsState {
     this.firResponse,
   });
 
+  factory RendererSettingsState.fromSnapshot(RendererConfigSnapshot snapshot) {
+    final view = adaptRendererConfig(snapshot);
+    final fir = snapshot.sections
+        .expand((s) => s.fields)
+        .where((f) => f.path == RendererConfigField.rewFirProfile)
+        .firstOrNull;
+    return RendererSettingsState(
+      supportsFirImport: fir?.supportsFirImport ?? false,
+      matchesFirRates: fir?.matchesFirRates ?? false,
+      firResponse: fir?.value == 'off' ? null : fir?.firResponse,
+      sections: view.sections,
+      expertFields: view.expertFields,
+      values: view.values,
+      options: view.options,
+      applyCosts: view.applyCosts,
+      loaded: true,
+    );
+  }
+
   /// A saved name can reach this snapshot before the renderer announces it.
   String? get configuredName => switch (values[RendererConfigField.namePath]) {
     final String name when name.isNotEmpty => name,
@@ -66,6 +85,25 @@ class RendererSettingsState {
       values.containsKey('dsp.preamp_enabled') ||
       values.containsKey('dsp.preamp') ||
       values.containsKey('dsp.preamp_db');
+
+  bool writable(String path) =>
+      expertFields.any((field) => field.path == path && !field.readonly);
+
+  bool get hasPeq => values.containsKey('dsp.profile');
+  bool get hasFir => values.containsKey(RendererConfigField.rewFirProfile);
+  bool get hasRoomEq => hasPeq || hasFir || hasHeadroom;
+
+  Set<String> get roomEqFields => hasRoomEq
+      ? const {
+          RendererConfigField.rewFirProfile,
+          'dsp.profile',
+          'dsp.enabled',
+          'dsp.bypass',
+          'dsp.preamp_enabled',
+          'dsp.preamp',
+          'dsp.preamp_db',
+        }
+      : const {};
 
   int get pendingCount => staged.length;
   bool get hasPendingChanges => staged.isNotEmpty;
@@ -130,24 +168,11 @@ class RendererSettingsNotifier extends Notifier<RendererSettingsState> {
           .read(kalinkaProxyProvider)
           .getRendererConfig(rendererId);
       if (_stale(generation)) return;
-      final view = adaptRendererConfig(snapshot);
-      final fir = snapshot.sections
-          .expand((s) => s.fields)
-          .where((f) => f.path == RendererConfigField.rewFirProfile)
-          .firstOrNull;
-      state = RendererSettingsState(
-        supportsFirImport: fir?.supportsFirImport ?? false,
-        matchesFirRates: fir?.matchesFirRates ?? false,
-        firResponse: fir?.value == 'off' ? null : fir?.firResponse,
-        sections: view.sections,
-        expertFields: view.expertFields,
-        values: view.values,
-        options: view.options,
-        applyCosts: view.applyCosts,
+      final next = RendererSettingsState.fromSnapshot(snapshot);
+      state = next.copyWith(
         // A reload is the renderer's word on what is in effect; edits that
         // were never applied do not survive one the user asked for.
-        staged: keepStaged ? _stillStaged(view.values) : const {},
-        loaded: true,
+        staged: keepStaged ? _stillStaged(next.values) : const {},
         saving: state.saving,
       );
     } on RendererConfigException catch (e) {

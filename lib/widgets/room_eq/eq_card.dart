@@ -6,7 +6,7 @@ import '../tap_highlight.dart';
 
 enum RoomEqSection { bands, preamp, fir }
 
-/// Align card headings with the centre of a 48dp switch or icon target.
+/// Keep the same top inset for plain headings and tappable preset headings.
 class EqCard extends StatelessWidget {
   const EqCard({
     super.key,
@@ -23,6 +23,8 @@ class EqCard extends StatelessWidget {
   final bool fillBody;
   static const double _contentInset = 16;
   static const double _actionInset = 4;
+  static const double _titleInset = 12;
+  static const double _actionTop = 8;
 
   static Widget title(String text) => ConstrainedBox(
     constraints: const BoxConstraints(minHeight: kMinInteractiveDimension),
@@ -30,8 +32,8 @@ class EqCard extends StatelessWidget {
       alignment: AlignmentDirectional.centerStart,
       widthFactor: 1,
       child: Padding(
-        padding: const EdgeInsets.symmetric(vertical: 6),
-        child: Text(text, style: KalinkaTextStyles.cardTitle),
+        padding: const EdgeInsets.symmetric(vertical: _titleInset),
+        child: Text(text, style: KalinkaTextStyles.settingsHeading),
       ),
     ),
   );
@@ -88,12 +90,13 @@ class EqCardAction extends StatelessWidget {
     return Padding(
       padding: const EdgeInsets.fromLTRB(
         EqCard._actionInset,
-        8,
+        EqCard._actionTop,
         EqCard._actionInset,
         0,
       ),
       child: MergeSemantics(
         child: InkWell(
+          hoverDuration: Duration.zero,
           onTap: onTap,
           customBorder: shape,
           overlayColor: kalinkaOverlay,
@@ -106,7 +109,7 @@ class EqCardAction extends StatelessWidget {
               child: Padding(
                 padding: const EdgeInsets.symmetric(
                   horizontal: EqCard._contentInset - EqCard._actionInset,
-                  vertical: 4,
+                  vertical: EqCard._titleInset - EqCard._actionTop,
                 ),
                 child: Row(
                   children: [
@@ -116,7 +119,7 @@ class EqCardAction extends StatelessWidget {
                         mainAxisSize: MainAxisSize.min,
                         spacing: 2,
                         children: [
-                          Text(title, style: KalinkaTextStyles.cardTitle),
+                          Text(title, style: KalinkaTextStyles.settingsHeading),
                           subtitle,
                         ],
                       ),

@@ -7,6 +7,7 @@ import '../theme/app_theme.dart';
 import '../utils/click_cursor.dart';
 import 'kalinka_popover.dart';
 import 'keyboard/keyboard_activation.dart';
+import 'search/browse_toolbar_metrics.dart';
 
 /// Server status chip — top-right of the header.
 ///
@@ -149,8 +150,8 @@ class _ServerChipState extends ConsumerState<ServerChip>
 
   Widget _buildDot(ConnectionStatus state, Color color) {
     final dot = Container(
-      width: 8,
-      height: 8,
+      width: browseToolbarDotSize,
+      height: browseToolbarDotSize,
       decoration: BoxDecoration(
         color: color,
         shape: BoxShape.circle,

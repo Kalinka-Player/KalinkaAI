@@ -4,10 +4,10 @@ import 'dart:io';
 import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
-import 'package:flutter/rendering.dart'
-    show OffsetLayer, RenderParagraph, RenderRepaintBoundary;
-import 'package:flutter/services.dart';
+import 'package:kalinka/widgets/settings_navigation.dart';
+import 'package:flutter/rendering.dart' show OffsetLayer, RenderRepaintBoundary;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:web_socket_channel/web_socket_channel.dart';
@@ -22,15 +22,18 @@ import 'package:kalinka/providers/demo_mode.dart';
 import 'package:kalinka/providers/display_settings_provider.dart';
 import 'package:kalinka/providers/on_screen_keyboard_provider.dart';
 import 'package:kalinka/providers/kiosk_provider.dart';
+import 'package:kalinka/providers/box_addressing_api.dart';
 import 'package:kalinka/providers/box_control_provider.dart';
 import 'package:kalinka/providers/supervisor_api.dart';
 import 'package:kalinka/providers/connection_state_provider.dart';
 import 'package:kalinka/providers/kalinka_player_api_provider.dart';
 import 'package:kalinka/providers/log_export_provider.dart';
 import 'package:kalinka/providers/modules_state_provider.dart';
+import 'package:kalinka/providers/network_setup_api.dart';
 import 'package:kalinka/providers/plugin_catalog_provider.dart';
 import 'package:kalinka/providers/onboarding_provider.dart';
 import 'package:kalinka/providers/renderer_settings_route_provider.dart';
+import 'package:kalinka/providers/renderer_provider.dart';
 import 'package:kalinka/providers/server_info_provider.dart';
 import 'package:kalinka/providers/server_update_provider.dart';
 import 'package:kalinka/providers/settings_provider.dart';
@@ -44,7 +47,7 @@ import 'package:kalinka/providers/websocket_provider.dart';
 import 'package:kalinka/providers/wire_event_provider.dart'
     show playQueueEventBusProvider;
 import 'package:kalinka/screens/music_player_screen.dart';
-import 'package:kalinka/screens/log_export_screen.dart';
+import 'package:kalinka/widgets/log_export_dialog.dart';
 import 'package:kalinka/screens/plugin_about_screen.dart';
 import 'package:kalinka/screens/plugin_catalog_screen.dart';
 import 'package:kalinka/screens/plugin_settings_screen.dart';
@@ -59,7 +62,9 @@ import 'package:kalinka/widgets/page_banner.dart';
 import 'package:kalinka/widgets/demo_read_only_dialog.dart';
 import 'package:kalinka/widgets/configuration_appearance.dart';
 import 'package:kalinka/widgets/settings_controls/settings_action_row.dart';
+import 'package:kalinka/widgets/settings_controls/settings_jump_target.dart';
 import 'package:kalinka/screens/configuration_review_screen.dart';
+import 'package:kalinka/widgets/search/browse_toolbar_metrics.dart';
 import 'package:kalinka/widgets/settings_top_bar.dart';
 import 'package:kalinka/widgets/settings_page_intro.dart';
 import 'package:kalinka/widgets/server_chip.dart';
@@ -78,8 +83,11 @@ import 'package:kalinka/widgets/settings_controls/settings_text_input.dart';
 import 'package:kalinka/data_model/storage.dart';
 import 'package:kalinka/screens/drives_and_shares_screen.dart';
 
+import 'support/addressing_fakes.dart';
 import 'support/field_text.dart';
 import 'support/server_answer.dart';
+import 'support/settings_fonts.dart';
+import 'support/setup_api_fake.dart';
 import 'support/soundcard_fakes.dart' show FakeBox;
 
 PluginCatalog _catalog({
@@ -108,6 +116,7 @@ class _Settings extends SettingsNotifier {
   final SettingsState initial;
   _Settings([this.initial = const SettingsState()]);
   int loads = 0;
+  bool? preservedChanges;
   int saves = 0;
   @override
   Future<void> applyChanges({
@@ -126,6 +135,7 @@ class _Settings extends SettingsNotifier {
   @override
   Future<void> loadConfig({bool preserveStagedChanges = false}) async {
     loads++;
+    preservedChanges = preserveStagedChanges;
   }
 }
 
@@ -189,6 +199,7 @@ class _Proxy implements KalinkaPlayerProxy {
 
   /// What `/server/version` says of storage; null for a server before it.
   Map<String, dynamic>? storage;
+  Map<String, dynamic>? meter;
   int reads = 0;
   _Live live = _Live();
   _Proxy(this.capabilities);
@@ -210,6 +221,7 @@ class _Proxy implements KalinkaPlayerProxy {
       'server_version': '5.5.0',
       'plugin_management': capabilities,
       'storage': ?storage,
+      'meter': ?meter,
     };
   }
 
@@ -408,7 +420,11 @@ SettingsState _settingsWith(Map<String, bool> enabled) => SettingsState(
   },
 );
 
-SettingsState _serverSettings({bool details = false, bool storage = false}) {
+SettingsState _serverSettings({
+  bool details = false,
+  bool storage = false,
+  bool queue = false,
+}) {
   final plugins = _settingsWith({'localfiles': true});
   return plugins.copyWith(
     schema: PresentationSchema(
@@ -478,6 +494,20 @@ SettingsState _serverSettings({bool details = false, bool storage = false}) {
                 ),
               ],
             ),
+            if (queue)
+              const SectionSpec(
+                id: 'base_config.queue',
+                title: 'Queue',
+                fields: [
+                  FieldSpec(
+                    path: 'base_config.queue.keep_playing',
+                    label: 'Keep playing',
+                    widget: WidgetKind.toggle,
+                    type: 'bool',
+                    defaultValue: true,
+                  ),
+                ],
+              ),
             if (storage)
               const SectionSpec(
                 id: 'base_config.storage',
@@ -524,6 +554,7 @@ Future<ProviderContainer> _container(
   String? name,
   _Restart? restart,
   FakeBox? box,
+  List<Override> overrides = const [],
   Stream<PlayQueueEvent>? events,
 }) async {
   live ??= _Live();
@@ -542,6 +573,7 @@ Future<ProviderContainer> _container(
   final prefs = await SharedPreferences.getInstance();
   final container = ProviderContainer(
     overrides: [
+      ...overrides,
       sharedPrefsProvider.overrideWithValue(prefs),
       localDisplayKioskProvider.overrideWithValue(localDisplay),
       kioskLaunchProvider.overrideWithValue(kioskLaunch),
@@ -570,6 +602,10 @@ Future<ProviderContainer> _container(
             : proxy,
       ),
       pluginCatalogApiProvider.overrideWithValue(api),
+      if (!player)
+        rendererListProvider.overrideWithBuild(
+          (ref, _) => const RendererListState(),
+        ),
       if (player) ...[
         logExportProvider.overrideWith(_Logs.new),
         sourceModulesProvider.overrideWith((ref) => <ModuleInfo>[]),
@@ -594,6 +630,7 @@ Future<void> _screen(
   bool showBack = true,
   VoidCallback? onClose,
   GlobalKey? captureKey,
+  SettingsDestination initial = SettingsDestination.sources,
 }) async {
   await tester.binding.setSurfaceSize(size);
   addTearDown(() => tester.binding.setSurfaceSize(null));
@@ -601,6 +638,7 @@ Future<void> _screen(
     UncontrolledProviderScope(
       container: container,
       child: MaterialApp(
+        debugShowCheckedModeBanner: false,
         theme: AppTheme.dark(),
         builder: (context, child) => MediaQuery(
           data: MediaQuery.of(context).copyWith(
@@ -613,7 +651,11 @@ Future<void> _screen(
         home: RepaintBoundary(
           key: captureKey,
           child: Scaffold(
-            body: PluginCatalogScreen(onClose: onClose, showBack: showBack),
+            body: PluginCatalogScreen(
+              initial: initial,
+              onClose: onClose,
+              showBack: showBack,
+            ),
           ),
         ),
       ),
@@ -632,6 +674,9 @@ Finder get _scrollable => find
 /// Taps a plugin's row: an installed one opens its configuration page, one
 /// the server lacks its About page.
 Future<void> _open(WidgetTester tester, String id) async {
+  if (find.byType(SettingsOverview).evaluate().isNotEmpty) {
+    await _tapTab(tester, PluginTab.sources);
+  }
   final row = find.byKey(ValueKey('plugin-$id'));
   // From the top, so a row scrolled past is found too.
   tester
@@ -658,49 +703,50 @@ Future<void> _about(WidgetTester tester, String id) async {
   expect(find.byType(PluginAboutScreen), findsOneWidget);
 }
 
-Future<void> _tapTab(WidgetTester tester, PluginTab tab) async {
-  final button = find.byKey(ValueKey('catalog-tab-${tab.name}'));
+Future<void> _navigate(
+  WidgetTester tester,
+  String name, {
+  bool settle = true,
+}) async {
+  final menu = find.byKey(const ValueKey('settings-sections'));
+  if (menu.evaluate().isNotEmpty) {
+    await tester.tap(menu.last);
+    await tester.pumpAndSettle();
+  }
+  final button = find.byKey(ValueKey('settings-nav-$name')).last;
   await tester.ensureVisible(button);
   await tester.pumpAndSettle();
   await tester.tap(button);
+  if (settle) {
+    await tester.pumpAndSettle();
+  } else {
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    await tester.pump();
+  }
+}
+
+Future<void> _openDisplaySettings(WidgetTester tester) async {
+  await _navigate(tester, 'server');
+  await tester.ensureVisible(find.text('This display'));
   await tester.pumpAndSettle();
 }
 
-Future<void> _scrollToDisplay(WidgetTester tester) async {
-  await tester.ensureVisible(find.text('THIS DISPLAY'));
-  await tester.pumpAndSettle();
-}
+Future<void> _tapTab(WidgetTester tester, PluginTab tab) =>
+    _navigate(tester, tab.name);
 
-Finder _tabBadge(PluginTab tab) => find.descendant(
-  of: find.byKey(ValueKey('catalog-tab-${tab.name}')),
-  matching: find.byKey(const ValueKey('section-tab-badge')),
-);
+Finder _tabBadge(PluginTab tab) =>
+    find.byKey(ValueKey('settings-update-${tab.name}'));
 
 void _expectTab(WidgetTester tester, PluginTab selected) {
-  for (final tab in [PluginTab.sources, PluginTab.server, PluginTab.devices]) {
-    final button = find.byKey(ValueKey('catalog-tab-${tab.name}'));
-    final indicator = find.descendant(
-      of: button,
-      matching: find.byType(AnimatedContainer),
-    );
-    final box = tester.widget<AnimatedContainer>(indicator);
-    final underline = box.decoration! as BoxDecoration;
-    final labelStyle = DefaultTextStyle.of(
-      tester.element(find.descendant(of: button, matching: find.byType(Text))),
-    ).style;
-    expect(
-      underline.color,
-      tab == selected ? KalinkaColors.accent : Colors.transparent,
-    );
-    expect(tester.getSize(indicator).height, 2);
-    expect(
-      labelStyle.color,
-      tab == selected ? KalinkaColors.textPrimary : KalinkaColors.textSecondary,
-    );
-    expect(
-      tester.getSemantics(button),
-      isSemantics(isSelected: tab == selected, isButton: true),
-    );
+  final bar = tester.widget<SettingsTopBar>(find.byType(SettingsTopBar).last);
+  expect(bar.title, SettingsDestination.values.byName(selected.name).title);
+  if (find.byKey(const ValueKey('settings-sidebar')).evaluate().isNotEmpty) {
+    for (final tab in PluginTab.values) {
+      final button = find.byKey(ValueKey('settings-nav-${tab.name}'));
+      final nav = SettingsNavigation.maybeOf(tester.element(button))!;
+      expect(nav.current.name == tab.name, tab == selected);
+    }
   }
 }
 
@@ -785,39 +831,565 @@ Future<void> _stay(WidgetTester tester) async {
 
 void main() {
   final captures = Platform.environment['KALINKA_REVIEW_DIR'];
-  setUpAll(() async {
-    if (captures == null) return;
-    for (final (family, files) in [
-      (
-        'IBM Plex Sans',
-        [
-          'IBMPlexSans-Regular.ttf',
-          'IBMPlexSans-Medium.ttf',
-          'IBMPlexSans-SemiBold.ttf',
+  setUpAll(loadSettingsFonts);
+
+  for (final (width, height, wifi) in [
+    (1180, 930, true),
+    (1024, 600, true),
+    (390, 844, false),
+  ]) {
+    testWidgets('Network search opens the right IP configuration at $width', (
+      tester,
+    ) async {
+      final status = <String, dynamic>{
+        'host_name': 'kalinka',
+        'server_name': 'Living room',
+        'available': true,
+        'wifi_country': 'GB',
+        'wifi_enabled': wifi,
+        'network': {
+          'connected': true,
+          'kind': wifi ? 'wifi' : 'wired',
+          if (wifi) 'ssid': 'Home',
+        },
+      };
+      final addresses = FakeAddressing(
+        network: wifi
+            ? piNetwork
+            : {
+                'interfaces': [
+                  {
+                    'interface': 'end0',
+                    'kind': 'wired',
+                    'connection': {
+                      'ipv4': {'method': 'auto'},
+                      'current': {'address': '192.168.50.20'},
+                    },
+                  },
+                  {'interface': 'wlan0', 'kind': 'wifi'},
+                ],
+              },
+      );
+      final container = await _container(
+        _Proxy({'enabled': true, 'catalog_browsing': true}),
+        _CatalogApi(_catalog()),
+        settings: _serverSettings(details: true),
+        box: FakeBox(answers: [addressingInfo]),
+        kioskLaunch: width == 1024,
+        localDisplay: width == 1024,
+        overrides: [
+          networkSetupApiFactoryProvider.overrideWithValue(
+            (_) => FakeSetupApi(status),
+          ),
+          boxAddressingProvider.overrideWithValue(addresses),
         ],
-      ),
-      (
-        'IBM Plex Mono',
-        ['IBMPlexMono-Regular.ttf', 'IBMPlexMono-SemiBold.ttf'],
-      ),
-      ('Playfair Display', ['PlayfairDisplay-Regular.ttf']),
-    ]) {
-      final loader = FontLoader(family);
-      for (final file in files) {
-        loader.addFont(rootBundle.load('assets/fonts/$file'));
+      );
+      await _screen(
+        tester,
+        container,
+        size: Size(width.toDouble(), height.toDouble()),
+        initial: SettingsDestination.overview,
+      );
+      await tester.tap(find.byKey(const ValueKey('settings-search')));
+      await tester.pumpAndSettle();
+      final input = find.byKey(const ValueKey('settings-search-query'));
+      for (final query in ['static IP', 'DHCP']) {
+        await tester.enterText(input, query);
+        await tester.pumpAndSettle();
+        expect(find.text('Network › Ethernet'), findsOneWidget);
+        expect(
+          find.text('Network › Wi-Fi'),
+          wifi ? findsOneWidget : findsNothing,
+        );
       }
-      await loader.load();
-    }
-    final material = File(
-      '${Platform.environment['FLUTTER_ROOT']}/bin/cache/artifacts/material_fonts/MaterialIcons-Regular.otf',
+      await tester.tap(
+        find.text(wifi ? 'Network › Wi-Fi' : 'Network › Ethernet'),
+      );
+      await tester.pumpAndSettle();
+      final row = find.byKey(
+        ValueKey(wifi ? 'ip-address-wlan0' : 'ip-address-end0'),
+      );
+      expect(row.hitTestable(), findsOneWidget);
+      expect(
+        find.ancestor(
+          of: row,
+          matching: find.byWidgetPredicate(
+            (w) => w is SettingsHighlight && w.active,
+          ),
+        ),
+        findsOneWidget,
+      );
+      if (captures != null) {
+        await _captureWindow(tester, '$captures/network-$width.png');
+      }
+      await tester.tap(row);
+      await tester.pumpAndSettle();
+      expect(
+        find.text(
+          wifi ? 'WI-FI IP CONFIGURATION' : 'ETHERNET IP CONFIGURATION',
+        ),
+        findsOneWidget,
+      );
+      await tester.tap(find.text('Fixed address'));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('ip-address')), findsOneWidget);
+      if (captures != null) {
+        await _captureWindow(tester, '$captures/fixed-address-$width.png');
+      }
+      expect(addresses.set, isEmpty);
+    });
+  }
+
+  testWidgets('Network rename refreshes General without discarding edits', (
+    tester,
+  ) async {
+    final api = FakeSetupApi({
+      'host_name': 'kalinka',
+      'server_name': 'Living room',
+      'available': false,
+    });
+    final container = await _container(
+      _Proxy({'enabled': true, 'catalog_browsing': true}),
+      _CatalogApi(_catalog()),
+      settings: _serverSettings(details: true),
+      box: FakeBox(),
+      overrides: [networkSetupApiFactoryProvider.overrideWithValue((_) => api)],
     );
-    if (material.existsSync()) {
-      await (FontLoader('MaterialIcons')..addFont(
-            Future.value(ByteData.sublistView(material.readAsBytesSync())),
-          ))
-          .load();
-    }
+    await _screen(tester, container, initial: SettingsDestination.network);
+    final settings = container.read(settingsProvider.notifier) as _Settings;
+    final loads = settings.loads;
+    expect(find.text('IP configuration'), findsNothing);
+    await tester.tap(find.byKey(const ValueKey('streamer-rename')));
+    await tester.pumpAndSettle();
+    await tester.enterText(
+      find.byKey(const ValueKey('streamer-server-name')),
+      'Study',
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Save'));
+    await tester.pumpAndSettle();
+    expect(api.commands, ['set_server_name']);
+    expect(settings.loads, loads + 1);
+    expect(settings.preservedChanges, isTrue);
   });
+
+  testWidgets(
+    'Search opens a normal setting and skips expert paths and hidden fields',
+    (tester) async {
+      final state = _serverSettings();
+      final container = await _container(
+        _Proxy({'enabled': true}),
+        _CatalogApi(_catalog()),
+        settings: state.copyWith(
+          schema: PresentationSchema(
+            schemaVersion: state.schema!.schemaVersion,
+            pages: state.schema!.pages,
+            expertFields: configurationFields(state.schema).toList(),
+          ),
+        ),
+      );
+      await _screen(tester, container, initial: SettingsDestination.overview);
+      await tester.tap(find.byKey(const ValueKey('settings-search')));
+      await tester.pumpAndSettle();
+      final input = find.byKey(const ValueKey('settings-search-query'));
+      for (final query in [
+        'base_config.new_feature.value',
+        'Auto power on',
+        'Device automation',
+      ]) {
+        await tester.enterText(input, query);
+        await tester.pumpAndSettle();
+        expect(
+          find.text('No matching settings'),
+          findsOneWidget,
+          reason: query,
+        );
+      }
+      await tester.enterText(input, 'future feature');
+      await tester.pumpAndSettle();
+      expect(find.widgetWithText(ListTile, 'Future feature'), findsOneWidget);
+      await tester.enterText(input, 'future setting');
+      await tester.pumpAndSettle();
+      expect(find.text('General › Future feature'), findsOneWidget);
+      expect(find.text('base_config.new_feature.value'), findsNothing);
+      await tester.tap(find.widgetWithText(ListTile, 'Future setting'));
+      await tester.pumpAndSettle();
+      expect(find.text('Future setting').hitTestable(), findsOneWidget);
+      expect(
+        find.ancestor(
+          of: find.text('Future setting'),
+          matching: find.byWidgetPredicate(
+            (w) => w is SettingsHighlight && w.active,
+          ),
+        ),
+        findsOneWidget,
+      );
+      expect(find.byType(ExpertSettingsScreen), findsNothing);
+      expect(find.text('Streamer details'), findsOneWidget);
+    },
+  );
+
+  testWidgets('Search opens the installed plugin that owns the setting', (
+    tester,
+  ) async {
+    final container = await _container(
+      _Proxy({'enabled': true, 'catalog_browsing': true}),
+      _CatalogApi(_catalog()),
+      settings: _settingsWith({'localfiles': true, 'qobuz': true}),
+      live: _Live(
+        ModulesAndDevices(
+          inputModules: [_module('localfiles'), _module('qobuz')],
+          devices: [],
+        ),
+      ),
+    );
+    await _screen(
+      tester,
+      container,
+      size: const Size(390, 844),
+      initial: SettingsDestination.overview,
+    );
+    await tester.tap(find.byKey(const ValueKey('settings-search')));
+    await tester.pumpAndSettle();
+    final input = find.byKey(const ValueKey('settings-search-query'));
+    await tester.enterText(input, 'store region');
+    await tester.pumpAndSettle();
+    expect(find.widgetWithText(ListTile, 'Store region'), findsNWidgets(2));
+    await tester.enterText(input, 'qobuz region');
+    await tester.pumpAndSettle();
+    expect(find.text('Music sources › Qobuz'), findsOneWidget);
+    await tester.testTextInput.receiveAction(TextInputAction.done);
+    await tester.pumpAndSettle();
+    expect(
+      tester
+          .widget<PluginSettingsScreen>(find.byType(PluginSettingsScreen))
+          .plugin
+          .id,
+      'qobuz',
+    );
+    expect(find.text('Store region').hitTestable(), findsOneWidget);
+  });
+
+  for (final (width, height, kiosk) in [
+    (1180, 930, false),
+    (1024, 600, true),
+    (390, 844, false),
+  ]) {
+    testWidgets('settings destinations follow capabilities at $width', (
+      tester,
+    ) async {
+      final proxy = _Proxy({'enabled': true, 'catalog_browsing': true})
+        ..storage = {'folders': true, 'devices': true}
+        ..meter = {'levels': true, 'spectrum': true};
+      final container = await _container(
+        proxy,
+        _CatalogApi(_catalog()),
+        box: FakeBox(),
+        kioskLaunch: kiosk,
+        localDisplay: kiosk,
+        name: 'Living room',
+        settings: _serverSettings(details: true, storage: true, queue: true),
+      );
+      await _screen(
+        tester,
+        container,
+        size: Size(width.toDouble(), height.toDouble()),
+        initial: SettingsDestination.overview,
+      );
+      final nav = SettingsNavigation.maybeOf(
+        tester.element(find.byType(SettingsOverview)),
+      )!;
+      List<String> group(String name) => [
+        for (final item in nav.entries)
+          if (item.group == name) item.title,
+      ];
+      expect(group('Listening'), [
+        'Music sources',
+        'Playback queue',
+        'Audio output',
+        'HiFi control',
+      ]);
+      expect(group('Streamer'), [
+        'General',
+        'Network',
+        'Drives & shares',
+        'Power & restart',
+        'Expert settings',
+      ]);
+      expect(group('Maintenance'), isEmpty);
+      final bar = find.byType(SettingsTopBar);
+      expect(
+        find.descendant(of: bar, matching: find.text('Living room')),
+        findsNothing,
+      );
+      expect(
+        find.bySemanticsLabel('Living room, Server online'),
+        findsOneWidget,
+      );
+      final dot = find.byKey(const ValueKey('settings-connection-status'));
+      expect(tester.getSize(dot), const Size.square(8));
+      final back = tester.getRect(find.byKey(const ValueKey('settings-back')));
+      final search = tester.getRect(
+        find.byKey(const ValueKey('settings-search')),
+      );
+      final status = tester.getRect(dot);
+      final right = tester.getRect(bar).right - browseToolbarPadding.right;
+      expect(back.topLeft, const Offset(6, 2));
+      expect(search.center.dy, back.center.dy);
+      expect(search.right, right - browseToolbarStatusWidth);
+      expect(
+        status.center,
+        Offset(right - browseToolbarStatusWidth / 2, back.center.dy),
+      );
+      final frame = tester.getRect(
+        find.byKey(const ValueKey('settings-tile-server')),
+      );
+      expect(frame.right, status.right);
+      expect(
+        frame.left - tester.getRect(bar).left,
+        tester.getRect(bar).right - status.right,
+      );
+      expect(
+        tester.widget<Text>(find.text('Streamer')).style,
+        KalinkaTextStyles.settingsHeading,
+      );
+      if (nav.wide) {
+        expect(
+          tester.widget<Text>(find.text('STREAMER')).style,
+          KalinkaTextStyles.sectionHeaderMuted,
+        );
+        final last = find.byKey(const ValueKey('settings-nav-expert'));
+        expect(tester.getBottomLeft(last).dy, lessThanOrEqualTo(height));
+        final lastTile = find.byKey(const ValueKey('settings-tile-expert'));
+        expect(tester.getBottomLeft(lastTile).dy, lessThanOrEqualTo(height));
+      } else {
+        final menu = tester.getRect(
+          find.byKey(const ValueKey('settings-sections')),
+        );
+        expect(menu.left - back.right, 12);
+      }
+      if (captures != null) {
+        await _captureWindow(tester, '$captures/settings-groups-$width.png');
+      }
+
+      await _navigate(tester, 'queue');
+      expect(find.text('Keep playing'), findsOneWidget);
+      await tester.tap(find.byType(SettingsToggle));
+      await tester.pumpAndSettle();
+      expect(container.read(settingsProvider).stagedChanges, {
+        'base_config.queue.keep_playing': false,
+      });
+
+      await _navigate(tester, 'server');
+      expect(
+        tester.widget<Text>(find.text('Streamer details')).style,
+        KalinkaTextStyles.settingsHeading,
+      );
+      expect(find.text('Keep playing'), findsNothing);
+      expect(find.text('Mount USB drives automatically'), findsNothing);
+      expect(find.text('Time zone'), findsOneWidget);
+      expect(find.text('Future setting'), findsOneWidget);
+      expect(find.text('Diagnostics'), findsOneWidget);
+      expect(find.text('Software updates'), findsOneWidget);
+      expect(
+        find.text('Streamer dashboard'),
+        kiosk ? findsNothing : findsOneWidget,
+      );
+      expect(
+        find.widgetWithText(SettingsActionRow, 'Download server logs'),
+        findsOneWidget,
+      );
+      await _navigate(tester, 'power');
+      expect(find.text('Restart Kalinka'), findsOneWidget);
+      expect(find.text('Restart streamer'), findsOneWidget);
+      expect(find.text('Power off streamer'), findsOneWidget);
+      expect(container.read(settingsProvider).stagedChanges, {
+        'base_config.queue.keep_playing': false,
+      });
+      if (kiosk) {
+        container.read(settingsProvider.notifier).discardAll();
+        await tester.pumpAndSettle();
+        await _openDisplaySettings(tester);
+        expect(find.text('Time format'), findsOneWidget);
+        expect(find.text('Now Playing shows'), findsOneWidget);
+        expect(find.text('On-screen keyboard'), findsOneWidget);
+        if (captures != null) {
+          await _captureWindow(tester, '$captures/settings-kiosk-display.png');
+        }
+      }
+      expect(tester.takeException(), isNull);
+    });
+  }
+
+  for (final (width, scale, paired) in [
+    (1180.0, 1.0, true),
+    (390.0, 1.0, true),
+    (320.0, 1.0, false),
+    (390.0, 2.0, false),
+  ]) {
+    testWidgets('Overview groups three and five tiles at $width / $scale', (
+      tester,
+    ) async {
+      final proxy = _Proxy({'enabled': true, 'catalog_browsing': true})
+        ..storage = {'folders': true, 'devices': true};
+      final container = await _container(
+        proxy,
+        _CatalogApi(_catalog()),
+        box: FakeBox(),
+        kioskLaunch: true,
+        name: 'Living room',
+        settings: _serverSettings(details: true),
+      );
+      await _screen(
+        tester,
+        container,
+        size: Size(width, 960),
+        scale: scale,
+        initial: SettingsDestination.overview,
+      );
+      Rect tile(String name) =>
+          tester.getRect(find.byKey(ValueKey('settings-tile-$name')));
+      final lead = tile('sources');
+      final pairs = [
+        (tile('output'), tile('devices')),
+        (tile('network'), tile('drives')),
+        (tile('power'), tile('expert')),
+      ];
+      expect(lead.bottom, lessThan(tile('devices').top));
+      expect(tile('server').width, lead.width);
+      expect(tile('server').bottom, lessThan(tile('network').top));
+      expect(tile('drives').bottom, lessThan(tile('power').top));
+      for (final (left, right) in pairs) {
+        expect(left.left, lead.left);
+        expect(right.right, closeTo(lead.right, 0.01));
+        expect(left.width, right.width);
+        if (paired) {
+          expect(left.right, lessThan(right.left));
+          expect(left.top, right.top);
+          expect(left.bottom, right.bottom);
+        } else {
+          expect(left.width, lead.width);
+          expect(left.bottom, lessThan(right.top));
+        }
+      }
+      expect(tester.takeException(), isNull);
+      if (captures != null && scale == 1) {
+        await _captureWindow(tester, '$captures/overview-${width.toInt()}.png');
+      }
+    });
+  }
+
+  testWidgets(
+    'Overview, search and Expert settings share responsive navigation',
+    (tester) async {
+      final container = await _container(
+        _Proxy({'enabled': true, 'catalog_browsing': true}),
+        _CatalogApi(_catalog()),
+        kioskLaunch: true,
+        name: 'Living room',
+        settings: _serverSettings(details: true),
+      );
+      await _screen(
+        tester,
+        container,
+        size: const Size(1180, 830),
+        initial: SettingsDestination.overview,
+      );
+      final sidebar = find.byKey(const ValueKey('settings-sidebar'));
+      final expert = find.byKey(const ValueKey('settings-nav-expert'));
+      expect(sidebar, findsOneWidget);
+      expect(
+        tester.getTopLeft(expert).dy,
+        greaterThan(
+          tester
+              .getTopLeft(find.byKey(const ValueKey('settings-nav-power')))
+              .dy,
+        ),
+      );
+      final details = find.byKey(const ValueKey('settings-tile-server'));
+      expect(details, findsOneWidget);
+      if (captures != null) {
+        await _captureWindow(tester, '$captures/overview.png');
+      }
+      await tester.tap(details);
+      await tester.pumpAndSettle();
+      expect(find.text('General'), findsNWidgets(2));
+      expect(find.text('Streamer details'), findsOneWidget);
+      if (captures != null) {
+        await _captureWindow(tester, '$captures/streamer-details.png');
+      }
+      final heading = find.text('Streamer details');
+      final original = tester.getRect(heading);
+      await tester.tap(find.byKey(const ValueKey('settings-search')));
+      await tester.pumpAndSettle();
+      await tester.enterText(
+        find.byKey(const ValueKey('settings-search-query')),
+        'Streamer details',
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.widgetWithText(ListTile, 'Streamer details'));
+      await tester.pumpAndSettle();
+      final active = find.ancestor(
+        of: heading,
+        matching: find.byWidgetPredicate(
+          (w) => w is SettingsHighlight && w.active,
+        ),
+      );
+      expect(active, findsOneWidget);
+      final outline = find.descendant(
+        of: active,
+        matching: find.byType(DecoratedBox),
+      );
+      expect(
+        tester.getRect(outline),
+        const EdgeInsets.symmetric(
+          horizontal: 8,
+          vertical: 6,
+        ).inflateRect(original),
+      );
+      if (captures != null) {
+        await _captureWindow(tester, '$captures/heading-highlight.png');
+      }
+      await tester.pump(SettingsHighlight.duration);
+      expect(active, findsNothing);
+      expect(tester.getRect(heading), original);
+
+      await tester.tap(find.byKey(const ValueKey('settings-search')));
+      await tester.pumpAndSettle();
+      for (final (query, label) in [
+        ('diagnostics', 'Diagnostics'),
+        ('software updates', 'Software updates'),
+        ('server logs', 'Download server logs'),
+        ('this display', 'This display'),
+        ('pixel shift', 'Pixel shift'),
+      ]) {
+        await tester.enterText(find.byType(TextField).last, query);
+        await tester.pumpAndSettle();
+        expect(
+          find.widgetWithText(ListTile, label),
+          findsOneWidget,
+          reason: query,
+        );
+      }
+      await tester.enterText(find.byType(TextField).last, 'expert');
+      await tester.pumpAndSettle();
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+      await tester.pumpAndSettle();
+      expect(find.text('Expert settings'), findsNWidgets(2));
+      await tester.binding.setSurfaceSize(const Size(390, 844));
+      await tester.pumpAndSettle();
+      expect(sidebar, findsNothing);
+      final menu = find.byKey(const ValueKey('settings-sections'));
+      expect(menu, findsOneWidget);
+      await tester.tap(menu);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Overview').last);
+      await tester.pumpAndSettle();
+      expect(details, findsOneWidget);
+      if (captures != null) await _captureWindow(tester, '$captures/phone.png');
+      expect(tester.takeException(), isNull);
+    },
+  );
 
   testWidgets(
     'keyboard and pixel shift preferences save locally without a server display',
@@ -829,8 +1401,7 @@ void main() {
         settings: _serverSettings(),
       );
       await _screen(tester, container);
-      await _tapTab(tester, PluginTab.server);
-      await _scrollToDisplay(tester);
+      await _openDisplaySettings(tester);
       final toggle = find.byKey(const ValueKey('on-screen-keyboard-setting'));
       await tester.ensureVisible(toggle);
       await tester.pumpAndSettle();
@@ -879,8 +1450,7 @@ void main() {
           ),
         );
         await _screen(tester, container);
-        await _tapTab(tester, PluginTab.server);
-        await _scrollToDisplay(tester);
+        await _openDisplaySettings(tester);
         expect(find.text('Pixel shift'), findsOneWidget);
         expect(find.text('On-screen keyboard'), findsOneWidget);
         expect(
@@ -919,8 +1489,7 @@ void main() {
             scale: scale,
             disableAnimations: true,
           );
-          await _tapTab(tester, PluginTab.server);
-          await _scrollToDisplay(tester);
+          await _openDisplaySettings(tester);
           final kiosk = find.byKey(const ValueKey('display-kiosk-seconds'));
           final blank = find.byKey(const ValueKey('display-blank-seconds'));
           expect(
@@ -1034,8 +1603,7 @@ void main() {
             settings: _serverSettings(),
           );
           await _screen(tester, container);
-          await _tapTab(tester, PluginTab.server);
-          await _scrollToDisplay(tester);
+          await _openDisplaySettings(tester);
           final format = find.byKey(const ValueKey('display-time-format'));
           Finder segment(String label) =>
               find.descendant(of: format, matching: find.text(label));
@@ -1097,8 +1665,7 @@ void main() {
           settings: _serverSettings(),
         );
         await _screen(tester, container, size: size, scale: scale);
-        await _tapTab(tester, PluginTab.server);
-        await _scrollToDisplay(tester);
+        await _openDisplaySettings(tester);
         final format = tester.getRect(
           find.byKey(const ValueKey('display-time-format')),
         );
@@ -1143,8 +1710,7 @@ void main() {
         ),
       );
       await _screen(tester, container, size: const Size(1024, 600));
-      await _tapTab(tester, PluginTab.server);
-      await _scrollToDisplay(tester);
+      await _openDisplaySettings(tester);
       double top(String label) => tester.getRect(find.text(label)).top;
       expect(top('Blank screen after'), lessThan(top('Time format')));
       expect(top('Time format'), lessThan(top('Pixel shift')));
@@ -1163,25 +1729,21 @@ void main() {
           ),
         );
         await _screen(tester, container);
-        await _tapTab(tester, PluginTab.server);
-        expect(find.text('MANAGEMENT', skipOffstage: false), findsOneWidget);
-        final shown = kioskLaunch ? findsOneWidget : findsNothing;
-        for (final text in [
-          'THIS DISPLAY',
-          'For the screen you are using now and its now-playing display.',
-          'Time format',
-          'On-screen keyboard',
-          'Pixel shift',
-          'Return to now playing',
-        ]) {
-          expect(find.text(text, skipOffstage: false), shown, reason: text);
-        }
+        await _navigate(tester, 'server');
+        expect(
+          find.text('This display'),
+          kioskLaunch ? findsOneWidget : findsNothing,
+        );
         if (kioskLaunch) {
-          await _scrollToDisplay(tester);
-          expect(
-            tester.getRect(find.text('THIS DISPLAY')).top,
-            lessThan(tester.getRect(find.text('Time format')).top),
-          );
+          for (final text in [
+            'These preferences apply only to this screen.',
+            'Time format',
+            'On-screen keyboard',
+            'Pixel shift',
+            'Return to now playing',
+          ]) {
+            expect(find.text(text), findsOneWidget, reason: text);
+          }
         }
         expect(tester.takeException(), isNull);
       });
@@ -1359,7 +1921,7 @@ void main() {
         settings: _serverSettings(details: true),
       );
       await _screen(tester, container);
-      await _tapTab(tester, PluginTab.server);
+      await _navigate(tester, 'server');
       await container.read(serverUpdateProvider.future);
       await tester.pumpAndSettle();
       final card = find.byKey(const ValueKey('server-software-updates'));
@@ -1390,59 +1952,51 @@ void main() {
     },
   );
 
-  testWidgets('Storage opens Drives & shares on a server that lists them', (
-    tester,
-  ) async {
-    final proxy = _Proxy({'enabled': true, 'catalog_browsing': true})
-      ..storage = {'folders': true, 'devices': true};
-    final container = await _container(
-      proxy,
-      _CatalogApi(_catalog()),
-      settings: _serverSettings(storage: true),
-    );
-    await _screen(tester, container);
-    await _tapTab(tester, PluginTab.server);
-
-    final row = find.byKey(const ValueKey('drives-and-shares'));
-    await tester.ensureVisible(row);
-    await tester.pumpAndSettle();
-    // Inside the Storage card, after its own settings.
-    expect(
-      tester.getRect(row).top,
-      greaterThan(
+  testWidgets(
+    'Drives & shares combines storage preferences and the live list',
+    (tester) async {
+      final proxy = _Proxy({'enabled': true, 'catalog_browsing': true})
+        ..storage = {'folders': true, 'devices': true};
+      final container = await _container(
+        proxy,
+        _CatalogApi(_catalog()),
+        settings: _serverSettings(storage: true),
+      );
+      await _screen(tester, container);
+      await _navigate(tester, 'drives');
+      expect(
         tester.getRect(find.text('Mount USB drives automatically')).top,
-      ),
-    );
-    await tester.tap(row);
-    await tester.pumpAndSettle();
-
-    expect(find.byType(DrivesAndSharesScreen), findsOneWidget);
-    expect(find.text('Internal storage'), findsOneWidget);
-    await tester.tap(find.byTooltip('Back').last);
-    await tester.pumpAndSettle();
-    expect(find.byType(DrivesAndSharesScreen), findsNothing);
-    expect(tester.takeException(), isNull);
-  });
-
-  testWidgets('Storage offers no Drives & shares on an older server', (
-    tester,
-  ) async {
-    final proxy = _Proxy({'enabled': true, 'catalog_browsing': true})
-      ..storage = {'folders': true};
-    final container = await _container(
-      proxy,
-      _CatalogApi(_catalog()),
-      settings: _serverSettings(storage: true),
-    );
-    await _screen(tester, container);
-    await _tapTab(tester, PluginTab.server);
-
-    expect(find.text('Mount USB drives automatically'), findsOneWidget);
-    expect(find.byKey(const ValueKey('drives-and-shares')), findsNothing);
-  });
+        lessThan(tester.getRect(find.text('Internal storage')).top),
+      );
+      expect(find.byType(DrivesAndSharesScreen), findsOneWidget);
+      expect(find.text('Internal storage'), findsOneWidget);
+      await tester.tap(find.byTooltip('Back').last);
+      await tester.pumpAndSettle();
+      expect(find.byType(DrivesAndSharesScreen), findsNothing);
+      expect(tester.takeException(), isNull);
+    },
+  );
 
   testWidgets(
-    'Streamer orders sections and edits the name from the server card',
+    'Drives & shares keeps only storage preferences on an older server',
+    (tester) async {
+      final proxy = _Proxy({'enabled': true, 'catalog_browsing': true})
+        ..storage = {'folders': true};
+      final container = await _container(
+        proxy,
+        _CatalogApi(_catalog()),
+        settings: _serverSettings(storage: true),
+      );
+      await _screen(tester, container);
+      await _navigate(tester, 'drives');
+
+      expect(find.text('Mount USB drives automatically'), findsOneWidget);
+      expect(find.byType(DrivesAndSharesScreen), findsNothing);
+    },
+  );
+
+  testWidgets(
+    'General includes streamer details, time zone, updates and diagnostics',
     (tester) async {
       final container = await _container(
         _Proxy({'enabled': true, 'catalog_browsing': true}),
@@ -1468,6 +2022,10 @@ void main() {
       expect(find.byTooltip('Edit server name'), findsOneWidget);
       expect(find.text('Service name'), findsNothing);
       expect(find.text('Automatic updates'), findsOneWidget);
+      expect(find.text('Diagnostics'), findsOneWidget);
+      expect(find.text('Streamer dashboard'), findsOneWidget);
+      expect(find.text('Download server logs'), findsOneWidget);
+      expect(find.text('Time zone'), findsOneWidget);
       expect(find.text('Detailed service information.'), findsNothing);
       expect(find.text('Maintenance'), findsNothing);
       expect(find.text('System details'), findsNothing);
@@ -1475,29 +2033,15 @@ void main() {
       expect(find.byType(BreadcrumbCrumb), findsNothing);
       for (final label in [
         'Restart Kalinka',
-        'Streamer dashboard',
         'Restart streamer',
         'Power off streamer',
-        'Download server logs',
       ]) {
-        expect(find.text(label), findsOneWidget);
+        expect(find.text(label), findsNothing);
       }
-      // Expert is the tab's own switch, not a page of its own.
+      // Expert settings now has its own destination.
       expect(find.text('Advanced settings'), findsNothing);
-      expect(find.byKey(const ValueKey('expert-mode-toggle')), findsOneWidget);
+      expect(find.byKey(const ValueKey('expert-mode-toggle')), findsNothing);
       final summary = find.byKey(const ValueKey('server-summary'));
-      final summaryRect = tester.getRect(summary);
-      expect(
-        summaryRect.bottom,
-        lessThan(tester.getRect(find.text('MANAGEMENT')).top),
-      );
-      final headings = ['SERVER', 'SOFTWARE UPDATES', 'MANAGEMENT', 'SUPPORT'];
-      for (var i = 1; i < headings.length; i++) {
-        expect(
-          tester.getRect(find.text(headings[i - 1])).bottom,
-          lessThan(tester.getRect(find.text(headings[i])).top),
-        );
-      }
       expect(
         find.descendant(of: summary, matching: find.text('RPi 4B')),
         findsOneWidget,
@@ -1506,12 +2050,20 @@ void main() {
         find.descendant(of: summary, matching: find.byType(TextField)),
         findsNothing,
       );
+      await tester.binding.setSurfaceSize(const Size(400, 380));
+      await tester.pumpAndSettle();
+      final summaryRect = tester.getRect(summary);
       final titleBar = find.byType(SettingsTopBar).last;
       final barRect = tester.getRect(titleBar);
       final card = tester.widget<Container>(
         find.descendant(of: summary, matching: find.byType(Container)).first,
       );
-      expect(card.margin, const EdgeInsets.fromLTRB(20, 0, 20, 12));
+      final inset =
+          barRect.right -
+          tester
+              .getRect(find.byKey(const ValueKey('settings-connection-status')))
+              .right;
+      expect(card.margin, EdgeInsets.fromLTRB(inset, 0, inset, 12));
       await tester.drag(
         find.byKey(const ValueKey('catalog-scroll')),
         const Offset(0, -180),
@@ -1519,6 +2071,8 @@ void main() {
       await tester.pumpAndSettle();
       expect(tester.getRect(summary).top, lessThan(summaryRect.top));
       expect(tester.getRect(titleBar), barRect);
+      await tester.binding.setSurfaceSize(const Size(400, 700));
+      await _navigate(tester, 'power');
       await tester.ensureVisible(find.text('Restart streamer'));
       await tester.pumpAndSettle();
       await tester.tap(find.text('Restart streamer'));
@@ -1526,6 +2080,7 @@ void main() {
       expect(find.text('Restart streamer?'), findsOneWidget);
       await tester.tap(find.text('Cancel'));
       await tester.pumpAndSettle();
+      await _navigate(tester, 'server');
       await tester.ensureVisible(find.byTooltip('Edit server name'));
       await tester.pumpAndSettle();
       await tester.tap(find.byTooltip('Edit server name'));
@@ -1599,19 +2154,20 @@ void main() {
         );
         await _screen(tester, container);
         // A loading spinner never settles, so only advance frames for this case.
-        final tab = find.byKey(const ValueKey('catalog-tab-server'));
-        await tester.ensureVisible(tab);
-        await tester.pump();
-        await tester.tap(tab);
-        await tester.pump();
+        await _navigate(tester, 'server', settle: false);
         await container.read(boxControlProvider.future);
         await tester.pump();
         expect(find.text('Server address'), findsOneWidget);
         expect(find.text('Server version'), findsOneWidget);
-        expect(find.text('Restart Kalinka'), findsOneWidget);
-        expect(find.text('Power off streamer'), findsOneWidget);
         expect(find.text('Retry'), loading ? findsNothing : findsOneWidget);
         expect(find.byTooltip('Edit server name'), findsNothing);
+        // While loading, the details screen still has an animated spinner.
+        tester
+            .state<PluginCatalogScreenState>(find.byType(PluginCatalogScreen))
+            .select(SettingsDestination.power);
+        await tester.pumpAndSettle();
+        expect(find.text('Restart Kalinka'), findsOneWidget);
+        expect(find.text('Power off streamer'), findsOneWidget);
         expect(tester.takeException(), isNull);
       },
     );
@@ -1999,12 +2555,14 @@ void main() {
           tester.getRect(find.descendant(of: bar, matching: finder));
       final revert = rectOf(_revert);
       final apply = rectOf(_apply);
-      final expert = rectOf(find.byKey(const ValueKey('expert-mode-toggle')));
-      final title = rectOf(find.text('Settings'));
-      // Ahead of every other control in the bar, after the title.
-      expect(revert.left, greaterThanOrEqualTo(title.right));
+      final search = rectOf(find.byKey(const ValueKey('settings-search')));
+      expect(
+        search.right,
+        width - browseToolbarPadding.right - browseToolbarStatusWidth,
+      );
+      expect(find.byKey(const ValueKey('expert-mode-toggle')), findsNothing);
       expect(revert.right, lessThanOrEqualTo(apply.left));
-      expect(apply.right, lessThanOrEqualTo(expert.left));
+      expect(revert.top, greaterThanOrEqualTo(tester.getTopLeft(bar).dy));
       final labels = [find.text('Revert'), find.text('Apply')];
       for (final label in labels) {
         expect(
@@ -2020,7 +2578,7 @@ void main() {
   }
 
   testWidgets(
-    'beside the rail Revert and Apply come before Expert in the tabs',
+    'beside the rail the toolbar keeps edits and Expert is last in the sidebar',
     (tester) async {
       final container = await _container(
         _Proxy({'enabled': true, 'catalog_browsing': true}),
@@ -2036,16 +2594,24 @@ void main() {
         showBack: false,
       );
       await _tapTab(tester, PluginTab.server);
-      expect(find.byType(SettingsTopBar), findsNothing);
-      final tabs = find.byKey(const ValueKey('catalog-tabs'));
-      Rect rectOf(Finder finder) =>
-          tester.getRect(find.descendant(of: tabs, matching: finder));
-      final streamer = rectOf(find.byKey(const ValueKey('catalog-tab-server')));
-      final revert = rectOf(_revert);
-      final apply = rectOf(_apply);
-      final expert = rectOf(find.byKey(const ValueKey('expert-mode-toggle')));
-      expect(revert.left, greaterThanOrEqualTo(streamer.right));
-      expect(apply.right, lessThanOrEqualTo(expert.left));
+      expect(find.byType(SettingsTopBar), findsOneWidget);
+      final rail = find.byKey(const ValueKey('settings-sidebar'));
+      final expert = find.byKey(const ValueKey('settings-nav-expert'));
+      expect(tester.getRect(rail).contains(tester.getCenter(expert)), isTrue);
+      expect(
+        tester.getTopLeft(expert).dy,
+        greaterThan(
+          tester
+              .getTopLeft(find.byKey(const ValueKey('settings-nav-power')))
+              .dy,
+        ),
+      );
+      expect(
+        tester
+            .getRect(find.byType(SettingsTopBar))
+            .contains(tester.getCenter(_apply)),
+        isTrue,
+      );
       if (captures != null) {
         await _captureWindow(tester, '$captures/settings-rail-tabs.png');
       }
@@ -2094,7 +2660,7 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('Done'));
     await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const ValueKey('expert-mode-toggle')));
+    await _navigate(tester, 'expert');
     await tester.pumpAndSettle();
     await tester.enterText(
       _onPage<ExpertSettingsScreen>(find.byType(TextField)).first,
@@ -2123,7 +2689,7 @@ void main() {
     await tester.enterText(timeout, '60');
     await tester.testTextInput.receiveAction(TextInputAction.done);
     await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const ValueKey('expert-mode-toggle')));
+    await _navigate(tester, 'server');
     await tester.pumpAndSettle();
     expect(find.byType(ExpertSettingsScreen), findsNothing);
     expect(find.text('Auto power on'), findsNothing);
@@ -2137,6 +2703,10 @@ void main() {
     });
     await tester.binding.handlePopRoute();
     await tester.pumpAndSettle();
+    if (find.byType(SettingsOverview).evaluate().isNotEmpty) {
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+    }
     expect(find.text('Apply your changes?'), findsOneWidget);
     await tester.tap(_dialogDiscard);
     await tester.pumpAndSettle();
@@ -2196,22 +2766,62 @@ void main() {
         scale: scale,
         disableAnimations: true,
       );
-      await _tapTab(tester, PluginTab.server);
-      for (final label in [
-        'Server address',
-        'Server version',
-        'Power off streamer',
-        'Listening room',
-        'Automatic updates',
+      for (final (destination, label) in [
+        ('power', 'Power off streamer'),
+        ('server', 'Automatic updates'),
+        ('server', 'Server address'),
+        ('server', 'Server version'),
+        ('server', 'Listening room'),
       ]) {
-        await tester.ensureVisible(find.text(label));
+        await _navigate(tester, destination);
+        if (captures != null && label == 'Automatic updates') {
+          await _captureWindow(
+            tester,
+            '$captures/general-${size.width.toInt()}.png',
+          );
+        }
+        final visible = find.descendant(
+          of: find.byType(ServerSettingsBody),
+          matching: find.text(label),
+        );
+        await tester.ensureVisible(visible);
         await tester.pumpAndSettle();
-        expect(find.text(label).hitTestable(), findsOneWidget);
+        expect(visible.hitTestable(), findsOneWidget);
         expect(tester.takeException(), isNull);
       }
-      await tester.ensureVisible(find.byTooltip('Edit server name'));
+      final summary = find.byKey(const ValueKey('server-summary'));
+      final rename = find.descendant(
+        of: summary,
+        matching: find.widgetWithText(KalinkaButton, 'Rename'),
+      );
+      await tester.ensureVisible(rename);
       await tester.pumpAndSettle();
-      await tester.tap(find.byTooltip('Edit server name'));
+      final action = tester.getRect(rename);
+      final status = tester.getRect(
+        find.byKey(const ValueKey('settings-connection-status')),
+      );
+      expect(action.right, status.right - 16);
+      final name = tester.getRect(find.text('Listening room'));
+      final address = tester.getRect(find.text('Server address'));
+      expect(name.left, address.left);
+      if (scale == 1) {
+        expect(action.top, tester.getRect(summary).top + 16);
+        expect(action.top, name.top);
+        expect(name.right, lessThan(action.left));
+      } else {
+        expect(action.top, greaterThan(name.bottom));
+      }
+      expect(action.bottom, lessThan(address.top));
+      final heading = tester.getRect(find.text('Streamer details'));
+      expect(
+        heading.left - tester.getRect(find.byType(SettingsTopBar)).left,
+        size.width - status.right,
+      );
+      expect(
+        tester.widget<KalinkaButton>(rename).variant,
+        KalinkaButtonVariant.neutral,
+      );
+      await tester.tap(rename);
       await tester.pumpAndSettle();
       tester.view.viewInsets = FakeViewPadding(
         bottom: size.height < 500 ? 140 : 300,
@@ -2249,13 +2859,12 @@ void main() {
         settings: _serverSettings(),
       );
       await _screen(tester, container);
-      await _tapTab(tester, PluginTab.server);
-      expect(find.text('Restart Kalinka'), findsOneWidget);
-      expect(find.text('Now-playing display'), findsNothing);
-      for (final (label, icon, navigates) in [
-        ('Restart Kalinka', Icons.restart_alt, false),
-        ('Download server logs', Icons.description_outlined, true),
+      for (final (destination, label, icon) in [
+        ('power', 'Restart Kalinka', Icons.restart_alt),
+        ('server', 'Download server logs', Icons.description_outlined),
       ]) {
+        await _navigate(tester, destination);
+        expect(find.text('Now-playing display'), findsNothing);
         final text = find.text(label);
         final row = find.ancestor(
           of: text,
@@ -2268,15 +2877,15 @@ void main() {
         );
         expect(
           find.descendant(of: row, matching: find.byIcon(Icons.chevron_right)),
-          navigates ? findsOneWidget : findsNothing,
+          findsNothing,
         );
       }
       // Expert swaps the tab's body for the flat list, and back.
-      await tester.tap(find.byKey(const ValueKey('expert-mode-toggle')));
+      await _navigate(tester, 'expert');
       await tester.pumpAndSettle();
       expect(find.byType(ExpertSettingsScreen), findsOneWidget);
       expect(find.byType(ServerSettingsBody), findsNothing);
-      await tester.tap(find.byKey(const ValueKey('expert-mode-toggle')));
+      await _navigate(tester, 'server');
       await tester.pumpAndSettle();
       expect(find.byType(ServerSettingsBody), findsOneWidget);
       expect(tester.takeException(), isNull);
@@ -2342,19 +2951,11 @@ void main() {
       _CatalogApi(_catalog()),
     );
     await _screen(tester, container);
-    final tabStyle = DefaultTextStyle.of(
-      tester.element(find.text('MUSIC SOURCES')),
-    ).style;
-    expect(tabStyle.fontFamily, KalinkaFonts.monoFamily);
+    final tabStyle = tester.widget<Text>(find.text('Music sources')).style!;
+    expect(tabStyle.fontFamily, KalinkaFonts.displayFamily);
     expect(
-      tabStyle.letterSpacing,
-      KalinkaTextStyles.sectionLabel.letterSpacing,
-    );
-    expect(tabStyle.color, KalinkaColors.textPrimary);
-    // Section names are set as the shelves over tracks and albums.
-    expect(
-      _headingSpans(tester, 'MORE SOURCES').first.style,
-      KalinkaTextStyles.sectionLabel.copyWith(color: KalinkaColors.textPrimary),
+      _headingSpans(tester, 'More sources').first.style,
+      KalinkaTextStyles.settingsHeading,
     );
     final row = find.byKey(const ValueKey('plugin-jamendo'));
     final text = tester
@@ -2396,50 +2997,38 @@ void main() {
       await tester.binding.setSurfaceSize(const Size(375, 812));
       await tester.pumpAndSettle();
       _expectTab(tester, PluginTab.server);
-      final strip = tester.getRect(find.byKey(const ValueKey('catalog-tabs')));
-      for (final option in PluginTab.values) {
-        final button = find.byKey(ValueKey('catalog-tab-${option.name}'));
-        final tab = tester.getRect(button);
-        expect(tab.left, greaterThanOrEqualTo(strip.left));
-        expect(tab.right, lessThanOrEqualTo(strip.right));
-        expect(button.hitTestable(), findsOneWidget);
-      }
+      expect(find.byKey(const ValueKey('settings-sidebar')), findsNothing);
+      expect(
+        find.byKey(const ValueKey('settings-sections')).hitTestable(),
+        findsOneWidget,
+      );
+      await _tapTab(tester, PluginTab.devices);
+      _expectTab(tester, PluginTab.devices);
       expect(tester.takeException(), isNull);
     },
   );
 
-  testWidgets('tabs underline only the selected section in berry', (
+  testWidgets('the sidebar follows the active settings section', (
     tester,
   ) async {
     final container = await _container(
       _Proxy({'enabled': true, 'catalog_browsing': true}),
       _CatalogApi(_catalog()),
     );
-    await _screen(tester, container);
+    await _screen(tester, container, size: const Size(1000, 920));
     _expectTab(tester, PluginTab.sources);
-    // Updates head each list rather than having a tab of their own.
-    expect(find.text('UPDATES'), findsNothing);
     expect(find.byType(ChoiceChip), findsNothing);
-    // Only the selected tab has an underline; the strip has no divider.
-    final tabs = tester.getRect(find.byKey(const ValueKey('catalog-tabs')));
-    expect(tabs.height, 48);
-    final hifi = tester.getRect(
-      find.byKey(const ValueKey('catalog-tab-devices')),
+    final sidebar = tester.getRect(
+      find.byKey(const ValueKey('settings-sidebar')),
     );
-    final sources = tester.getRect(
-      find.byKey(const ValueKey('catalog-tab-sources')),
-    );
-    // From the content's inset, an even gap apart.
-    final server = tester.getRect(
-      find.byKey(const ValueKey('catalog-tab-server')),
-    );
-    expect(sources.left, closeTo(tabs.left + 12, 0.1));
-    expect(server.left - hifi.right, closeTo(hifi.left - sources.right, 0.1));
-    expect(server.right, closeTo(tabs.right - 20, 0.1));
-    expect(hifi.width / 12, closeTo(sources.width / 13, 0.1));
+    expect(sidebar.right, tester.getTopLeft(find.byType(SettingsTopBar)).dx);
     expect(
-      tester.getRect(find.byKey(const ValueKey('catalog-tab-sources'))).bottom,
-      tabs.bottom,
+      tester.getTopLeft(find.byKey(const ValueKey('settings-nav-sources'))).dy,
+      lessThan(
+        tester
+            .getTopLeft(find.byKey(const ValueKey('settings-nav-devices')))
+            .dy,
+      ),
     );
     for (final tab in [
       PluginTab.devices,
@@ -2463,7 +3052,10 @@ void main() {
         expect(description, findsNothing);
       }
       expect(find.byType(PageBanner), findsNothing);
-      expect(find.text('HIFI CONTROL'), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey('settings-nav-devices')),
+        findsOneWidget,
+      );
       expect(find.text('Settings'), findsOneWidget);
     }
     expect(tester.takeException(), isNull);
@@ -2498,26 +3090,26 @@ void main() {
         'qobuz',
         'spotify',
       ]);
-      expect(find.text('YOUR SOURCES · 3'), findsOneWidget);
-      expect(find.text('MORE SOURCES · 2'), findsOneWidget);
+      expect(find.text('Your sources · 3'), findsOneWidget);
+      expect(find.text('More sources · 2'), findsOneWidget);
       expect(find.bySemanticsLabel('Your sources, 3'), findsOneWidget);
       expect(find.bySemanticsLabel('More sources, 2'), findsOneWidget);
       expect(
-        _headingSpans(tester, 'YOUR SOURCES · 3').last.style!.color,
+        _headingSpans(tester, 'Your sources · 3').last.style!.color,
         KalinkaColors.textMuted,
       );
       expect(
-        tester.getRect(find.textContaining('MORE SOURCES')).top,
+        tester.getRect(find.textContaining('More sources')).top,
         greaterThan(
           tester.getRect(find.byKey(const ValueKey('entry-upnp'))).bottom,
         ),
       );
       // The two sections stand further apart than rows do.
       final gap =
-          tester.getRect(find.textContaining('MORE SOURCES')).top -
+          tester.getRect(find.textContaining('More sources')).top -
           tester.getRect(find.byKey(const ValueKey('entry-upnp'))).bottom;
       expect(gap, greaterThanOrEqualTo(32));
-      // Every row ends in one chevron, installed or not.
+      // With installation unavailable, all rows point to a detail page.
       for (final id in ['jamendo', 'localfiles', 'upnp', 'qobuz', 'spotify']) {
         expect(
           find.descendant(
@@ -2541,6 +3133,48 @@ void main() {
       expect(tester.takeException(), isNull);
     },
   );
+
+  testWidgets('source and HiFi rows align status just before the chevron', (
+    tester,
+  ) async {
+    final container = await _container(
+      _Proxy({'enabled': true, 'catalog_browsing': true, 'installation': true}),
+      _CatalogApi(_catalog()),
+      live: _Live(
+        ModulesAndDevices(
+          inputModules: [
+            _module('localfiles'),
+            _module('jamendo', enabled: false, state: 'disabled'),
+          ],
+          devices: [
+            _module('musiccast'),
+            _module('dummydevice', enabled: false, state: 'disabled'),
+          ],
+        ),
+      ),
+    );
+    await _screen(tester, container, size: const Size(1250, 1000));
+    void check(String first, String second) {
+      double statusRight(String id) {
+        final row = find.byKey(ValueKey('plugin-$id'));
+        Rect rect(String key) => tester.getRect(
+          find.descendant(of: row, matching: find.byKey(ValueKey(key))),
+        );
+        final badge = rect('plugin-badge');
+        final chevron = rect('plugin-chevron');
+        expect(chevron.left - badge.right, closeTo(6, .1));
+        expect(badge.center.dy, closeTo(chevron.center.dy, .1));
+        expect(badge.left, greaterThan(tester.getCenter(row).dx));
+        return badge.right;
+      }
+
+      expect(statusRight(first), closeTo(statusRight(second), .1));
+    }
+
+    check('localfiles', 'jamendo');
+    await _tapTab(tester, PluginTab.devices);
+    check('musiccast', 'dummydevice');
+  });
 
   testWidgets('badges and what a plugin does come from the catalog', (
     tester,
@@ -2622,21 +3256,19 @@ void main() {
     );
     await _screen(tester, container, size: const Size(400, 1400));
     final row = find.byKey(const ValueKey('entry-qobuz'));
-    final chevron = find.descendant(
-      of: row,
-      matching: find.byIcon(Icons.chevron_right),
-    );
     final install = find.byKey(const ValueKey('plugin-install-qobuz'));
-    // The highlight takes in the whole row: the tile, Install and the
-    // chevron.
     final ink = tester.getRect(
-      find.ancestor(of: chevron, matching: find.byType(InkWell)).first,
+      find.descendant(of: row, matching: find.byType(InkWell)).first,
     );
     expect(ink.left, tester.getRect(row).left);
     expect(ink.right, tester.getRect(row).right);
     expect(ink.contains(tester.getRect(install).center), isTrue);
-    // The chevron opens About, like the rest of the row.
-    await tester.tap(chevron);
+    expect(
+      find.descendant(of: row, matching: find.byIcon(Icons.chevron_right)),
+      findsNothing,
+    );
+    // The name still opens About when the row ends with Install.
+    await tester.tap(find.descendant(of: row, matching: find.text('Qobuz')));
     await tester.pumpAndSettle();
     expect(find.byType(PluginAboutScreen), findsOneWidget);
     await tester.binding.handlePopRoute();
@@ -2714,7 +3346,7 @@ void main() {
         tester.getSize(find.byKey(const ValueKey('settings-back'))),
         const Size(48, 48),
       );
-      // A quiet sans-serif title above the uppercase tab navigation.
+      // The Settings menu stays sans serif above the page title.
       final bar = find.byType(SettingsTopBar);
       final title = tester.widget<Text>(
         find.descendant(of: bar, matching: find.text('Settings')),
@@ -2734,15 +3366,11 @@ void main() {
       );
       expect(find.byKey(const ValueKey('catalog-description')), findsNothing);
       expect(find.byType(PageBanner), findsNothing);
-      expect(find.text('Music sources'), findsNothing);
+      expect(find.text('Music sources'), findsOneWidget);
       expect(find.text('Settings'), findsOneWidget);
       expect(
-        tester.getRect(find.byKey(const ValueKey('catalog-tabs'))).top,
-        tester.getRect(bar).bottom,
-      );
-      expect(
-        tester.getRect(find.text('MORE SOURCES · 5')).top -
-            tester.getRect(find.byKey(const ValueKey('catalog-tabs'))).bottom,
+        tester.getRect(find.text('More sources · 5')).top -
+            tester.getRect(bar).bottom,
         24,
       );
       expect(find.byKey(const ValueKey('catalog-art')), findsNothing);
@@ -2799,214 +3427,135 @@ void main() {
     (const Size(320, 640), 320.0, 2.0),
     (const Size(483, 619), 1024.0, 1.8),
   ]) {
-    testWidgets(
-      'description scrolls away under a fixed title bar and pinned tabs at $size, '
-      'text scale $scale',
-      (tester) async {
-        final captureKey = GlobalKey();
-        final catalog = PluginCatalog(
-          status: 'available',
-          plugins: [
-            ..._catalog().plugins,
-            // Enough controls to exercise scrolling even on the wider panel.
-            for (var i = 0; i < 4; i++)
-              CatalogPlugin.fromJson({
-                'id': 'amplifier_$i',
-                'name': 'Amplifier $i',
-                'description': 'Control a compatible amplifier.',
-                'type': 'output_device',
-                'tier': 'official',
-                'maturity': 'stable',
-                'delivery': 'bundle',
-              }),
+    testWidgets('description scrolls under a fixed breadcrumb menu at $size, '
+        'text scale $scale', (tester) async {
+      final captureKey = GlobalKey();
+      final catalog = PluginCatalog(
+        status: 'available',
+        plugins: [
+          ..._catalog().plugins,
+          // Enough controls to exercise scrolling even on the wider panel.
+          for (var i = 0; i < 4; i++)
+            CatalogPlugin.fromJson({
+              'id': 'amplifier_$i',
+              'name': 'Amplifier $i',
+              'description': 'Control a compatible amplifier.',
+              'type': 'output_device',
+              'tier': 'official',
+              'maturity': 'stable',
+              'delivery': 'bundle',
+            }),
+        ],
+      );
+      final container = await _container(
+        _Proxy({
+            'enabled': true,
+            'catalog_browsing': true,
+            'update_checks': true,
+            'installation': true,
+          })
+          ..updateInfo = {
+            'current_version': '5.5.0',
+            'latest_version': '5.6.0',
+            'update_available': true,
+            'upgrade_supported': true,
+          },
+        _CatalogApi(catalog)
+          ..available = const [
+            PluginUpdate(pluginId: 'spotify', version: '0.4.0'),
+            PluginUpdate(pluginId: 'musiccast', version: '1.1.0'),
           ],
-        );
-        final container = await _container(
-          _Proxy({
-              'enabled': true,
-              'catalog_browsing': true,
-              'update_checks': true,
-              'installation': true,
-            })
-            ..updateInfo = {
-              'current_version': '5.5.0',
-              'latest_version': '5.6.0',
-              'update_available': true,
-              'upgrade_supported': true,
-            },
-          _CatalogApi(catalog)
-            ..available = const [
-              PluginUpdate(pluginId: 'spotify', version: '0.4.0'),
-              PluginUpdate(pluginId: 'musiccast', version: '1.1.0'),
-            ],
-          live: _Live(
-            ModulesAndDevices(
-              inputModules: [_module('spotify')],
-              devices: [_module('musiccast')],
-            ),
+        live: _Live(
+          ModulesAndDevices(
+            inputModules: [_module('spotify')],
+            devices: [_module('musiccast')],
           ),
-          name: 'A streamer with a long name',
-          settings: _serverSettings(details: true),
-        );
-        await _screen(
-          tester,
-          container,
-          size: size,
-          appWidth: appWidth,
-          scale: scale,
-          disableAnimations: scale > 1,
-          captureKey: captureKey,
-        );
-        expect(find.byKey(const ValueKey('catalog-description')), findsNothing);
-        await _tapTab(tester, PluginTab.devices);
-        final description = find.byKey(const ValueKey('catalog-description'));
-        final tabs = find.byKey(const ValueKey('catalog-tabs'));
-        final viewport = tester.getRect(
-          find.byKey(const ValueKey('catalog-scroll')),
-        );
-        final bar = tester.getRect(find.byType(SettingsTopBar));
-        final scroll = tester
-            .widget<CustomScrollView>(
-              find.byKey(const ValueKey('catalog-scroll')),
-            )
-            .controller!;
-        expect(bar.bottom, viewport.top);
-        expect(tester.getRect(tabs).top, viewport.top);
-        expect(tester.getRect(description).top, tester.getRect(tabs).bottom);
-        expect(find.byType(PageBanner), findsNothing);
-        final descriptionText = tester.widget<Text>(
-          find.descendant(of: description, matching: find.byType(Text)),
-        );
-        expect(descriptionText.maxLines, isNull);
-        expect(descriptionText.softWrap, isTrue);
-        expect(descriptionText.overflow, TextOverflow.clip);
+        ),
+        name: 'A streamer with a long name',
+        settings: _serverSettings(details: true),
+      );
+      await _screen(
+        tester,
+        container,
+        size: size,
+        appWidth: appWidth,
+        scale: scale,
+        disableAnimations: scale > 1,
+        captureKey: captureKey,
+      );
+      expect(find.byKey(const ValueKey('catalog-description')), findsNothing);
+      await _tapTab(tester, PluginTab.devices);
+      final description = find.byKey(const ValueKey('catalog-description'));
+      final tabs = find.byKey(const ValueKey('settings-sections'));
+      final viewport = tester.getRect(
+        find.byKey(const ValueKey('catalog-scroll')),
+      );
+      final bar = tester.getRect(find.byType(SettingsTopBar));
+      final scroll = tester
+          .widget<CustomScrollView>(
+            find.byKey(const ValueKey('catalog-scroll')),
+          )
+          .controller!;
+      expect(bar.bottom, viewport.top);
+      expect(tester.getRect(description).top, viewport.top);
+      expect(find.byType(PageBanner), findsNothing);
+      final descriptionText = tester.widget<Text>(
+        find.descendant(of: description, matching: find.byType(Text)),
+      );
+      expect(descriptionText.maxLines, isNull);
+      expect(descriptionText.softWrap, isTrue);
+      expect(descriptionText.overflow, TextOverflow.clip);
+      expect(tester.getSize(description).width, lessThanOrEqualTo(size.width));
+      final resting = tester.getRect(tabs);
+      for (final tab in PluginTab.values) {
+        await _tapTab(tester, tab);
+        _expectTab(tester, tab);
+        expect(tabs.hitTestable(), findsOneWidget);
+        expect(tester.takeException(), isNull);
+        if (captures != null) {
+          await tester.runAsync(() async {
+            final image =
+                await (captureKey.currentContext!.findRenderObject()
+                        as RenderRepaintBoundary)
+                    .toImage();
+            final bytes = await image.toByteData(
+              format: ui.ImageByteFormat.png,
+            );
+            final file = File(
+              '$captures/settings-tabs-${size.width}-${size.height}-$scale-${tab.name}.png',
+            );
+            await file.parent.create(recursive: true);
+            await file.writeAsBytes(bytes!.buffer.asUint8List());
+            image.dispose();
+          });
+        }
+      }
+      await _tapTab(tester, PluginTab.devices);
+      for (var pass = 0; pass < 2; pass++) {
+        scroll.jumpTo(tester.getSize(description).height + 200);
+        await tester.pumpAndSettle();
+        expect(description.hitTestable(), findsNothing);
+        expect(tester.getRect(tabs).top, resting.top);
+        expect(tester.getRect(find.byType(SettingsTopBar)), bar);
+        for (final key in ['settings-back', 'settings-sections']) {
+          expect(find.byKey(ValueKey(key)).hitTestable(), findsOneWidget);
+        }
+        expect(find.byTooltip('Server online').hitTestable(), findsOneWidget);
+        scroll.jumpTo(0);
+        await tester.pumpAndSettle();
+        expect(tester.getRect(tabs), resting);
+        expect(find.byKey(const ValueKey('catalog-art')), findsNothing);
         expect(
-          tester.getSize(description).width,
-          lessThanOrEqualTo(size.width),
+          find.byWidgetPredicate(
+            (widget) =>
+                widget is Scrollable &&
+                widget.axisDirection == AxisDirection.down,
+          ),
+          findsOneWidget,
         );
-        final resting = tester.getRect(tabs);
-        final tabScroll = find.descendant(
-          of: tabs,
-          matching: find.byType(SingleChildScrollView),
-        );
-        expect(tabScroll, findsNothing);
-        final hifi = tester.getRect(
-          find.byKey(const ValueKey('catalog-tab-devices')),
-        );
-        final streamer = tester.getRect(
-          find.byKey(const ValueKey('catalog-tab-server')),
-        );
-        final sources = tester.getRect(
-          find.byKey(const ValueKey('catalog-tab-sources')),
-        );
-        // The content's inset: wider from the tablet breakpoint.
-        final baseInset = appWidth < 900 ? 20.0 : 25.0;
-        final inset = ((size.width - kKalinkaContentMaxWidth) / 2).clamp(
-          baseInset,
-          double.infinity,
-        );
-        expect(sources.left, closeTo(resting.left + inset - 8, 0.1));
-        expect(sources.right, lessThan(hifi.left));
-        expect(hifi.right, lessThan(streamer.left));
-        expect(hifi.width / 12, closeTo(streamer.width / 8, 0.1));
-        expect(sources.width / 13, closeTo(streamer.width / 8, 0.1));
-        for (final (tab, name) in [
-          (PluginTab.sources, 'Music sources'),
-          (PluginTab.devices, 'HiFi control'),
-          (PluginTab.server, 'Streamer'),
-        ]) {
-          final button = find.byKey(ValueKey('catalog-tab-${tab.name}'));
-          final bounds = tester.getRect(button);
-          expect(resting.contains(bounds.center), isTrue);
-          expect(bounds.left, greaterThanOrEqualTo(resting.left));
-          expect(bounds.right, lessThanOrEqualTo(resting.right));
-          expect(bounds.width, greaterThanOrEqualTo(48));
-          expect(bounds.height, greaterThanOrEqualTo(48));
-          expect(button.hitTestable(), findsOneWidget);
-          final semanticLabel = tab == PluginTab.server
-              ? '$name, system update available'
-              : '$name, 1 update available';
-          expect(find.byTooltip(semanticLabel), findsOneWidget);
-          final label = tester.widget<Text>(
-            find.descendant(
-              of: button,
-              matching: find.text(name.toUpperCase()),
-            ),
-          );
-          expect(label.maxLines, 1);
-          expect(label.overflow, TextOverflow.ellipsis);
-          final paragraph = tester.renderObject<RenderParagraph>(
-            find.descendant(of: button, matching: find.byType(RichText)),
-          );
-          expect(paragraph.text.style!.fontFamily, KalinkaFonts.monoFamily);
-          expect(_tabBadge(tab), findsOneWidget);
-          final badge = tester.getRect(_tabBadge(tab));
-          final textBounds = tester.getRect(find.text(name.toUpperCase()));
-          expect(badge.width, closeTo(7.8, 0.01));
-          expect(badge.height, closeTo(7.8, 0.01));
-          expect(badge.top, greaterThanOrEqualTo(bounds.top));
-          expect(badge.right, lessThanOrEqualTo(bounds.right));
-          expect(badge.top, lessThan(textBounds.top));
-          expect(badge.left, closeTo(textBounds.right, 0.1));
-          expect(
-            (tester.widget<DecoratedBox>(_tabBadge(tab)).decoration
-                    as BoxDecoration)
-                .color,
-            KalinkaColors.accent,
-          );
-          expect(
-            tester.getSemantics(button),
-            isSemantics(label: semanticLabel),
-          );
-          await tester.tap(button);
-          await tester.pumpAndSettle();
-          expect(tester.getSemantics(button), isSemantics(isSelected: true));
-          expect(tester.takeException(), isNull);
-          if (captures != null) {
-            await tester.runAsync(() async {
-              final image =
-                  await (captureKey.currentContext!.findRenderObject()
-                          as RenderRepaintBoundary)
-                      .toImage();
-              final bytes = await image.toByteData(
-                format: ui.ImageByteFormat.png,
-              );
-              final file = File(
-                '$captures/settings-tabs-${size.width}-${size.height}-$scale-${tab.name}.png',
-              );
-              await file.parent.create(recursive: true);
-              await file.writeAsBytes(bytes!.buffer.asUint8List());
-              image.dispose();
-            });
-          }
-        }
-        await _tapTab(tester, PluginTab.devices);
-        for (var pass = 0; pass < 2; pass++) {
-          scroll.jumpTo(tester.getSize(description).height + 200);
-          await tester.pumpAndSettle();
-          expect(description.hitTestable(), findsNothing);
-          expect(tester.getRect(tabs).top, viewport.top);
-          expect(tester.getRect(find.byType(SettingsTopBar)), bar);
-          for (final key in ['settings-back', 'catalog-tab-devices']) {
-            expect(find.byKey(ValueKey(key)).hitTestable(), findsOneWidget);
-          }
-          expect(find.byTooltip('Server online').hitTestable(), findsOneWidget);
-          scroll.jumpTo(0);
-          await tester.pumpAndSettle();
-          expect(tester.getRect(tabs), resting);
-          expect(find.byKey(const ValueKey('catalog-art')), findsNothing);
-          expect(
-            find.byWidgetPredicate(
-              (widget) =>
-                  widget is Scrollable &&
-                  widget.axisDirection == AxisDirection.down,
-            ),
-            findsOneWidget,
-          );
-          expect(tester.takeException(), isNull);
-        }
-      },
-    );
+        expect(tester.takeException(), isNull);
+      }
+    });
   }
 
   for (final (capabilities, notice) in [
@@ -3254,18 +3803,19 @@ void main() {
         await tester.binding.handlePopRoute();
         await tester.pumpAndSettle();
 
-        await _tapTab(tester, PluginTab.server);
-        for (final label in ['Download server logs']) {
-          final row = find.text(label);
-          await tester.ensureVisible(row);
-          await tester.pumpAndSettle();
-          await tester.tap(row);
-          await tester.pumpAndSettle();
-          expectAbovePlayer(find.byType(LogExportScreen));
-          await tester.binding.handlePopRoute();
-          await tester.pumpAndSettle();
-          expect(find.byType(ServerSettingsBody), findsOneWidget);
-        }
+        await _navigate(tester, 'server');
+        final logs = find.text('Download server logs');
+        await tester.ensureVisible(logs);
+        await tester.pumpAndSettle();
+        await tester.tap(logs);
+        await tester.pumpAndSettle();
+        expect(find.byType(LogExportDialog), findsOneWidget);
+        expect(find.byType(ServerSettingsBody), findsOneWidget);
+        expect(tester.getRect(miniPlayer), playerRect);
+        await tester.binding.handlePopRoute();
+        await tester.pumpAndSettle();
+        expect(find.byType(LogExportDialog), findsNothing);
+        expect(logs.hitTestable(), findsOneWidget);
 
         container
             .read(rendererSettingsRouteProvider.notifier)
@@ -3275,6 +3825,9 @@ void main() {
         await tester.binding.handlePopRoute();
         await tester.pumpAndSettle();
         expectAbovePlayer(find.byType(PluginCatalogScreen));
+        await tester.binding.handlePopRoute();
+        await tester.pumpAndSettle();
+        expect(find.byType(SettingsOverview), findsOneWidget);
         await tester.binding.handlePopRoute();
         await tester.pumpAndSettle();
         expect(find.byType(PluginCatalogScreen), findsNothing);
@@ -3339,6 +3892,9 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.byType(PluginAboutScreen), findsNothing);
       expect(find.byType(PluginCatalogScreen), findsOneWidget);
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      expect(find.byType(SettingsOverview), findsOneWidget);
       await tester.binding.handlePopRoute();
       await tester.pumpAndSettle();
       expect(find.byType(PluginCatalogScreen), findsNothing);
@@ -3523,7 +4079,25 @@ void main() {
           size: const Size(320, 640),
           scale: 1.8,
         );
+        final rowInstall = find.byKey(const ValueKey('plugin-install-qobuz'));
+        await tester.scrollUntilVisible(
+          rowInstall,
+          150,
+          scrollable: _scrollable,
+        );
+        await tester.pumpAndSettle();
+        void expectReadOnlyInstall(Finder finder) {
+          final install = tester.widget<KalinkaButton>(finder);
+          expect(install.label, 'Install');
+          expect(install.enabled, isFalse);
+        }
+
+        expectReadOnlyInstall(rowInstall);
         await _about(tester, 'qobuz');
+        expect(rowInstall, findsNothing);
+        expectReadOnlyInstall(
+          find.byKey(const ValueKey('about-install-qobuz')),
+        );
         final details = find.byKey(
           const ValueKey('plugin-details-qobuz'),
           skipOffstage: false,
@@ -3596,13 +4170,6 @@ void main() {
             'Package dependencies and actual device support have not been checked',
           ),
         );
-        for (final key in ['plugin-install-qobuz', 'about-install-qobuz']) {
-          final install = tester.widget<KalinkaButton>(
-            find.byKey(ValueKey(key), skipOffstage: false),
-          );
-          expect(install.label, 'Install');
-          expect(install.enabled, isFalse);
-        }
         expect(
           text,
           contains('This server cannot install, remove or update plugins yet.'),
@@ -3645,6 +4212,48 @@ void main() {
     expect(banner, findsOneWidget);
     expect(tester.widget<Text>(banner).data, contains('Version 6.0 does not.'));
   });
+
+  testWidgets(
+    'compact Back restores the source row and catalog scroll offset',
+    (tester) async {
+      final container = await _container(
+        _Proxy({'enabled': true, 'catalog_browsing': true}),
+        _CatalogApi(_catalog()),
+        live: _Live(
+          ModulesAndDevices(inputModules: [_module('localfiles')], devices: []),
+        ),
+        settings: _settingsWith({'localfiles': true}),
+      );
+      await _screen(
+        tester,
+        container,
+        size: const Size(390, 390),
+        initial: SettingsDestination.overview,
+      );
+      await _navigate(tester, 'sources');
+      final row = find.byKey(const ValueKey('plugin-qobuz'));
+      await tester.scrollUntilVisible(row, 120, scrollable: _scrollable);
+      await Scrollable.ensureVisible(tester.element(row), alignment: .5);
+      await tester.pumpAndSettle();
+      final original = tester.getRect(row);
+      final offset = tester.state<ScrollableState>(_scrollable).position.pixels;
+      expect(offset, greaterThan(0));
+      await tester.tap(row);
+      await tester.pump();
+      expect(find.byType(PluginAboutScreen), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey('catalog-scroll'), skipOffstage: false),
+        findsNothing,
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('settings-back')));
+      await tester.pumpAndSettle();
+      expect(tester.getRect(row), original);
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      expect(find.byType(SettingsOverview), findsOneWidget);
+    },
+  );
 
   testWidgets(
     'an installed row opens its page: the switch, About and upkeep at the top',
@@ -3702,7 +4311,7 @@ void main() {
       );
       expect(find.byTooltip('About Spotify Connect'), findsOneWidget);
       expect(tester.getSize(about), const Size(48, 48));
-      // At the top right, level with the title, never beside Uninstall.
+      // About sits before the fixed Search and status controls.
       final title = tester.getRect(
         _onPage<PluginSettingsScreen>(
           find.descendant(
@@ -3713,7 +4322,14 @@ void main() {
       );
       final aboutRect = tester.getRect(about);
       expect(aboutRect.top, lessThan(title.bottom));
-      expect(aboutRect.right, 483 - 16 - 8 - 12);
+      final search = tester.getRect(
+        find.byKey(const ValueKey('settings-search')),
+      );
+      expect(aboutRect.right, search.left);
+      expect(
+        search.right,
+        483 - browseToolbarPadding.right - browseToolbarStatusWidth,
+      );
       final uninstall = tester.getRect(
         find.byKey(const ValueKey('plugin-uninstall-spotify')),
       );
@@ -4148,6 +4764,44 @@ void main() {
     },
   );
 
+  testWidgets('sidebar plugin and section choices share a single wide page', (
+    tester,
+  ) async {
+    final container = await _container(
+      _Proxy({'enabled': true, 'catalog_browsing': true}),
+      _CatalogApi(_catalog()),
+      live: _Live(
+        ModulesAndDevices(inputModules: [_module('localfiles')], devices: []),
+      ),
+      settings: _settingsWith({'localfiles': true}),
+    );
+    var closed = false;
+    await _screen(
+      tester,
+      container,
+      size: const Size(1180, 830),
+      initial: SettingsDestination.overview,
+      onClose: () => closed = true,
+    );
+    final plugin = find.byKey(const ValueKey('settings-nav-plugin-localfiles'));
+    expect(plugin, findsNothing);
+    await _navigate(tester, 'sources');
+    expect(plugin, findsOneWidget);
+    expect(
+      find.byKey(const ValueKey('settings-nav-plugin-upnp')),
+      findsNothing,
+    );
+    await _navigate(tester, 'plugin-localfiles');
+    expect(find.byType(PluginSettingsScreen), findsOneWidget);
+    expect(find.byKey(const ValueKey('settings-sidebar')), findsOneWidget);
+    await _navigate(tester, 'server');
+    expect(plugin, findsNothing);
+    expect(find.byType(PluginSettingsScreen), findsNothing);
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    expect(closed, isTrue);
+  });
+
   testWidgets(
     'an installed row opens its settings with a page title and Back',
     (tester) async {
@@ -4181,7 +4835,7 @@ void main() {
       );
       expect(
         tester.widget<Text>(title).style!.fontFamily,
-        KalinkaFonts.sansFamily,
+        KalinkaFonts.displayFamily,
       );
       expect(
         find.descendant(of: page, matching: find.byType(PageBanner)),
@@ -4347,8 +5001,7 @@ void main() {
       await _open(tester, 'spotify');
       await refused(find.byKey(const ValueKey('plugin-update-spotify')));
       await refused(find.byKey(const ValueKey('plugin-uninstall-spotify')));
-      await tester.binding.handlePopRoute();
-      await tester.pumpAndSettle();
+      await _navigate(tester, 'sources');
       expect(api.runs, isEmpty);
 
       // A switch still stages, to look at; applying it is refused.
@@ -4397,24 +5050,21 @@ void main() {
       await tester.binding.handlePopRoute();
       await tester.pumpAndSettle();
 
-      // Solid berry, at the row's right edge.
+      // The row ends with a quiet Install action and a plus icon.
       final install = find.byKey(const ValueKey('plugin-install-qobuz'));
       await tester.scrollUntilVisible(install, 150, scrollable: _scrollable);
       await tester.pumpAndSettle();
       expect(tester.widget<KalinkaButton>(install).enabled, isTrue);
       expect(
         tester.widget<KalinkaButton>(install).variant,
-        KalinkaButtonVariant.accent,
+        KalinkaButtonVariant.neutral,
       );
-      // Before the chevron every row ends in.
-      final chevron = tester.getRect(
-        find.descendant(
-          of: find.byKey(const ValueKey('entry-qobuz')),
-          matching: find.byIcon(Icons.chevron_right),
-        ),
+      expect(
+        find.descendant(of: install, matching: find.byIcon(Icons.add)),
+        findsOneWidget,
       );
-      expect(chevron.right, 400 - 20);
-      expect(tester.getRect(install).right, lessThan(chevron.left));
+      final row = find.byKey(const ValueKey('entry-qobuz'));
+      expect(tester.getRect(row).right - tester.getRect(install).right, 16);
       // About keeps its action beside the status, below the fixed title
       // and above what the catalog says.
       await _about(tester, 'qobuz');
@@ -4430,11 +5080,17 @@ void main() {
           matching: find.text('About Qobuz'),
         ),
       );
-      expect(top.right, 400 - 20);
+      expect(
+        top.right,
+        tester
+            .getRect(find.byKey(const ValueKey('settings-connection-status')))
+            .right,
+      );
       expect(top.top, greaterThan(title.bottom));
       expect(top.bottom, lessThan(tester.getRect(find.text('Created by')).top));
-      // No second Install at the foot.
-      expect(find.text('Install'), findsNWidgets(2));
+      // The catalog row was replaced, with no second Install at the foot.
+      expect(install, findsNothing);
+      expect(find.text('Install'), findsOneWidget);
       await tester.tap(find.byKey(const ValueKey('settings-back')).last);
       await tester.pumpAndSettle();
 
@@ -4621,27 +5277,27 @@ void main() {
       expect(_tabBadge(PluginTab.devices), findsOneWidget);
       expect(_tabBadge(PluginTab.server), findsNothing);
       final tabBounds = tester.getRect(
-        find.byKey(const ValueKey('catalog-tabs')),
+        find.byKey(const ValueKey('settings-sidebar')),
       );
       // Listed once, above the plugins already up to date.
       expect(_listed(tester).first, 'spotify');
-      expect(find.text('UPDATE AVAILABLE · 1'), findsOneWidget);
+      expect(find.text('Update available · 1'), findsOneWidget);
       expect(find.bySemanticsLabel('Update available, 1'), findsOneWidget);
-      expect(find.text('YOUR SOURCES · 1'), findsOneWidget);
+      expect(find.text('Your sources · 1'), findsOneWidget);
       expect(
-        tester.getRect(find.text('UPDATE AVAILABLE · 1')).bottom,
+        tester.getRect(find.text('Update available · 1')).bottom,
         lessThan(
           tester.getRect(find.byKey(const ValueKey('entry-spotify'))).top,
         ),
       );
       expect(
         tester.getRect(find.byKey(const ValueKey('entry-spotify'))).bottom,
-        lessThan(tester.getRect(find.text('YOUR SOURCES · 1')).top),
+        lessThan(tester.getRect(find.text('Your sources · 1')).top),
       );
       expect(_statusOf(tester, 'spotify'), 'Update available · 0.4.0');
       final update = find.byKey(const ValueKey('plugin-row-update-spotify'));
       expect(tester.widget<KalinkaButton>(update).label, 'Update');
-      // Before the chevron, as Add is.
+      // Update leaves the settings chevron available.
       final row = find.byKey(const ValueKey('entry-spotify'));
       expect(
         tester.getRect(update).right,
@@ -4681,20 +5337,20 @@ void main() {
       await tester.pumpAndSettle();
       // Done: back among the others, with nothing to offer.
       expect(update, findsNothing);
-      expect(find.textContaining('UPDATE AVAILABLE'), findsNothing);
-      expect(find.text('YOUR SOURCES · 2'), findsOneWidget);
+      expect(find.textContaining('Update available'), findsNothing);
+      expect(find.text('Your sources · 2'), findsOneWidget);
       expect(_badgeOf(tester, 'spotify')!.label, 'READY');
       expect(_tabBadge(PluginTab.sources), findsNothing);
       expect(_tabBadge(PluginTab.devices), findsOneWidget);
       expect(find.byTooltip('Music sources'), findsOneWidget);
       expect(
-        tester.getRect(find.byKey(const ValueKey('catalog-tabs'))),
+        tester.getRect(find.byKey(const ValueKey('settings-sidebar'))),
         tabBounds,
       );
 
       await _tapTab(tester, PluginTab.devices);
       expect(_listed(tester).first, 'musiccast');
-      expect(find.text('UPDATE AVAILABLE · 1'), findsOneWidget);
+      expect(find.text('Update available · 1'), findsOneWidget);
       expect(
         tester
             .widget<KalinkaButton>(
@@ -4707,8 +5363,8 @@ void main() {
       api.available = const [];
       container.invalidate(pluginUpdatesProvider);
       await tester.pumpAndSettle();
-      expect(find.textContaining('UPDATE AVAILABLE'), findsNothing);
-      expect(find.text('YOUR CONTROLS · 1'), findsOneWidget);
+      expect(find.textContaining('Update available'), findsNothing);
+      expect(find.text('Your controls · 1'), findsOneWidget);
       expect(_tabBadge(PluginTab.sources), findsNothing);
       expect(_tabBadge(PluginTab.devices), findsNothing);
       expect(find.byTooltip('HiFi control'), findsOneWidget);
@@ -4829,7 +5485,7 @@ void main() {
     expect(note, findsOneWidget);
     expect(
       tester.getRect(note).top,
-      greaterThan(tester.getRect(find.text('UPDATE AVAILABLE · 1')).bottom),
+      greaterThan(tester.getRect(find.text('Update available · 1')).bottom),
     );
     expect(
       tester.getRect(note).bottom,
@@ -4866,8 +5522,8 @@ void main() {
     await _screen(
       tester,
       container,
-      size: const Size(320, 640),
-      scale: 1.8,
+      size: const Size(1280, 1100),
+      scale: 1.6,
       showBack: false,
     );
     // The default tab exposes updates on inactive tabs, including disabled
@@ -4881,16 +5537,16 @@ void main() {
     expect(_tabBadge(PluginTab.server), findsNothing);
 
     await _tapTab(tester, PluginTab.server);
-    // Beside the navigation rail, Expert settings shares the tab row.
-    final expert = find.byKey(const ValueKey('expert-mode-toggle'));
+    final expert = find.byKey(const ValueKey('settings-nav-expert'));
+    await tester.ensureVisible(expert);
+    await tester.pumpAndSettle();
     expect(expert.hitTestable(), findsOneWidget);
     for (final tab in PluginTab.values) {
-      final button = find.byKey(ValueKey('catalog-tab-${tab.name}'));
+      final button = find.byKey(ValueKey('settings-nav-${tab.name}'));
       final bounds = tester.getRect(button);
-      expect(button.hitTestable(), findsOneWidget);
       expect(bounds.width, greaterThanOrEqualTo(48));
       expect(bounds.height, greaterThanOrEqualTo(48));
-      expect(bounds.right, lessThanOrEqualTo(tester.getRect(expert).left));
+      expect(bounds.bottom, lessThanOrEqualTo(tester.getRect(expert).top));
     }
     api.available = const [
       PluginUpdate(pluginId: 'spotify', version: '0.4.0'),
@@ -4954,9 +5610,9 @@ void main() {
           ),
           settings: _serverSettings(),
         );
-        await _screen(tester, container);
-        final tab = find.byKey(const ValueKey('catalog-tab-server'));
-        final label = find.text('STREAMER');
+        await _screen(tester, container, size: const Size(1100, 1050));
+        final tab = find.byKey(const ValueKey('settings-nav-server'));
+        final label = find.text('General');
         final originalTabBounds = tester.getRect(tab);
         final originalLabelBounds = tester.getRect(label);
         expect(_tabBadge(PluginTab.server), findsOneWidget);
@@ -4965,10 +5621,10 @@ void main() {
         expect(api.updateReads, 0);
         expect(
           tester.getSemantics(tab),
-          isSemantics(label: 'Streamer, system update available'),
+          isSemantics(label: 'General, System update available'),
         );
         expect(
-          find.byTooltip('Streamer, system update available'),
+          find.byTooltip('General, System update available'),
           findsOneWidget,
         );
 
@@ -4987,7 +5643,7 @@ void main() {
         expect(_tabBadge(PluginTab.server), findsNothing);
         expect(tester.getRect(tab), originalTabBounds);
         expect(tester.getRect(label), originalLabelBounds);
-        expect(tester.getSemantics(tab), isSemantics(label: 'Streamer'));
+        expect(tester.getSemantics(tab), isSemantics(label: 'General'));
 
         // Reappear from a provider refresh without opening the Streamer tab.
         proxy.updateInfo = {...proxy.updateInfo!, 'update_available': true};
@@ -5023,7 +5679,7 @@ void main() {
       ),
     );
     await _screen(tester, container, size: const Size(400, 1400));
-    expect(find.textContaining('UPDATE AVAILABLE'), findsNothing);
+    expect(find.textContaining('Update available'), findsNothing);
     expect(find.byKey(const ValueKey('section-tab-badge')), findsNothing);
     expect(api.updateReads, 0);
     expect(
@@ -5068,7 +5724,7 @@ void main() {
     // Under the heading it holds back, not under each plugin.
     expect(
       tester.getRect(note).top,
-      greaterThan(tester.getRect(find.textContaining('MORE SOURCES')).bottom),
+      greaterThan(tester.getRect(find.textContaining('More sources')).bottom),
     );
     expect(
       tester.getRect(note).bottom,
@@ -5646,7 +6302,7 @@ void main() {
         ),
       );
       await _screen(tester, container, size: const Size(900, 1400));
-      expect(find.text('UPDATES AVAILABLE · 2'), findsOneWidget);
+      expect(find.text('Updates available · 2'), findsOneWidget);
       final all = find.byKey(const ValueKey('plugin-update-all'));
       expect(tester.widget<KalinkaButton>(all).label, 'Update all');
       expect(
@@ -5698,7 +6354,7 @@ void main() {
         findsNothing,
       );
       // One left: nothing to update all of.
-      expect(find.text('UPDATE AVAILABLE · 1'), findsOneWidget);
+      expect(find.text('Update available · 1'), findsOneWidget);
       expect(all, findsNothing);
     },
   );
