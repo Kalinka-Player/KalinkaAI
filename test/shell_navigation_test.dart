@@ -10,7 +10,10 @@ import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 import 'package:kalinka/widgets/settings_controls/settings_section.dart';
+import 'package:kalinka/widgets/settings_navigation.dart';
 import 'package:kalinka/data_model/data_model.dart';
+import 'package:kalinka/data_model/display_date_format.dart';
+import 'package:kalinka/providers/display_settings_provider.dart';
 import 'package:kalinka/data_model/browse_filters.dart';
 import 'package:kalinka/data_model/plugin_catalog.dart';
 import 'package:kalinka/data_model/log_export.dart';
@@ -870,7 +873,9 @@ void main() {
         final sidebar = find.byKey(const ValueKey('settings-sidebar'));
         final sources = find.byKey(const ValueKey('settings-tile-sources'));
         final output = find.byKey(const ValueKey('settings-tile-output'));
-        final outputRow = find.byKey(const ValueKey('settings-nav-output'));
+        final devices = find.byKey(const ValueKey('settings-tile-devices'));
+        final display = find.byKey(const ValueKey('settings-tile-display'));
+
         final search = find.byKey(const ValueKey('settings-search'));
         final back = find.byKey(const ValueKey('settings-back'));
         final settings = _nav('configuration');
@@ -880,6 +885,8 @@ void main() {
         expect(focusIsOn(settings), isTrue);
         await press(LogicalKeyboardKey.enter);
         expect(focusIsOn(sources), isTrue);
+        await press(LogicalKeyboardKey.arrowRight);
+        expect(focusIsOn(output), isTrue);
         await press(LogicalKeyboardKey.arrowUp);
         expect(focusIsOn(search), isTrue);
         await press(LogicalKeyboardKey.arrowLeft);
@@ -895,26 +902,29 @@ void main() {
         await press(LogicalKeyboardKey.arrowRight);
         expect(focusIsOn(search), isTrue);
         await press(LogicalKeyboardKey.arrowDown);
-        expect(focusIsOn(sources), isTrue);
-
+        expect(focusIsOn(output), isTrue);
         await press(LogicalKeyboardKey.arrowDown);
-        expect(focusIsOn(output), isTrue);
-        await press(LogicalKeyboardKey.arrowRight);
-        expect(
-          focusIsOn(find.byKey(const ValueKey('settings-tile-devices'))),
-          isTrue,
-        );
+        expect(focusIsOn(display), isTrue);
         await press(LogicalKeyboardKey.arrowLeft);
-        expect(focusIsOn(output), isTrue);
+        expect(focusIsOn(devices), isTrue);
         expect(
-          focusOutlineIn(output, KalinkaColors.textPrimary),
+          focusOutlineIn(devices, KalinkaColors.textPrimary),
           findsOneWidget,
         );
         await capture(tester, key, 'settings-content-${size.width.toInt()}');
         await press(LogicalKeyboardKey.arrowLeft);
-        expect(focusIsOn(outputRow), isTrue);
+        // The nearest row depends on how the tile subtitles wrap.
+        final nav = SettingsNavigation.maybeOf(tester.element(devices))!;
+        final rows = [
+          for (final entry in nav.entries)
+            find.byKey(ValueKey('settings-nav-${entry.name}')),
+        ];
+        double distance(Finder row) =>
+            (tester.getCenter(row).dy - tester.getCenter(devices).dy).abs();
+        rows.sort((a, b) => distance(a).compareTo(distance(b)));
+        expect(focusIsOn(rows.first), isTrue);
         expect(
-          focusOutlineIn(outputRow, KalinkaColors.textPrimary),
+          focusOutlineIn(rows.first, KalinkaColors.textPrimary),
           findsOneWidget,
         );
         await capture(tester, key, 'settings-sidebar-${size.width.toInt()}');
@@ -931,6 +941,54 @@ void main() {
       },
     );
   }
+
+  testWidgets('remote edits Date format and returns to the Settings sidebar', (
+    tester,
+  ) async {
+    final key = GlobalKey();
+    final container = await _pump(
+      tester,
+      size: const Size(1368, 769.5),
+      captureKey: key,
+      extra: [
+        localDisplayKioskProvider.overrideWithValue(true),
+        kioskLaunchProvider.overrideWithValue(true),
+      ],
+    );
+    container.read(settingsOverviewRequestProvider.notifier).open();
+    await tester.pumpAndSettle();
+    Future<void> press(LogicalKeyboardKey key) async {
+      await tester.sendKeyEvent(key);
+      await tester.pumpAndSettle();
+    }
+
+    final row = find.byKey(const ValueKey('settings-nav-display'));
+    final date = find.byKey(const ValueKey('display-date-format'));
+    traversableFocusNodesIn(row).single.requestFocus();
+    await tester.pump();
+    await press(LogicalKeyboardKey.enter);
+    await press(LogicalKeyboardKey.arrowRight);
+    for (var i = 0; i < 7 && !focusIsOn(date); i++) {
+      await press(LogicalKeyboardKey.arrowDown);
+    }
+    expect(focusIsOn(date), isTrue);
+    await press(LogicalKeyboardKey.enter);
+    expect(
+      find.byType(PopupMenuItem<DisplayDateFormat>),
+      findsNWidgets(DisplayDateFormat.values.length),
+    );
+    await press(LogicalKeyboardKey.arrowDown);
+    await press(LogicalKeyboardKey.arrowDown);
+    await capture(tester, key, 'display-date-picker');
+    await press(LogicalKeyboardKey.enter);
+    expect(
+      container.read(displayDateFormatProvider),
+      DisplayDateFormat.monthDay,
+    );
+    expect(focusIsOn(date), isTrue);
+    await press(LogicalKeyboardKey.arrowLeft);
+    expect(focusIsOn(find.byKey(const ValueKey('settings-sidebar'))), isTrue);
+  });
 
   for (final section in ['expert', 'devices']) {
     testWidgets('Right from the $section sidebar row reaches a page control', (

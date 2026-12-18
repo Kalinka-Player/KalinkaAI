@@ -21,6 +21,7 @@ import '../providers/upgrade_provider.dart';
 import '../providers/toast_provider.dart';
 import '../theme/app_theme.dart';
 import '../widgets/connection_banner.dart';
+import '../widgets/display_settings_section.dart';
 import '../widgets/demo_read_only_dialog.dart';
 import '../widgets/kalinka_button.dart';
 import '../widgets/settings_controls/settings_card.dart';
@@ -576,6 +577,11 @@ class PluginCatalogScreenState extends ConsumerState<PluginCatalogScreen> {
                                     else if (_destination ==
                                         SettingsDestination.expert)
                                       const ExpertSettingsScreen(sliver: true)
+                                    else if (_destination ==
+                                        SettingsDestination.display)
+                                      const SliverToBoxAdapter(
+                                        child: DisplaySettingsSection(),
+                                      )
                                     else if (_tab == PluginTab.server)
                                       ..._serverSlivers()
                                     else if (info.isLoading)

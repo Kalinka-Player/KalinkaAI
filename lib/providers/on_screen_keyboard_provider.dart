@@ -9,7 +9,7 @@ class OnScreenKeyboardNotifier extends Notifier<bool> {
 
   @override
   bool build() =>
-      ref.read(displayPreferencesAvailableProvider) &&
+      ref.read(kioskLaunchProvider) &&
       (ref.read(sharedPrefsProvider).getBool(preferenceKey) ??
           ref.read(localDisplayKioskProvider));
 

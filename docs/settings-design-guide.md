@@ -16,7 +16,8 @@ Expert settings.
 | Music sources and HiFi control | Source and control plugins respectively. Separate installed entries from available installs. |
 | Playback queue | Queue behaviour when `base_config.queue` has fields. |
 | Audio output | Active renderer, output device, speaker routing, sound processing and volume. |
-| General | Streamer details, time zone, updates, diagnostics, kiosk display preferences and remaining server sections. |
+| This display | Local Now Playing appearance, clock, date format and idle behaviour. |
+| General | Streamer details, time zone, updates, diagnostics and remaining server sections. |
 | Network | Requires both a Supervisor API and box status. Gate host name, Wi-Fi and per-interface IP controls independently. |
 | Drives & shares | Storage settings and any available live drive and share list. |
 | Power & restart | Server restart plus device restart, shutdown and inactivity timer where Supervisor supports them. |
@@ -54,8 +55,10 @@ sections. Give each control one owner so plugin enable switches and status views
    Check the [server](../lib/providers/settings_provider.dart) or
    [renderer](../lib/providers/renderer_settings_provider.dart) provider before adding local state.
    Keep [display preferences](../lib/providers/display_settings_provider.dart) on the controller.
-   Show **This display** only on a [kiosk launch](../lib/providers/kiosk_provider.dart).
-   Opening Now Playing full-screen during a normal session leaves these preferences inactive.
+   Offer **This display** under Listening on every controller. Changes apply immediately.
+   Show the on-screen keyboard switch only on a [kiosk launch](../lib/providers/kiosk_provider.dart)
+   and the return and backlight timers only on the streamer's own display. Other clients
+   can dim or go black while full-screen Now Playing is idle. Offer meters only when supported.
 2. Preserve drafts, focus and validation across navigation and resizing. Mark pending rows with
    an amber edge and tint without moving the content. Keep Revert, Apply and conflict review
    reachable. On exit, allow the user to resolve changes or stay. Retain rejected edits.
