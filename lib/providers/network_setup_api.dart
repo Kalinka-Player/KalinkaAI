@@ -1,12 +1,18 @@
 import 'dart:math';
 
 import 'package:dio/dio.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'network_setup_session.dart'
     if (dart.library.js_interop) 'network_setup_session_web.dart';
 
 /// The box's own address on the Wi-Fi hotspot it raises for setup.
 const hotspotAddress = '192.168.4.1';
+
+/// Each setup controller or one-off status read owns its client.
+final networkSetupApiFactoryProvider = Provider<NetworkSetupApi Function(Uri)>(
+  (_) => NetworkSetupApi.new,
+);
 
 /// The supervisor's network setup transport, shared by native and web clients.
 class NetworkSetupApi {

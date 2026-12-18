@@ -29,9 +29,9 @@ final homeSearchRequestProvider = NotifierProvider<HomeSearchRequest, int>(
   HomeSearchRequest.new,
 );
 
-/// Opens Configuration's Music sources tab through the player shell, keeping
+/// Opens a settings page through the player shell, keeping
 /// settings in the tablet panel and preserving Home's scroll position.
-class MusicSourcesSettingsRequest extends Notifier<int> {
+class SettingsRequest extends Notifier<int> {
   @override
   int build() => 0;
 
@@ -39,9 +39,13 @@ class MusicSourcesSettingsRequest extends Notifier<int> {
 }
 
 final musicSourcesSettingsRequestProvider =
-    NotifierProvider<MusicSourcesSettingsRequest, int>(
-      MusicSourcesSettingsRequest.new,
-    );
+    NotifierProvider<SettingsRequest, int>(SettingsRequest.new);
+
+/// General Settings entries open Overview. Source-specific shortcuts still
+/// go straight to Music sources.
+final settingsOverviewRequestProvider = NotifierProvider<SettingsRequest, int>(
+  SettingsRequest.new,
+);
 
 /// Whether Configuration can be opened: only with a server answering, so its
 /// ways in go while the connection is down.

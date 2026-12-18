@@ -5,7 +5,11 @@ import 'package:kalinka/data_model/room_eq.dart';
 import 'package:kalinka/theme/app_theme.dart';
 import 'package:kalinka/widgets/room_eq/band_editor_header.dart';
 
+import 'support/settings_fonts.dart';
+
 void main() {
+  setUpAll(loadSettingsFonts);
+
   testWidgets(
     'band controls fit the pane and keep the removal target accessible',
     (t) async {

@@ -183,10 +183,10 @@ void main() {
     expect(find.text('Connected'), findsOne);
     expect(find.text('Wi-Fi · 192.168.50.104'), findsOne);
     expect(find.text('kalinka.local'), findsOne);
-    expect(_topToBottom(tester, ['Local address', 'ETHERNET', 'WI-FI']), [
+    expect(_topToBottom(tester, ['Local address', 'Ethernet', 'Wi-Fi']), [
       'Local address',
-      'ETHERNET',
-      'WI-FI',
+      'Ethernet',
+      'Wi-Fi',
     ]);
     expect(find.text('Not connected'), findsOne);
     expect(find.text('2 networks'), findsOne);
@@ -617,6 +617,6 @@ void main() {
   ) async {
     await _pump(tester, status: _status(hotspot: true));
     expect(find.byType(NetworkSetupPanel), findsOne);
-    expect(find.text('ETHERNET'), findsNothing);
+    expect(find.text('Ethernet'), findsNothing);
   });
 }

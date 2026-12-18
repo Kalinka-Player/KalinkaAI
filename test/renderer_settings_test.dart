@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 
+import 'package:flutter/gestures.dart' show PointerScrollEvent;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -41,6 +42,7 @@ import 'package:kalinka/providers/renderer_provider.dart';
 import 'package:kalinka/providers/renderer_settings_provider.dart';
 import 'package:kalinka/screens/renderer_settings_screen.dart';
 import 'package:kalinka/theme/app_theme.dart';
+import 'package:kalinka/widgets/renderer_settings_dashboard.dart';
 import 'package:kalinka/widgets/expert_field_list.dart';
 import 'package:kalinka/widgets/settings_controls/settings_enum_dropdown.dart';
 import 'package:kalinka/widgets/speaker_routing.dart';
@@ -50,6 +52,7 @@ import 'package:kalinka/widgets/settings_top_bar.dart';
 import 'package:kalinka/widgets/demo_read_only_dialog.dart';
 import 'package:kalinka/widgets/kalinka_button.dart';
 import 'package:kalinka/widgets/playback_chain_diagram.dart';
+import 'package:kalinka/widgets/tap_highlight.dart';
 import 'package:kalinka/widgets/renderer_name_dialog.dart';
 import 'package:kalinka/widgets/settings_controls/settings_readonly_card.dart';
 import 'package:kalinka/widgets/settings_controls/settings_text_input.dart';
@@ -231,9 +234,25 @@ class _StubRendererList extends RendererListNotifier {
 final _apply = find.byKey(const ValueKey('pending-changes-apply'));
 
 Future<void> openSection(WidgetTester tester, String title) async {
-  await tester.ensureVisible(find.text(title));
-  await tester.tap(find.text(title));
+  final row = find.descendant(
+    of: find.byType(RendererSettingsDashboard),
+    matching: find.text(title),
+  );
+  await tester.ensureVisible(row);
+  await tester.tap(row);
   await tester.pumpAndSettle();
+}
+
+Future<void> _openExpert(WidgetTester tester) async {
+  final menu = find.byKey(const ValueKey('settings-sections'));
+  if (menu.evaluate().isNotEmpty) {
+    await tester.tap(menu);
+    await tester.pumpAndSettle();
+  }
+  final expert = find.byKey(const ValueKey('settings-nav-expert')).last;
+  await tester.ensureVisible(expert);
+  await tester.pumpAndSettle();
+  await tester.tap(expert);
 }
 
 void main() {
@@ -655,29 +674,110 @@ void main() {
           ),
         );
 
+    testWidgets(
+      'Search opens Speaker configuration and FIR from their titles',
+      (tester) async {
+        final config = jsonDecode(_firPayload());
+        (config['sections'].first['fields'] as List).addAll([
+          {
+            'path': 'output.channel_map',
+            'title': 'Channel map',
+            'type': 'string',
+            'value': 'L R SUB',
+          },
+          {
+            'path': 'output.subwoofer',
+            'title': 'Subwoofer',
+            'type': 'bool',
+            'value': 'false',
+          },
+          {
+            'path': 'output.raw_value',
+            'title': 'Private option',
+            'type': 'string',
+            'value': 'secret',
+            'importance': 'expert',
+          },
+        ]);
+        final api = _FakeApi(payload: jsonEncode(config));
+        await tester.pumpWidget(wrap(api));
+        await tester.pumpAndSettle();
+        final search = find.byKey(const ValueKey('settings-search'));
+        final input = find.byKey(const ValueKey('settings-search-query'));
+        Future<void> query(String value) async {
+          await tester.enterText(input, value);
+          await tester.pumpAndSettle();
+        }
+
+        await tester.tap(search);
+        await tester.pumpAndSettle();
+        for (final term in [
+          'output.direct_mode',
+          'Private option',
+          'output.rew_fir_profile',
+          'secret',
+        ]) {
+          await query(term);
+          expect(
+            find.text('No matching settings'),
+            findsOneWidget,
+            reason: term,
+          );
+        }
+        await query('device and speakers');
+        expect(
+          find.widgetWithText(ListTile, 'Device & speakers'),
+          findsOneWidget,
+        );
+        await query('speaker config');
+        await tester.tap(
+          find.widgetWithText(ListTile, 'Speaker configuration'),
+        );
+        await tester.pumpAndSettle();
+        expect(
+          find.widgetWithText(SettingsTopBar, 'Speaker configuration'),
+          findsOneWidget,
+        );
+        await tester.tap(search);
+        await tester.pumpAndSettle();
+        await query('fir convolution');
+        expect(find.text('Audio output › Room EQ'), findsOneWidget);
+        await tester.testTextInput.receiveAction(TextInputAction.done);
+        await tester.pumpAndSettle();
+        expect(find.widgetWithText(SettingsTopBar, 'Room EQ'), findsOneWidget);
+        expect(find.text('FIR Convolution').hitTestable(), findsOneWidget);
+        expect(api.writes, isEmpty);
+        expect(api.loadCalls, 1);
+      },
+    );
+
     testWidgets('renders the renderer page with the shared settings chrome', (
       tester,
     ) async {
       await tester.pumpWidget(wrap(_FakeApi()));
       await tester.pumpAndSettle();
 
-      // The renderer's name is the page's title.
+      // The selected renderer is identified by the picker, below the title.
+      expect(
+        find.byKey(const ValueKey('settings-renderer-picker')),
+        findsOneWidget,
+      );
       expect(
         find.descendant(
           of: find.byType(SettingsTopBar),
-          matching: find.text('Living Room'),
+          matching: find.text('Audio output'),
         ),
         findsOneWidget,
       );
       expect(find.text('Output settings'), findsNothing);
       expect(find.text('Room EQ'), findsNothing);
-      expect(find.text('AUDIO OUTPUT'), findsOneWidget);
+      expect(find.text('Device & speakers'), findsOneWidget);
       expect(find.text('Device'), findsOneWidget);
       expect(find.text('Volume control'), findsOneWidget);
       // Trigger field dropped, per the adapter.
       expect(find.text('Reset'), findsNothing);
       expect(find.text('Speaker test'), findsOneWidget);
-      expect(find.text('Test'), findsOneWidget);
+      expect(find.widgetWithText(KalinkaButton, 'Test'), findsOneWidget);
     });
 
     testWidgets(
@@ -749,8 +849,8 @@ void main() {
         expect(top('Device'), lessThan(top('Output limits')));
         expect(top('Output limits'), lessThan(top('Speaker configuration')));
         expect(top('Speaker configuration'), lessThan(top('Direct output')));
-        expect(top('Direct output'), lessThan(top('VOLUME')));
-        expect(find.text('SOUND PROCESSING'), findsOneWidget);
+        expect(top('Direct output'), lessThan(top('Volume')));
+        expect(find.text('Sound processing'), findsOneWidget);
         Future<void> tap(Finder target) async {
           await Scrollable.ensureVisible(tester.element(target), alignment: .5);
           await tester.pumpAndSettle();
@@ -765,7 +865,10 @@ void main() {
           ),
         );
         await tap(find.text('Speaker configuration'));
-        expect(find.text('Speaker configuration'), findsOneWidget);
+        expect(
+          find.widgetWithText(SettingsTopBar, 'Speaker configuration'),
+          findsOneWidget,
+        );
         expect(find.text('Renderer settings'), findsNothing);
         for (final title in ['Channel mapping', 'Crossover frequency']) {
           expect(
@@ -1020,8 +1123,17 @@ void main() {
         of: dropdown,
         matching: find.byType(SettingsCard),
       );
-      expect(tester.getSize(audioCard).width, closeTo(750, 0.01));
-      expect(tester.getCenter(audioCard).dx, closeTo(560, 0.01));
+      final rail = tester.getRect(
+        find.byKey(const ValueKey('settings-sidebar')),
+      );
+      final dot = tester.getRect(
+        find.byKey(const ValueKey('settings-connection-status')),
+      );
+      expect(tester.getRect(audioCard).right, dot.right);
+      expect(
+        tester.getCenter(audioCard).dx,
+        closeTo((1120 + rail.width) / 2, 0.01),
+      );
       final deviceRow = find.byKey(const ValueKey('output.device'));
       final label = find
           .ancestor(
@@ -1105,7 +1217,7 @@ void main() {
         );
         await tester.pumpAndSettle();
         expect(find.text('Browser playback'), findsOneWidget);
-        expect(find.text('PLAYBACK CHAIN'), findsNothing);
+        expect(find.text('Signal path'), findsNothing);
         for (final name in [
           'Rename',
           'DSD',
@@ -1175,11 +1287,8 @@ void main() {
         {'renderer.name': 'Studio'},
       ]);
       expect(find.byType(RendererNameDialog), findsNothing);
-      expect(
-        find.text('Studio'),
-        findsNWidgets(2),
-      ); // Header and identity card.
-      expect(find.text('AUDIO OUTPUT'), findsOneWidget);
+      expect(find.text('Studio'), findsOneWidget); // Renderer picker.
+      expect(find.text('Device & speakers'), findsOneWidget);
       expect(scope.read(provider).staged, {'output.volume_mode': 'software'});
 
       await openSection(tester, 'Rename');
@@ -1189,7 +1298,7 @@ void main() {
       await tester.tap(find.text('Save'));
       await tester.pumpAndSettle();
       expect(api.writes.last, {'renderer.name': ''});
-      expect(find.text('Kalinka'), findsNWidgets(2));
+      expect(find.text('Kalinka'), findsOneWidget);
     });
 
     testWidgets('a refused rename keeps the dialog and draft', (tester) async {
@@ -1262,6 +1371,71 @@ void main() {
       );
       await tester.pumpAndSettle();
     }
+
+    testWidgets('only the active section lists its available subpages', (
+      tester,
+    ) async {
+      final config = jsonDecode(_configPayload);
+      (config['sections'].first['fields'] as List).addAll([
+        {
+          'path': 'output.channel_map',
+          'title': 'Channel map',
+          'type': 'string',
+          'value': 'L R SUB',
+        },
+        {'path': 'dsp.profile', 'title': 'PEQ', 'type': 'enum', 'value': 'off'},
+      ]);
+      await tester.pumpWidget(wrap(_FakeApi(payload: jsonEncode(config))));
+      await tester.pumpAndSettle();
+
+      Finder entry(String name) => find.byKey(ValueKey('settings-nav-$name'));
+      Future<void> choose(Finder target) async {
+        await tester.ensureVisible(target);
+        await tester.pumpAndSettle();
+        await tester.tap(target);
+        await tester.pumpAndSettle();
+      }
+
+      expect(
+        tester.getTopLeft(entry('speakers')).dx,
+        greaterThan(tester.getTopLeft(entry('output')).dx),
+      );
+      await choose(entry('room-eq'));
+      expect(find.widgetWithText(SettingsTopBar, 'Room EQ'), findsOneWidget);
+      await choose(entry('speakers'));
+      expect(
+        find.widgetWithText(SettingsTopBar, 'Speaker configuration'),
+        findsOneWidget,
+      );
+      await choose(find.byKey(const ValueKey('settings-parent')));
+      expect(find.byType(RendererSettingsDashboard), findsOneWidget);
+      await choose(entry('expert'));
+      expect(entry('speakers'), findsNothing);
+      expect(entry('room-eq'), findsNothing);
+      await choose(entry('output'));
+
+      await tester.binding.setSurfaceSize(const Size(390, 844));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      await tester.pumpAndSettle();
+      final menu = find.byKey(const ValueKey('settings-sections'));
+      await choose(menu);
+      await choose(entry('room-eq'));
+      expect(find.widgetWithText(SettingsTopBar, 'Room EQ'), findsOneWidget);
+      await choose(menu);
+      expect(
+        find.descendant(
+          of: entry('room-eq'),
+          matching: find.byIcon(Icons.check_rounded),
+        ),
+        findsOneWidget,
+      );
+      await choose(entry('speakers'));
+      expect(
+        find.widgetWithText(SettingsTopBar, 'Speaker configuration'),
+        findsOneWidget,
+      );
+      expect(tester.takeException(), isNull);
+    });
 
     testWidgets(
       'chain shortcuts follow reported capabilities and preserve settings on navigation',
@@ -1379,6 +1553,10 @@ void main() {
         );
         await pumpChain(tester, queue, api);
         final diagram = find.byType(PlaybackChainDiagram);
+        if (diagram.evaluate().isEmpty) {
+          await tester.tap(find.text('Signal path'));
+          await tester.pumpAndSettle();
+        }
         final links = tester.widget<PlaybackChainDiagram>(diagram).shortcutFor;
         for (final kind in [
           'source',
@@ -1403,9 +1581,29 @@ void main() {
         final bass = button('2.1 crossover & bass mix');
         await tester.ensureVisible(bass);
         await tester.pumpAndSettle();
+        final stageTarget = find.descendant(
+          of: bass,
+          matching: find.byType(TapHighlight),
+        );
+        final bounds = tester.getRect(stageTarget);
+        final content = find.descendant(
+          of: stageTarget,
+          matching: find.byType(Text),
+        );
+        expect(content, findsWidgets);
+        for (final element in content.evaluate()) {
+          final text = tester.getRect(find.byWidget(element.widget));
+          expect(text.left, greaterThanOrEqualTo(bounds.left + 8));
+          expect(text.right, lessThanOrEqualTo(bounds.right - 8));
+          expect(text.top, greaterThanOrEqualTo(bounds.top + 6));
+          expect(text.bottom, lessThanOrEqualTo(bounds.bottom - 6));
+        }
         await tester.tap(bass);
         await tester.pumpAndSettle();
-        expect(find.text('Speaker configuration'), findsOneWidget);
+        expect(
+          find.widgetWithText(SettingsTopBar, 'Speaker configuration'),
+          findsOneWidget,
+        );
         expect(focusIsOn(find.byType(SettingsJumpTarget)), isTrue);
         expect(
           find.byTooltip('Increase crossover frequency').hitTestable(),
@@ -1459,68 +1657,265 @@ void main() {
       },
     );
 
+    PlayQueueState chainSession(String id, {bool stopped = false}) {
+      final track = homeTrack('kalinka:localfiles:track:1');
+      final playing = PlaybackState(
+        state: PlayerStateType.playing,
+        currentTrack: track,
+        mimeType: 'audio/flac',
+        audioInfo: AudioInfo(
+          sampleFormat: 'PCM24_LE',
+          sampleRate: 192000,
+          bitsPerSample: 24,
+          channels: 2,
+          output: OutputInfo(
+            sampleFormat: 'PCM24_LE',
+            sampleRate: 192000,
+            bitsPerSample: 24,
+            channels: 2,
+            signalPath: const SignalPath(
+              steps: [
+                SignalStep(
+                  kind: 'fir',
+                  name: 'FIR room correction',
+                  summary: '4096 taps',
+                ),
+                SignalStep(
+                  kind: 'peq',
+                  name: 'Parametric EQ',
+                  summary: 'Current EQ',
+                ),
+                SignalStep(kind: 'preamp', name: 'Preamp', summary: '−9.10 dB'),
+                SignalStep(
+                  kind: 'dither',
+                  name: 'Dither',
+                  summary: 'TPDF at 24 bits',
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+
+      return PlayQueueState(
+        currentRendererId: id,
+        playbackState: stopped
+            ? PlaybackState(state: PlayerStateType.stopped, currentTrack: track)
+            : playing,
+        trackList: [track],
+        playbackMode: PlayQueueState.empty.playbackMode,
+        seq: 1,
+      );
+    }
+
+    testWidgets(
+      'Audio output search reveals the selected row in both layouts',
+      (tester) async {
+        tester.view.devicePixelRatio = 1;
+        addTearDown(tester.view.reset);
+        await pumpChain(
+          tester,
+          SettableQueue(chainSession(rendererId)),
+          _FakeApi(),
+        );
+        for (final width in [1240.0, 390.0]) {
+          tester.view.physicalSize = Size(width, 720);
+          await tester.pumpAndSettle();
+          for (final (query, target) in [
+            ('Speaker test', find.text('Speaker test')),
+            (
+              'Current renderer',
+              find.byKey(const ValueKey('settings-renderer-picker')),
+            ),
+            ('Signal path', find.text('Signal path')),
+          ]) {
+            await tester.tap(find.byKey(const ValueKey('settings-search')));
+            await tester.pumpAndSettle();
+            await tester.enterText(
+              find.byKey(const ValueKey('settings-search-query')),
+              query,
+            );
+            await tester.pumpAndSettle();
+            await tester.tap(find.widgetWithText(ListTile, query));
+            await tester.pumpAndSettle();
+            expect(target.hitTestable(), findsOneWidget, reason: query);
+            expect(
+              find.ancestor(
+                of: target,
+                matching: find.byWidgetPredicate(
+                  (w) => w is SettingsHighlight && w.active,
+                ),
+              ),
+              findsOneWidget,
+              reason: query,
+            );
+          }
+        }
+      },
+    );
+
+    testWidgets(
+      'the signal path shares scrolling, pins and releases with the settings',
+      (tester) async {
+        tester.view.devicePixelRatio = 1;
+        tester.view.physicalSize = const Size(1240, 800);
+        addTearDown(tester.view.reset);
+        final queue = SettableQueue(chainSession(rendererId));
+        // Give the controls enough height to keep scrolling beyond the path.
+        final config = jsonDecode(_configPayload);
+        (config['sections'].first['fields'] as List).addAll([
+          for (var i = 0; i < 6; i++)
+            {
+              'path': 'output.filter$i',
+              'title': 'Filter $i',
+              'type': 'bool',
+              'value': 'false',
+            },
+        ]);
+        await pumpChain(tester, queue, _FakeApi(payload: jsonEncode(config)));
+
+        final view = find.byKey(const PageStorageKey('renderer-index'));
+        final diagram = find.byType(PlaybackChainDiagram);
+        final path = find.text('Signal path');
+        final device = find.text('Device & speakers');
+        final picker = find.byType(RendererSettingsPicker);
+        final lastCard = find.widgetWithText(SettingsCard, 'Speaker test');
+        double top(Finder item) => tester.getTopLeft(item).dy;
+        double bottom(Finder item) => tester.getBottomLeft(item).dy;
+        final scroll = Scrollable.of(tester.element(device)).position;
+        // The scrollbar belongs to the full pane, outside the card gutters.
+        final bar = tester.getRect(find.byType(SettingsTopBar));
+        expect(tester.getRect(view).right, bar.right);
+        expect(tester.getRect(view).left, bar.left);
+        expect(
+          tester.getRect(device).left,
+          tester
+              .getRect(
+                find.descendant(
+                  of: find.byType(SettingsTopBar),
+                  matching: find.text('Audio output'),
+                ),
+              )
+              .left,
+        );
+        expect(Scrollable.of(tester.element(path)).position, same(scroll));
+        expect(top(path), top(device));
+
+        // Leave a little space below the rail, so the final scroll brings
+        // the bottom of the settings level with the end of the path.
+        final railHeight = bottom(diagram) - bottom(picker);
+        tester.view.physicalSize = Size(1240, top(view) + railHeight + 8);
+        await tester.pumpAndSettle();
+        final initial = top(path);
+        final untilPinned = bottom(picker) - top(view);
+        Future<void> jump(double offset) async {
+          scroll.jumpTo(offset);
+          await tester.pumpAndSettle();
+        }
+
+        await tester.sendEventToBinding(
+          PointerScrollEvent(
+            position: tester.getCenter(path),
+            scrollDelta: const Offset(0, 24),
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(top(path), initial - 24);
+        expect(top(path), top(device));
+
+        await jump(untilPinned);
+        final pinned = top(path);
+        expect(pinned, closeTo(initial - untilPinned, .01));
+        await jump(untilPinned + 48);
+        expect(top(path), pinned);
+        expect(top(device), closeTo(pinned - 48, .01));
+        expect(bottom(lastCard), greaterThan(bottom(diagram)));
+
+        await jump(scroll.maxScrollExtent);
+        expect(bottom(diagram), closeTo(bottom(lastCard), .01));
+        expect(top(path), lessThan(pinned));
+        final end = top(path);
+        await jump(scroll.maxScrollExtent - 10);
+        expect(top(path), closeTo(end + 10, .01));
+        await jump(untilPinned + 16);
+        expect(top(path), pinned);
+        await tester.tap(find.text('Output'));
+        await tester.pumpAndSettle();
+        expect(focusIsOn(find.byKey(const ValueKey('output.device'))), isTrue);
+        await tester.pump(const Duration(seconds: 2));
+
+        // When the viewport shrinks below the path's height, its bottom
+        // must still be reachable with the same, single scroll position.
+        await jump(0);
+        tester.view.physicalSize = Size(1240, top(view) + railHeight - 30);
+        await tester.pumpAndSettle();
+        await jump(untilPinned + 48);
+        expect(top(path), top(device));
+        await tester.ensureVisible(find.text('Output'));
+        await tester.pumpAndSettle();
+        expect(find.text('Output').hitTestable(), findsOneWidget);
+      },
+    );
+
+    testWidgets(
+      'Rename shares the picker highlight and follows the settings card edge',
+      (tester) async {
+        tester.view.devicePixelRatio = 1;
+        tester.view.physicalSize = const Size(1240, 900);
+        addTearDown(tester.view.reset);
+        await pumpChain(
+          tester,
+          SettableQueue(chainSession(rendererId)),
+          _FakeApi(payload: renamePayload('Studio')),
+        );
+        final picker = find.byKey(const ValueKey('settings-renderer-picker'));
+        final rename = find.widgetWithText(KalinkaButton, 'Rename');
+        final card = find.widgetWithText(SettingsCard, 'Device');
+        expect(find.descendant(of: picker, matching: rename), findsOneWidget);
+        expect(find.text('Connected'), findsOneWidget);
+        expect(find.text('CURRENT RENDERER'), findsNothing);
+        expect(find.byType(PlaybackChainDiagram), findsOneWidget);
+
+        for (final size in [const Size(1240, 900), const Size(390, 844)]) {
+          tester.view.physicalSize = size;
+          await tester.pumpAndSettle();
+          final highlight = tester.getRect(picker);
+          final button = tester.getRect(rename);
+          final frame = tester.getRect(card);
+          expect(button.right, closeTo(frame.right, 0.01));
+          expect(frame.left - highlight.left, 12);
+          expect(highlight.right - button.right, 12);
+          expect(button.top - highlight.top, 12);
+          expect(highlight.bottom - button.bottom, 12);
+        }
+
+        tester.platformDispatcher.textScaleFactorTestValue = 2;
+        addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+        await tester.pumpAndSettle();
+        expect(tester.getRect(rename).right, tester.getRect(card).right);
+        expect(
+          tester.getRect(rename).top,
+          greaterThan(tester.getRect(find.text('Connected')).bottom),
+        );
+        await tester.tap(rename);
+        await tester.pumpAndSettle();
+        expect(find.byType(RendererNameDialog), findsOneWidget);
+        expect(tester.takeException(), isNull);
+      },
+    );
+
     testWidgets(
       'playback chain follows the current renderer and keeps its endpoints while stopped',
       (tester) async {
         tester.view.devicePixelRatio = 1;
         tester.view.physicalSize = const Size(1024, 900);
         addTearDown(tester.view.reset);
-        final track = homeTrack('kalinka:localfiles:track:1');
-        final playing = PlaybackState(
-          state: PlayerStateType.playing,
-          currentTrack: track,
-          mimeType: 'audio/flac',
-          audioInfo: AudioInfo(
-            sampleFormat: 'PCM24_LE',
-            sampleRate: 192000,
-            bitsPerSample: 24,
-            channels: 2,
-            output: OutputInfo(
-              sampleFormat: 'PCM24_LE',
-              sampleRate: 192000,
-              bitsPerSample: 24,
-              channels: 2,
-              signalPath: const SignalPath(
-                steps: [
-                  SignalStep(
-                    kind: 'fir',
-                    name: 'FIR room correction',
-                    summary: '4096 taps',
-                  ),
-                  SignalStep(
-                    kind: 'peq',
-                    name: 'Parametric EQ',
-                    summary: 'Current EQ',
-                  ),
-                  SignalStep(
-                    kind: 'preamp',
-                    name: 'Preamp',
-                    summary: '−9.10 dB',
-                  ),
-                  SignalStep(
-                    kind: 'dither',
-                    name: 'Dither',
-                    summary: 'TPDF at 24 bits',
-                  ),
-                ],
-              ),
-            ),
-          ),
-        );
-        PlayQueueState session(String id, PlaybackState playback) =>
-            PlayQueueState(
-              currentRendererId: id,
-              playbackState: playback,
-              trackList: [track],
-              playbackMode: PlayQueueState.empty.playbackMode,
-              seq: 1,
-            );
-        final queue = SettableQueue(session('other-renderer', playing));
+        final queue = SettableQueue(chainSession('other-renderer'));
         await pumpChain(tester, queue, _FakeApi());
-        expect(find.text('PLAYBACK CHAIN'), findsNothing);
-        queue.set(session(rendererId, playing));
+        expect(find.text('Signal path'), findsNothing);
+        queue.set(chainSession(rendererId));
         await tester.pumpAndSettle();
-        expect(find.text('PLAYBACK CHAIN'), findsOneWidget);
+        expect(find.text('Signal path'), findsOneWidget);
         expect(find.text('Source'), findsOneWidget);
         List<Offset> markers() => find
             .descendant(
@@ -1538,22 +1933,45 @@ void main() {
           rail.map((p) => p.dy),
           orderedEquals(rail.map((p) => p.dy).toList()..sort()),
         );
-        final chainHeading = tester.getTopLeft(find.text('PLAYBACK CHAIN'));
-        final settingsHeading = tester.getTopLeft(find.text('AUDIO OUTPUT'));
+        final chainHeading = tester.getTopLeft(find.text('Signal path'));
+        final settingsHeading = tester.getTopLeft(
+          find.text('Device & speakers'),
+        );
         expect(chainHeading.dy, settingsHeading.dy);
-        expect(chainHeading.dx, lessThan(settingsHeading.dx));
+        expect(chainHeading.dx, greaterThan(settingsHeading.dx));
 
         tester.view.physicalSize = const Size(750, 900);
         await tester.pumpAndSettle();
+        expect(markers(), isEmpty);
+        await tester.tap(find.text('Signal path'));
+        await tester.pumpAndSettle();
         final folded = markers();
-        expect(folded.take(4).map((p) => p.dy).toSet(), hasLength(1));
-        expect(folded[4].dx, folded[3].dx);
-        expect(folded[4].dx, greaterThan(folded.last.dx));
-        expect(folded.last.dx, folded[1].dx);
+        final count = folded.takeWhile((p) => p.dy == folded.first.dy).length;
+        expect(count, inInclusiveRange(2, 4));
+        expect(folded[count].dx, folded[count - 1].dx);
+        expect(folded[count].dx, greaterThan(folded[count + 1].dx));
 
         tester.view.physicalSize = const Size(390, 844);
         await tester.pumpAndSettle();
         final phone = markers();
+        final frame = tester.getRect(
+          find.byKey(PageStorageKey('signal-path-$rendererId')),
+        );
+        final diagram = tester.getRect(find.byType(PlaybackChainDiagram));
+        expect(diagram.left - frame.left, 16);
+        expect(frame.right - diagram.right, 16);
+        expect(
+          frame.right,
+          tester
+              .getRect(find.byKey(const ValueKey('settings-connection-status')))
+              .right,
+        );
+        expect(
+          tester
+              .getRect(find.byKey(const PageStorageKey('renderer-index')))
+              .right,
+          390,
+        );
         expect(phone[0].dx, lessThan(phone[1].dx));
         expect(phone.map((p) => p.dy).toSet(), hasLength(4));
         for (final i in [1, 3, 5]) {
@@ -1564,32 +1982,30 @@ void main() {
         expect(phone[2].dx, greaterThan(phone[3].dx));
         expect(phone[4].dx, lessThan(phone[5].dx));
 
+        tester.view.physicalSize = const Size(360, 800);
+        await tester.pumpAndSettle();
+        expect(markers().map((p) => p.dx).toSet(), hasLength(2));
         tester.platformDispatcher.textScaleFactorTestValue = 2;
         addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
         await tester.pumpAndSettle();
         expect(markers().map((p) => p.dx).toSet(), hasLength(1));
         expect(tester.takeException(), isNull);
 
-        queue.set(
-          session(
-            rendererId,
-            PlaybackState(state: PlayerStateType.stopped, currentTrack: track),
-          ),
-        );
+        queue.set(chainSession(rendererId, stopped: true));
         await tester.pumpAndSettle();
-        expect(find.text('PLAYBACK CHAIN'), findsOneWidget);
+        expect(find.text('Signal path'), findsOneWidget);
         expect(find.text('No track playing'), findsOneWidget);
         expect(find.text('Configured output'), findsOneWidget);
         expect(find.text('FIR room correction'), findsNothing);
         tester.platformDispatcher.clearTextScaleFactorTestValue();
-        tester.view.physicalSize = const Size(800, 900);
+        tester.view.physicalSize = const Size(1150, 900);
         await tester.pumpAndSettle();
         final idle = markers();
         expect(idle, hasLength(2));
         expect(idle.first.dx, idle.last.dx);
         expect(
-          tester.getTopLeft(find.text('PLAYBACK CHAIN')).dy,
-          tester.getTopLeft(find.text('AUDIO OUTPUT')).dy,
+          tester.getTopLeft(find.text('Signal path')).dy,
+          tester.getTopLeft(find.text('Device & speakers')).dy,
         );
       },
     );
@@ -1611,7 +2027,7 @@ void main() {
       await tester.pumpWidget(wrap(_FakeApi()));
       await tester.pumpAndSettle();
 
-      await tester.tap(find.byKey(const ValueKey('expert-mode-toggle')));
+      await _openExpert(tester);
       await tester.pumpAndSettle();
 
       // Paths, not section cards — sorted, so the expert-only section leads.
@@ -1619,7 +2035,7 @@ void main() {
       expect(find.text('output.device'), findsOneWidget);
       expect(find.text('OUTPUT'), findsNothing, reason: 'flat list, no cards');
       // The speaker test belongs to the page, not the flat list.
-      expect(find.text('Test'), findsNothing);
+      expect(find.widgetWithText(KalinkaButton, 'Test'), findsNothing);
 
       // The rest are below the fold of an 800x600 window.
       await tester.scrollUntilVisible(
@@ -1656,7 +2072,7 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
-      await tester.tap(find.byKey(const ValueKey('expert-mode-toggle')));
+      await _openExpert(tester);
       await tester.pumpAndSettle();
       await tester.enterText(find.byType(TextField).first, 'buffer');
       await tester.pump(const Duration(milliseconds: 200)); // debounce
@@ -1692,7 +2108,7 @@ void main() {
         ]);
         await tester.pumpWidget(wrap(_FakeApi(payload: jsonEncode(config))));
         await tester.pumpAndSettle();
-        await tester.tap(find.byKey(const ValueKey('expert-mode-toggle')));
+        await _openExpert(tester);
         await tester.pumpAndSettle();
         await tester.enterText(
           find.byType(TextField).first,
@@ -1715,7 +2131,7 @@ void main() {
       await tester.pumpWidget(wrap(api));
       await tester.pumpAndSettle();
 
-      await tester.tap(find.byKey(const ValueKey('expert-mode-toggle')));
+      await _openExpert(tester);
       await tester.pumpAndSettle();
 
       // Narrow to the one row, so the only other text field on screen is the
@@ -1746,7 +2162,7 @@ void main() {
       await tester.pumpWidget(wrap(api));
       await tester.pumpAndSettle();
 
-      await tester.tap(find.byKey(const ValueKey('expert-mode-toggle')));
+      await _openExpert(tester);
       await tester.pumpAndSettle();
       await tester.enterText(find.byType(TextField).first, 'buffer');
       await tester.pump(const Duration(milliseconds: 200));
@@ -1770,7 +2186,7 @@ void main() {
       await tester.pumpWidget(wrap(_FakeApi()));
       await tester.pumpAndSettle();
 
-      await tester.tap(find.byKey(const ValueKey('expert-mode-toggle')));
+      await _openExpert(tester);
       await tester.pumpAndSettle();
       await tester.enterText(find.byType(TextField).first, 'latency');
       await tester.pump(const Duration(milliseconds: 200));
@@ -1987,7 +2403,7 @@ void main() {
       await tester.pumpWidget(wrap(api));
       await tester.pumpAndSettle();
       expect(find.text('Off while Direct output is on'), findsOneWidget);
-      await tester.tap(find.text('Room EQ'));
+      await openSection(tester, 'Room EQ');
       await tester.pumpAndSettle();
       expect(find.text('FIR Convolution'), findsNothing);
     });
@@ -2214,9 +2630,11 @@ void main() {
       await tester.pumpAndSettle();
 
       // The card sits below the fold in an 800x600 test window.
-      await tester.ensureVisible(find.text('Test'));
+      await tester.ensureVisible(find.widgetWithText(KalinkaButton, 'Test'));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('Test').hitTestable());
+      await tester.tap(
+        find.widgetWithText(KalinkaButton, 'Test').hitTestable(),
+      );
       await tester.pump();
 
       expect(find.text('Testing Living Room'), findsOneWidget);
@@ -2240,6 +2658,8 @@ void main() {
       await tester.pumpWidget(wrap(_FakeApi()));
       await tester.pumpAndSettle();
 
+      await tester.ensureVisible(find.text('auto'));
+      await tester.pumpAndSettle();
       await tester.tap(find.text('auto'));
       await tester.pumpAndSettle();
       await tester.tap(find.text('software'));
@@ -2269,6 +2689,42 @@ void main() {
       expect(api.loadCalls, 2);
     });
 
+    testWidgets(
+      'a renderer-specific section identifies the edited output even when another is playing',
+      (tester) async {
+        await tester.pumpWidget(
+          wrapWithList(_FakeApi(payload: _readonlyNamePayload), const [
+            RendererInfo(
+              rendererId: 'kitchen',
+              friendlyName: 'Kitchen',
+              status: 'connected',
+              active: true,
+            ),
+            RendererInfo(
+              rendererId: rendererId,
+              friendlyName: 'Living Room',
+              status: 'offline',
+            ),
+          ]),
+        );
+        await tester.pumpAndSettle();
+        await openSection(tester, 'Renderer');
+        final indicator = find.byKey(const ValueKey('settings-renderer-label'));
+        expect(
+          find.descendant(of: indicator, matching: find.text('Living Room')),
+          findsOneWidget,
+        );
+        expect(
+          find.descendant(of: indicator, matching: find.text('Offline')),
+          findsOneWidget,
+        );
+        expect(
+          find.byKey(const ValueKey('settings-renderer-picker')),
+          findsNothing,
+        );
+      },
+    );
+
     testWidgets('the renderer section carries host and version on its label', (
       tester,
     ) async {
@@ -2290,7 +2746,11 @@ void main() {
       expect(badge, findsOneWidget);
       // Under the section label, above the field card.
       final badgeTop = tester.getRect(badge).top;
-      expect(badgeTop, greaterThan(tester.getRect(find.text('Renderer')).top));
+      final title = find.descendant(
+        of: find.byType(SettingsTopBar),
+        matching: find.text('Renderer'),
+      );
+      expect(badgeTop, greaterThan(tester.getRect(title).top));
       expect(badgeTop, lessThan(tester.getRect(find.text('Name')).top));
     });
 

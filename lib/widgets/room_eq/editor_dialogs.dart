@@ -277,6 +277,7 @@ class _RewImportDialogState extends State<_RewImportDialog> {
               ? '$label, choose file'
               : '$label, $filename, choose a replacement',
           child: TapHighlight(
+            animate: false,
             focusable: true,
             borderRadius: radius,
             onTap: picking ? null : () => pick(channel),

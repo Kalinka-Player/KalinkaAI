@@ -414,6 +414,7 @@ class _NetworkRow extends StatelessWidget {
       child: Material(
         color: Colors.transparent,
         child: InkWell(
+          hoverDuration: Duration.zero,
           onTap: tap == null ? null : () => tap(ssid),
           mouseCursor: clickCursor(interactive: tap != null),
           overlayColor: kalinkaOverlay,

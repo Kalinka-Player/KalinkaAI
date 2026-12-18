@@ -127,6 +127,7 @@ class _SettingsToggleableSectionState extends State<SettingsToggleableSection>
               // everywhere else in the app). Tap-to-expand.
               Expanded(
                 child: TapHighlight(
+                  animate: false,
                   focusable: true,
 
                   onTap: hasBody ? _toggleExpanded : null,

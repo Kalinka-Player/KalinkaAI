@@ -140,7 +140,7 @@ void main() {
     await tester.pumpWidget(_wrap(binding));
     await tester.pumpAndSettle();
 
-    expect(find.text('PLAYBACK'), findsOneWidget);
+    expect(find.text('Playback'), findsOneWidget);
     expect(find.text('Server name'), findsOneWidget);
     expect(find.text('Port'), findsOneWidget);
     expect(find.text('Discoverable'), findsOneWidget);

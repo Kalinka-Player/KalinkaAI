@@ -165,6 +165,10 @@ class TapHighlight extends StatefulWidget {
   /// negative one reaches out past the edges instead, round a line of text.
   final double inset;
 
+  /// Settings rows update their tint in the pointer event's frame, even when
+  /// the pointer crosses several controls during a scroll.
+  final bool animate;
+
   /// Whether the control takes keyboard focus, lit while it has it and
   /// tapped by Enter or Space. Off for rows, whose own controls take the
   /// focus; on for a link standing in text.
@@ -178,6 +182,7 @@ class TapHighlight extends StatefulWidget {
     required this.onTap,
     this.borderRadius,
     this.inset = 0,
+    this.animate = true,
     this.focusable = false,
     this.autofocus = false,
     this.focusBorder = const Border.fromBorderSide(
@@ -217,6 +222,11 @@ class _TapHighlightState extends State<TapHighlight> {
         ? _kHovered
         : null;
 
+    final decoration = BoxDecoration(
+      color: tint,
+      border: _focused ? widget.focusBorder : null,
+      borderRadius: widget.borderRadius,
+    );
     final control = MouseRegion(
       cursor: clickCursor(interactive: live),
       onEnter: (_) => _hover(true),
@@ -239,14 +249,12 @@ class _TapHighlightState extends State<TapHighlight> {
               top: 0,
               bottom: 0,
               child: IgnorePointer(
-                child: AnimatedContainer(
-                  duration: const Duration(milliseconds: 120),
-                  decoration: BoxDecoration(
-                    color: tint,
-                    border: _focused ? widget.focusBorder : null,
-                    borderRadius: widget.borderRadius,
-                  ),
-                ),
+                child: widget.animate
+                    ? AnimatedContainer(
+                        duration: const Duration(milliseconds: 120),
+                        decoration: decoration,
+                      )
+                    : DecoratedBox(decoration: decoration),
               ),
             ),
           ],

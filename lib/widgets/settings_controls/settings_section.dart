@@ -10,6 +10,7 @@ import 'settings_row.dart' show kSettingsGutter;
 class SettingsSection extends StatefulWidget {
   final String title;
   final Widget child;
+  final String? summary;
 
   /// Open on first build; turning true later opens it again.
   final bool initiallyExpanded;
@@ -22,6 +23,7 @@ class SettingsSection extends StatefulWidget {
     super.key,
     required this.title,
     required this.child,
+    this.summary,
     this.initiallyExpanded = false,
     this.showTopBorder = true,
     this.gutter = kSettingsGutter,
@@ -31,112 +33,115 @@ class SettingsSection extends StatefulWidget {
   State<SettingsSection> createState() => _SettingsSectionState();
 }
 
-class _SettingsSectionState extends State<SettingsSection>
-    with SingleTickerProviderStateMixin {
-  late AnimationController _chevronController;
-  late bool _expanded;
+class _SettingsSectionState extends State<SettingsSection> {
+  late bool _expanded = widget.initiallyExpanded;
+  bool _restored = false;
 
   @override
-  void initState() {
-    super.initState();
-    _expanded = widget.initiallyExpanded;
-    _chevronController = AnimationController(
-      vsync: this,
-      duration: const Duration(milliseconds: 220),
-      value: _expanded ? 1.0 : 0.0,
-    );
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (!_restored && widget.key is PageStorageKey) {
+      _restored = true;
+      _expanded =
+          PageStorage.maybeOf(context)?.readState(context) as bool? ??
+          _expanded;
+    }
   }
 
   @override
   void didUpdateWidget(covariant SettingsSection oldWidget) {
     super.didUpdateWidget(oldWidget);
     // Asked open later, e.g. over something newly wrong inside it.
-    if (widget.initiallyExpanded &&
-        !oldWidget.initiallyExpanded &&
-        !_expanded) {
+    if (widget.initiallyExpanded && !oldWidget.initiallyExpanded) {
       _expanded = true;
-      _chevronController.forward();
+    }
+  }
+
+  void _toggle() {
+    setState(() => _expanded = !_expanded);
+    if (widget.key is PageStorageKey) {
+      PageStorage.maybeOf(context)?.writeState(context, _expanded);
     }
   }
 
   @override
-  void dispose() {
-    _chevronController.dispose();
-    super.dispose();
-  }
-
-  void _toggle() {
-    setState(() {
-      _expanded = !_expanded;
-      if (_expanded) {
-        _chevronController.forward();
-      } else {
-        _chevronController.reverse();
-      }
-    });
-  }
-
-  @override
   Widget build(BuildContext context) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        // Header row
-        TapHighlight(
-          focusable: true,
-          onTap: _toggle,
-
-          child: Container(
-            padding: EdgeInsets.symmetric(
-              horizontal: widget.gutter,
-              vertical: 10,
-            ),
-            decoration: widget.showTopBorder
-                ? const BoxDecoration(
-                    border: Border(
-                      top: BorderSide(color: KalinkaColors.borderSubtle),
-                    ),
-                  )
-                : null,
-            child: Row(
-              children: [
-                AnimatedBuilder(
-                  animation: _chevronController,
-                  builder: (context, child) {
-                    return Transform.rotate(
-                      angle: _chevronController.value * 3.14159,
-                      child: child,
-                    );
-                  },
-                  child: const Icon(
-                    Icons.keyboard_arrow_down,
-                    size: 12,
-                    color: KalinkaColors.textSecondary,
-                  ),
+    final radius = BorderRadius.circular(11);
+    return Container(
+      decoration: BoxDecoration(
+        color: _expanded
+            ? KalinkaColors.surfaceElevated
+            : KalinkaColors.surfaceRaised,
+        borderRadius: radius,
+      ),
+      // Paint over the surface so opening it never moves the text.
+      foregroundDecoration: _expanded
+          ? BoxDecoration(
+              borderRadius: radius,
+              border: const Border(
+                left: BorderSide(color: KalinkaColors.accentTint, width: 3),
+              ),
+            )
+          : null,
+      clipBehavior: Clip.antiAlias,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          if (widget.showTopBorder)
+            const Divider(height: 1, color: KalinkaColors.borderSubtle),
+          Semantics(
+            expanded: _expanded,
+            button: true,
+            child: TapHighlight(
+              animate: false,
+              focusable: true,
+              onTap: _toggle,
+              child: Container(
+                constraints: const BoxConstraints(minHeight: 56),
+                padding: EdgeInsets.symmetric(
+                  horizontal: widget.gutter,
+                  vertical: 12,
                 ),
-                const SizedBox(width: 7),
-                Expanded(
-                  child: Text(
-                    widget.title,
-                    style: KalinkaTextStyles.trayRowSublabel.copyWith(
-                      fontSize: KalinkaTypography.baseSize + 3,
-                      color: KalinkaColors.textSecondary,
-                      letterSpacing: 0.5,
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            widget.title,
+                            style: KalinkaTextStyles.trayRowLabel,
+                          ),
+                          if (!_expanded && widget.summary?.isNotEmpty == true)
+                            Text(
+                              widget.summary!,
+                              style: KalinkaTextStyles.trayRowSublabel,
+                            ),
+                        ],
+                      ),
                     ),
-                  ),
+                    const SizedBox(width: 8),
+                    AnimatedRotation(
+                      turns: _expanded ? .5 : 0,
+                      duration: const Duration(milliseconds: 180),
+                      child: const Icon(
+                        Icons.keyboard_arrow_down_rounded,
+                        size: 23,
+                        color: KalinkaColors.accentTint,
+                      ),
+                    ),
+                  ],
                 ),
-              ],
+              ),
             ),
           ),
-        ),
-        // Animated content
-        AnimatedSize(
-          duration: const Duration(milliseconds: 340),
-          curve: const Cubic(0.4, 0, 0.2, 1),
-          alignment: Alignment.topCenter,
-          child: _expanded ? widget.child : const SizedBox.shrink(),
-        ),
-      ],
+          AnimatedSize(
+            duration: const Duration(milliseconds: 220),
+            alignment: Alignment.topCenter,
+            child: _expanded ? widget.child : const SizedBox.shrink(),
+          ),
+        ],
+      ),
     );
   }
 }

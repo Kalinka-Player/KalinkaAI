@@ -7,7 +7,10 @@ import 'package:kalinka/providers/connection_settings_provider.dart';
 import 'package:kalinka/providers/connection_state_provider.dart';
 import 'package:kalinka/providers/log_export_api.dart';
 import 'package:kalinka/providers/playback_time_provider.dart';
-import 'package:kalinka/screens/log_export_screen.dart';
+import 'package:kalinka/theme/app_theme.dart';
+import 'package:kalinka/widgets/kalinka_dialog.dart';
+import 'package:kalinka/widgets/log_export_dialog.dart';
+import 'package:kalinka/widgets/settings_controls/settings_toggle.dart';
 import 'package:kalinka/utils/log_export_saver.dart';
 
 class _Api implements LogExportApi {
@@ -112,10 +115,26 @@ Future<void> _open(WidgetTester tester, _Api api, _Saver saver) async {
         connectionStateProvider.overrideWith(_Connected.new),
         appLifecycleProvider.overrideWith(_Resumed.new),
       ],
-      child: MaterialApp(home: LogExportScreen(saver: () => saver)),
+      child: MaterialApp(
+        theme: AppTheme.dark(),
+        home: Scaffold(
+          body: Builder(
+            builder: (context) => TextButton(
+              onPressed: () => showKalinkaDialog<void>(
+                context: context,
+                builder: (_) => LogExportDialog(saver: () => saver),
+              ),
+              child: const Text('Logs'),
+            ),
+          ),
+        ),
+      ),
     ),
   );
+  await tester.tap(find.text('Logs'));
+  await tester.pump();
   await tester.pump(const Duration(milliseconds: 400));
+  await tester.pump();
 }
 
 Future<void> _close(WidgetTester tester) async {
@@ -135,21 +154,95 @@ void main() {
     );
     await _open(tester, api, _Saver(canShare: false));
 
-    expect(find.text('Include renderer logs from this server'), findsOneWidget);
+    expect(find.text('Include local renderer logs'), findsOneWidget);
     expect(
       find.textContaining('may contain file and track names'),
       findsOneWidget,
     );
 
-    await tester.tap(find.text('7 days'));
-    await tester.pump();
+    final toggle = find.byType(SettingsToggle);
+    final label = find.text('Include local renderer logs');
+    expect(tester.widget<SettingsToggle>(toggle).value, isFalse);
+    expect(
+      tester.getRect(toggle).left,
+      greaterThan(tester.getRect(label).right),
+    );
+    expect(
+      tester.getRect(toggle).right,
+      tester.getRect(find.byType(DropdownButton<String>)).right,
+    );
+    await tester.tap(label);
+    await tester.pumpAndSettle();
+    expect(tester.widget<SettingsToggle>(toggle).value, isTrue);
+    await tester.tap(toggle);
+    await tester.pumpAndSettle();
+    expect(tester.widget<SettingsToggle>(toggle).value, isFalse);
+    await tester.tap(toggle);
+    await tester.pumpAndSettle();
+    await tester.tap(find.byType(DropdownButton<String>));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Last 7 days').hitTestable());
+    await tester.pumpAndSettle();
     await tester.tap(find.text('Prepare logs'));
     await tester.pump();
 
     expect(api.lookback, const Duration(days: 7));
-    expect(api.includeLocalRenderer, isFalse);
+    expect(api.includeLocalRenderer, isTrue);
     expect(find.text('Collecting logs…'), findsOneWidget);
     expect(find.text('Cancel'), findsOneWidget);
+    await _close(tester);
+  });
+
+  testWidgets(
+    'defaults to one day of server logs and resumes a running export',
+    (tester) async {
+      final api = _Api(
+        const LogExportStatus(
+          state: LogExportState.none,
+          availableSources: [LogSource.server, LogSource.localRenderer],
+        ),
+      );
+      await _open(tester, api, _Saver(canShare: false));
+      await tester.tap(find.text('Prepare logs'));
+      await tester.pump();
+      expect(api.lookback, const Duration(days: 1));
+      expect(api.includeLocalRenderer, isFalse);
+      await tester.tap(find.byTooltip('Close'));
+      await tester.pumpAndSettle();
+      expect(find.byType(LogExportDialog), findsNothing);
+
+      await tester.tap(find.text('Logs'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 400));
+      expect(find.text('Collecting logs…'), findsOneWidget);
+      await tester.tap(find.text('Cancel'));
+      await tester.pumpAndSettle();
+      expect(find.text('Prepare logs'), findsOneWidget);
+      await _close(tester);
+    },
+  );
+
+  testWidgets('log options stay reachable with large text on a narrow screen', (
+    tester,
+  ) async {
+    tester.platformDispatcher.textScaleFactorTestValue = 2;
+    addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+    await _open(
+      tester,
+      _Api(
+        const LogExportStatus(
+          state: LogExportState.none,
+          availableSources: [LogSource.server, LogSource.localRenderer],
+        ),
+      ),
+      _Saver(canShare: false),
+    );
+    tester.view.physicalSize = const Size(960, 1800);
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('Prepare logs'));
+    await tester.pumpAndSettle();
+    expect(find.text('Prepare logs').hitTestable(), findsOneWidget);
+    expect(tester.takeException(), isNull);
     await _close(tester);
   });
 
@@ -162,8 +255,11 @@ void main() {
       _Saver(canShare: false),
     );
 
-    expect(find.text('Include renderer logs from this server'), findsNothing);
+    expect(find.text('Include local renderer logs'), findsNothing);
     expect(find.text('Prepare logs'), findsOneWidget);
+    await tester.tap(find.text('Cancel'));
+    await tester.pumpAndSettle();
+    expect(find.byType(LogExportDialog), findsNothing);
     await _close(tester);
   });
 
@@ -181,6 +277,8 @@ void main() {
     await tester.pump();
 
     expect(saver.saves, 1);
+    await tester.pumpAndSettle();
+    expect(find.byType(LogExportDialog), findsNothing);
     await _close(tester);
   });
 

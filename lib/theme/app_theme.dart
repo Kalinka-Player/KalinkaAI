@@ -446,6 +446,15 @@ class KalinkaTextStyles {
     color: KalinkaColors.textPrimary,
   );
 
+  /// Section titles in the main Settings pane, including plugin groups.
+  static final settingsHeading = KalinkaFonts.sans(
+    fontSize: 21,
+    fontWeight: FontWeight.w600,
+    height: 1.3,
+    color: KalinkaColors.textPrimary,
+    letterSpacing: -.35,
+  );
+
   static final settingsDescription = KalinkaFonts.sans(
     fontSize: 14,
     fontWeight: FontWeight.w400,

@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import 'settings_navigation.dart';
 import '../theme/app_theme.dart';
 import 'settings_page_intro.dart';
 import 'settings_top_bar.dart';
@@ -13,7 +14,9 @@ class ConfigurationPage extends StatelessWidget {
 
   /// A single icon action in the fixed title bar.
   final Widget? action;
-  final VoidCallback onClose;
+
+  /// Null when this page occupies the main settings pane.
+  final VoidCallback? onClose;
   final bool handlesBack;
   final Widget Function(Widget heading) bodyBuilder;
   final List<Widget> overlays;
@@ -31,31 +34,33 @@ class ConfigurationPage extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final pane = Material(
+      color: KalinkaColors.background,
+      child: SafeArea(
+        top: false,
+        child: Builder(
+          builder: (context) => Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              SettingsTopBar(title: title, action: action),
+              Expanded(
+                child: bodyBuilder(
+                  description == null
+                      ? const SizedBox.shrink()
+                      : SettingsPageIntro(description: description),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+    if (onClose == null) return pane;
     return SlideInPanel(
       onClose: onClose,
       handlesBack: handlesBack,
       overlays: overlays,
-      child: Material(
-        color: KalinkaColors.background,
-        child: SafeArea(
-          top: false,
-          child: Builder(
-            builder: (context) => Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                SettingsTopBar(title: title, action: action),
-                Expanded(
-                  child: bodyBuilder(
-                    description == null
-                        ? const SizedBox.shrink()
-                        : SettingsPageIntro(description: description),
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ),
-      ),
+      child: SettingsPane(child: pane),
     );
   }
 }

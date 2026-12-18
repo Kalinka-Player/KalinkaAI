@@ -23,16 +23,22 @@ import 'package:kalinka/providers/kalinka_player_api_provider.dart';
 import 'package:kalinka/providers/renderer_settings_provider.dart';
 import 'package:kalinka/screens/renderer_settings_screen.dart';
 import 'package:kalinka/screens/room_eq_screen.dart';
+import 'package:kalinka/widgets/renderer_settings_dashboard.dart';
 import 'package:kalinka/widgets/slide_in_panel.dart';
+import 'package:kalinka/widgets/settings_controls/settings_jump_target.dart';
+import 'package:kalinka/widgets/settings_navigation.dart';
+import 'package:kalinka/widgets/settings_top_bar.dart';
 import 'package:kalinka/widgets/kalinka_button.dart';
 import 'package:kalinka/theme/app_theme.dart';
 import 'package:kalinka/widgets/room_eq/response_graph.dart';
+import 'package:kalinka/widgets/room_eq/filter_inspector.dart';
 import 'package:kalinka/widgets/room_eq/filter_shape_icon.dart';
 import 'package:kalinka/widgets/room_eq/eq_card.dart';
 import 'package:kalinka/widgets/browse_filters/browse_filter_form.dart'
     show FilterPill;
 
 import 'support/focus.dart';
+import 'support/settings_fonts.dart';
 
 class _Online extends ConnectionStateNotifier {
   @override
@@ -64,6 +70,7 @@ class _Api implements KalinkaPlayerProxy {
   final writes = <Map<String, String>>[];
   final edits = <Map<String, String>>[];
   bool reject = false;
+  Completer<void>? pendingRead;
   Completer<void>? pendingWrite;
   @override
   Future<RendererConfigResult> editEqCurve(
@@ -84,8 +91,11 @@ class _Api implements KalinkaPlayerProxy {
   }
 
   @override
-  Future<EqCurve> getEqCurve(String id) async =>
-      id == 'saved' ? EqCurve(published!['name']!, curve.channels) : curve;
+  Future<EqCurve> getEqCurve(String id) async {
+    await pendingRead?.future;
+    return id == 'saved' ? EqCurve(published!['name']!, curve.channels) : curve;
+  }
+
   @override
   Future<String> importEqCurve(Map<String, String> payload) async {
     published = payload;
@@ -113,78 +123,77 @@ class _Api implements KalinkaPlayerProxy {
   }
 
   @override
-  Future<RendererConfigSnapshot> getRendererConfig(String id) async =>
-      RendererConfigSnapshot.fromJson({
-        'sections': [
+  Future<RendererConfigSnapshot> getRendererConfig(
+    String id,
+  ) async => RendererConfigSnapshot.fromJson({
+    'sections': [
+      {
+        'path': 'output',
+        'title': 'Output',
+        'fields': [
           {
-            'path': 'output',
-            'title': 'Output',
-            'fields': [
-              {
-                'path': 'output.name',
-                'title': 'Output name',
-                'type': 'string',
-                'value': values['output.name'],
-              },
-            ],
-          },
-          {
-            'path': 'dsp',
-            'title': 'Room correction',
-            'fields': [
-              if (firImport)
-                {
-                  'path': RendererConfigField.rewFirProfile,
-                  'title': 'FIR Convolution',
-                  'supports_fir_import': true,
-                  if (response != null) ...{
-                    'matches_fir_rates': true,
-                    'fir_response': response,
-                  },
-                  'type': 'enum',
-                  'apply': 'instant',
-                  'value': values[RendererConfigField.rewFirProfile] ?? 'off',
-                  'options': [
-                    {'value': 'off', 'label': 'Off'},
-                    if (importedImpulse != null)
-                      {'value': 'fir-id', 'label': importedImpulse!.name},
-                  ],
-                },
-              for (final e in values.entries.where(
-                (e) => e.key.startsWith('dsp.'),
-              ))
-                {
-                  'path': e.key,
-                  'title': e.key == 'dsp.preamp_db' ? 'Manual preamp' : e.key,
-                  'value': e.value,
-                  'apply': 'instant',
-                  'type': switch (e.key) {
-                    'dsp.enabled' || 'dsp.bypass' || 'dsp.preamp_enabled' => 'bool',
-                    'dsp.preamp_db' => 'decimal',
-                    _ => 'enum',
-                  },
-                  'options': switch (e.key) {
-                    'dsp.profile' => [
-                      {'value': 'none', 'label': 'None'},
-                      {'value': 'original', 'label': curve.name},
-                      if (values['dsp.profile'] == 'working')
-                        {'value': 'working', 'label': 'Current EQ'},
-                      if (published != null)
-                        {'value': 'saved', 'label': published!['name']},
-                    ],
-                    'dsp.preamp' => [
-                      {'value': 'auto', 'label': 'Automatic'},
-                      {'value': 'manual', 'label': 'Manual'},
-                    ],
-                    _ => [],
-                  },
-                  if (e.key == 'dsp.preamp_db')
-                    'range': {'min': -30, 'max': maxManualGain, 'step': 0.1},
-                },
-            ],
+            'path': 'output.name',
+            'title': 'Output name',
+            'type': 'string',
+            'value': values['output.name'],
           },
         ],
-      });
+      },
+      {
+        'path': 'dsp',
+        'title': 'Room correction',
+        'fields': [
+          if (firImport)
+            {
+              'path': RendererConfigField.rewFirProfile,
+              'title': 'FIR Convolution',
+              'supports_fir_import': true,
+              if (response != null) ...{
+                'matches_fir_rates': true,
+                'fir_response': response,
+              },
+              'type': 'enum',
+              'apply': 'instant',
+              'value': values[RendererConfigField.rewFirProfile] ?? 'off',
+              'options': [
+                {'value': 'off', 'label': 'Off'},
+                if (importedImpulse != null)
+                  {'value': 'fir-id', 'label': importedImpulse!.name},
+              ],
+            },
+          for (final e in values.entries.where((e) => e.key.startsWith('dsp.')))
+            {
+              'path': e.key,
+              'title': e.key == 'dsp.preamp_db' ? 'Manual preamp' : e.key,
+              'value': e.value,
+              'apply': 'instant',
+              'type': switch (e.key) {
+                'dsp.enabled' || 'dsp.bypass' || 'dsp.preamp_enabled' => 'bool',
+                'dsp.preamp_db' => 'decimal',
+                _ => 'enum',
+              },
+              'options': switch (e.key) {
+                'dsp.profile' => [
+                  {'value': 'none', 'label': 'None'},
+                  {'value': 'original', 'label': curve.name},
+                  if (values['dsp.profile'] == 'working')
+                    {'value': 'working', 'label': 'Current EQ'},
+                  if (published != null)
+                    {'value': 'saved', 'label': published!['name']},
+                ],
+                'dsp.preamp' => [
+                  {'value': 'auto', 'label': 'Automatic'},
+                  {'value': 'manual', 'label': 'Manual'},
+                ],
+                _ => [],
+              },
+              if (e.key == 'dsp.preamp_db')
+                'range': {'min': -30, 'max': maxManualGain, 'step': 0.1},
+            },
+        ],
+      },
+    ],
+  });
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
@@ -203,28 +212,7 @@ void main() {
     });
     prefs = await SharedPreferences.getInstance();
   });
-  setUpAll(() async {
-    if (capture == null) return;
-    for (final (family, file) in [
-      ('IBM Plex Sans', 'IBMPlexSans-Regular.ttf'),
-      ('IBM Plex Mono', 'IBMPlexMono-Regular.ttf'),
-      ('Playfair Display', 'PlayfairDisplay-Regular.ttf'),
-    ]) {
-      await (FontLoader(
-        family,
-      )..addFont(rootBundle.load('assets/fonts/$file'))).load();
-    }
-    await (FontLoader('MaterialIcons')..addFont(
-          Future.value(
-            ByteData.sublistView(
-              File(
-                '${Platform.environment["FLUTTER_ROOT"]}/bin/cache/artifacts/material_fonts/MaterialIcons-Regular.otf',
-              ).readAsBytesSync(),
-            ),
-          ),
-        ))
-        .load();
-  });
+  setUpAll(loadSettingsFonts);
 
   void mockFilePicker(List<File> files, {bool multiple = false}) {
     var next = 0;
@@ -273,6 +261,8 @@ void main() {
     Size size, {
     double scale = 1,
     bool animateEntry = false,
+    bool dashboardOnly = false,
+    String rendererName = 'Listening room',
     Stream<PlayQueueEvent>? events,
   }) async {
     t.view.devicePixelRatio = 1;
@@ -301,10 +291,10 @@ void main() {
               ),
               child: child!,
             ),
-            home: const Scaffold(
+            home: Scaffold(
               body: RendererSettingsScreen(
                 rendererId: 'out',
-                rendererName: 'Listening room',
+                rendererName: rendererName,
               ),
             ),
           ),
@@ -312,13 +302,30 @@ void main() {
       ),
     );
     await t.pumpAndSettle();
-    await t.ensureVisible(find.text('Room EQ'));
-    await t.tap(find.text('Room EQ'));
+    if (dashboardOnly) return;
+    final roomEq = find.descendant(
+      of: find.byType(RendererSettingsDashboard),
+      matching: find.text('Room EQ'),
+    );
+    await t.ensureVisible(roomEq);
+    await t.tap(roomEq);
     if (animateEntry) {
       await t.pump();
     } else {
       await t.pumpAndSettle();
     }
+  }
+
+  Future<void> search(WidgetTester t, String query) async {
+    await t.tap(find.byKey(const ValueKey('settings-search')));
+    await t.pumpAndSettle();
+    await t.enterText(
+      find.byKey(const ValueKey('settings-search-query')),
+      query,
+    );
+    await t.pumpAndSettle();
+    await t.testTextInput.receiveAction(TextInputAction.done);
+    await t.pump();
   }
 
   EqCurve sample() => EqCurve('Studio stereo', {
@@ -327,6 +334,108 @@ void main() {
       const EqBand(shape: FilterShape.highShelf, hz: 7000, gain: 2),
     ],
   });
+  for (final (name, size) in const [
+    ('phone', Size(390, 667)),
+    ('kiosk', Size(1024, 600)),
+    ('wide', Size(1330, 660)),
+  ]) {
+    testWidgets(
+      'Room EQ search waits for the preset and reveals whole cards on $name',
+      (t) async {
+        final api = _Api(sample())..firImport = true;
+        final read = api.pendingRead = Completer<void>();
+        await open(t, api, size, dashboardOnly: true);
+        final highlight = find.byWidgetPredicate(
+          (w) => w is SettingsHighlight && w.active,
+        );
+
+        void verify(String title) {
+          final card = find
+              .ancestor(of: find.text(title), matching: find.byType(EqCard))
+              .first;
+          expect(highlight, findsOneWidget);
+          expect(t.getRect(highlight), t.getRect(card));
+          expect(
+            t.getTopLeft(card).dy,
+            greaterThanOrEqualTo(
+              t.getBottomLeft(find.byType(SettingsTopBar)).dy,
+            ),
+          );
+          expect(t.getBottomLeft(card).dy, lessThanOrEqualTo(size.height));
+          expect(find.text(title).hitTestable(), findsOneWidget);
+        }
+
+        await search(t, 'fir convolution');
+        await t.pump(const Duration(milliseconds: 500));
+        expect(find.byType(RoomEqScreen), findsOneWidget);
+        expect(highlight, findsNothing);
+        read.complete();
+        await t.pumpAndSettle();
+        verify('FIR Convolution');
+        await screenshot(t, 'search-eq-$name');
+        final label = find.byKey(const ValueKey('settings-renderer-label'));
+        expect(label, findsOneWidget);
+        expect(
+          find.byKey(const ValueKey('settings-renderer-picker')),
+          findsNothing,
+        );
+        final title = find.descendant(
+          of: find.byType(SettingsTopBar),
+          matching: find.text('Room EQ'),
+        );
+        expect(
+          t.getBottomLeft(title).dy,
+          lessThanOrEqualTo(t.getTopLeft(label).dy),
+        );
+        expect(
+          t.getBottomLeft(label).dy,
+          lessThanOrEqualTo(t.getTopLeft(find.text('FIR Convolution')).dy),
+        );
+        final editor = t.element(find.byType(RoomEqScreen));
+        final graph = t.getRect(find.byType(ResponseGraph));
+        await search(t, 'headroom');
+        await t.pumpAndSettle();
+        verify('Headroom');
+        await screenshot(t, 'search-headroom-$name');
+        expect(t.element(find.byType(RoomEqScreen)), same(editor));
+        if (name != 'phone') {
+          expect(t.getRect(find.byType(ResponseGraph)), graph);
+        }
+        await t.pump(SettingsHighlight.duration);
+        expect(highlight, findsNothing);
+        await search(t, 'headroom');
+        await t.pumpAndSettle();
+        verify('Headroom');
+        expect(api.writes, isEmpty);
+        expect(api.edits, isEmpty);
+      },
+    );
+  }
+
+  testWidgets('Room EQ keeps long renderer names on one line below the title', (
+    t,
+  ) async {
+    const name =
+        'Living room speakers with a really long name attached to the main renderer';
+    await open(t, _Api(sample()), const Size(1024, 600), rendererName: name);
+    final title = find.descendant(
+      of: find.byType(SettingsTopBar),
+      matching: find.text('Room EQ'),
+    );
+    final label = find.byKey(const ValueKey('settings-renderer-label'));
+    for (final size in [const Size(1024, 600), const Size(320, 568)]) {
+      t.view.physicalSize = size;
+      await t.pumpAndSettle();
+      expect(t.getTopLeft(label).dy, greaterThan(t.getBottomLeft(title).dy));
+      final text = t.widget<Text>(
+        find.descendant(of: label, matching: find.text(name)),
+      );
+      expect(text.maxLines, 1);
+      expect(text.overflow, TextOverflow.ellipsis);
+      expect(t.getTopRight(label).dx, lessThan(size.width));
+    }
+  });
+
   test(
     'peak and shelf response matches analytic centre and endpoint gains',
     () {
@@ -477,173 +586,265 @@ void main() {
     expect(curve.channels[EqChannel.right], isEmpty);
   });
   testWidgets(
-    'Room EQ slides over renderer settings and back to the same list',
+    'Room EQ replaces the dashboard in the first frame and keeps the sidebar',
     (t) async {
       await open(t, _Api(sample()), const Size(1024, 768), animateEntry: true);
       final pane = t.getRect(find.byType(RendererSettingsScreen));
       final eq = find.byType(RoomEqScreen);
-      final listItem = find.text('Speaker test');
-      expect(t.getTopLeft(eq).dx, closeTo(pane.right, 1));
-      expect(listItem, findsOneWidget);
-
+      final sidebar = find.byKey(const ValueKey('settings-sidebar'));
+      final sidebarElement = t.element(sidebar);
+      final bounds = Rect.fromLTRB(
+        t.getRect(sidebar).right,
+        pane.top,
+        pane.right,
+        pane.bottom,
+      );
+      expect(find.byType(SlideInPanel), findsOneWidget);
+      expect(t.getRect(eq), bounds);
+      expect(
+        find.byType(RendererSettingsDashboard, skipOffstage: false),
+        findsNothing,
+      );
+      expect(
+        SettingsNavigation.maybeOf(sidebarElement)!.activeSubpage?.id,
+        'room-eq',
+      );
       await t.pump(kSlideInPanelDuration ~/ 2);
-      expect(t.getTopLeft(eq).dx, inExclusiveRange(pane.left, pane.right));
+      expect(t.getRect(eq), bounds);
       await t.pumpAndSettle();
-      expect(t.getRect(eq), pane);
-      expect(listItem, findsNothing);
-
-      await t.tap(find.byKey(const ValueKey('settings-back')));
-      await t.pump();
-      await t.pump(kSlideInPanelDuration ~/ 2);
-      expect(t.getTopLeft(eq).dx, inExclusiveRange(pane.left, pane.right));
-      expect(listItem, findsOneWidget);
+      await t.tap(find.byKey(const ValueKey('settings-parent')));
       await t.pumpAndSettle();
       expect(eq, findsNothing);
-      expect(listItem, findsOneWidget);
+      expect(t.element(sidebar), same(sidebarElement));
+      expect(find.text('Speaker test'), findsOneWidget);
     },
   );
 
   testWidgets(
-    'legacy renderer keeps its PEQ-dependent preamp controls',
+    'compact Room EQ places the title below the menu and Back guards edits',
     (t) async {
-      final api = _Api(
-        profile == null
-            ? sample()
-            : EqCurve.fromBytes(File(profile).readAsBytesSync()),
+      final api = _Api(sample())..reject = true;
+      await open(t, api, const Size(480, 844));
+      final menu = find.byKey(const ValueKey('settings-sections'));
+      final parent = find.descendant(
+        of: menu,
+        matching: find.text('Audio output'),
       );
-      await open(t, api, const Size(1024, 768));
-      final graph = find.byType(ResponseGraph);
-      for (final label in [
-        'Headroom',
-        'EQ preset',
-        'Filter response',
-        'Parametric bands (${api.curve.channels.values.first.length})',
-      ]) {
-        final title = find.text(label);
-        final card = find.ancestor(of: title, matching: find.byType(EqCard));
-        expect(
-          t.getCenter(title).dy - t.getTopLeft(card).dy,
-          closeTo(24, 1),
-          reason: label,
-        );
-      }
-
+      final title = find.descendant(of: menu, matching: find.text('Room EQ'));
       expect(
-        t.getTopRight(graph).dx,
-        lessThan(t.getTopLeft(find.text('Manual')).dx),
+        t.getBottomLeft(parent).dy,
+        lessThanOrEqualTo(t.getTopLeft(title).dy),
       );
+      expect(t.getTopLeft(parent).dx, t.getTopLeft(title).dx);
       expect(
-        t.getTopLeft(find.text('EQ preset')).dy,
-        greaterThan(t.getBottomLeft(find.text('Manual')).dy),
+        t.widget<Text>(title).style!.fontFamily,
+        KalinkaFonts.displayFamily,
       );
-      expect(
-        find.byKey(const ValueKey('eq-band-1')).hitTestable(),
-        findsOneWidget,
-      );
-      expect(find.text('DSP bypassed'), findsOneWidget);
-      expect(
-        t.widget<ResponseGraph>(graph).responseColor,
-        KalinkaColors.textSecondary,
-      );
-      expect(find.byIcon(Icons.radio_button_checked), findsNothing);
-      expect(api.writes, isEmpty);
-      await screenshot(t, 'room-eq-tablet');
-      expect(
-        find.ancestor(of: graph, matching: find.byType(RendererSettingsScreen)),
-        findsOneWidget,
-      );
-      final container = ProviderScope.containerOf(t.element(graph));
-      container
-          .read(rendererSettingsProvider('out').notifier)
-          .stage('output.name', 'Pending');
-      await t.tap(find.text('Enable PEQ'));
+      expect(find.text('Room EQ'), findsOneWidget);
+      expect(find.text('Audio output'), findsOneWidget);
+      await t.tap(find.byTooltip('Add band'));
       await t.pumpAndSettle();
-      expect(api.writes.single, {'dsp.enabled': 'false'});
-      expect(find.text('DSP bypassed'), findsOneWidget);
-      final bypass = find.text('Bypass DSP');
-      expect(
-        t.getTopRight(bypass).dx,
-        greaterThan(t.getTopRight(graph).dx - 150),
-      );
-      expect(t.getBottomLeft(bypass).dy, lessThan(t.getTopLeft(graph).dy));
-      await t.tap(bypass);
+      await t.tap(find.widgetWithText(PopupMenuItem<FilterShape>, 'Peak'));
       await t.pumpAndSettle();
-      expect(api.writes.last, {'dsp.bypass': 'false'});
-      expect(find.text('PEQ is off'), findsOneWidget);
-      await t.tap(find.text('Enable PEQ'));
+      await t.binding.handlePopRoute();
       await t.pumpAndSettle();
-      expect(api.writes.last, {'dsp.enabled': 'true'});
-      expect(
-        t.widget<ResponseGraph>(graph).responseColor,
-        KalinkaColors.accent,
-      );
-      expect(container.read(rendererSettingsProvider('out')).staged, {
-        'output.name': 'Pending',
-      });
-      expect(find.text('Active with PEQ'), findsOneWidget);
-      final manual = find.widgetWithText(FilterPill, 'Manual');
-      final automatic = find.widgetWithText(FilterPill, 'Automatic');
-      expect(t.widget<FilterPill>(automatic).selected, isTrue);
-      expect(t.widget<FilterPill>(manual).selected, isFalse);
-      final before = api.writes.length;
-      await t.tap(automatic);
+      expect(find.text('Discard unapplied edits?'), findsOneWidget);
+      await t.tap(find.text('Keep editing'));
       await t.pumpAndSettle();
-      expect(api.writes, hasLength(before));
-      await t.tap(manual);
+      expect(find.byType(RoomEqScreen), findsOneWidget);
+      await t.tap(find.byKey(const ValueKey('settings-back')));
       await t.pumpAndSettle();
-      expect(api.writes.last, {'dsp.preamp': 'manual'});
-      expect(t.widget<FilterPill>(manual).selected, isTrue);
-      expect(t.widget<FilterPill>(automatic).selected, isFalse);
-      for (final chip in [automatic, manual]) {
-        expect(
-          find.descendant(of: chip, matching: find.byType(Icon)),
-          findsNothing,
-        );
-      }
-      final gain = find.descendant(
-        of: find.widgetWithText(EqCard, 'Headroom'),
-        matching: find.text('Gain'),
-      );
-      await t.tap(gain);
+      await t.tap(find.text('Discard'));
       await t.pumpAndSettle();
-      await t.enterText(find.byType(TextField), '+1');
-      await t.pumpAndSettle();
-      expect(find.text('Enter -30 to 0.'), findsOneWidget);
-      await t.enterText(find.byType(TextField), '-3.5');
-      await t.pumpAndSettle();
-      await t.tap(find.text('Set'));
-      await t.pumpAndSettle();
-      expect(api.writes.last, {'dsp.preamp_db': '-3.5'});
-      await t.tap(automatic);
-      await t.pumpAndSettle();
-      expect(api.writes.last, {'dsp.preamp': 'auto'});
-      expect(gain, findsNothing);
-      final caption = t.widget<Text>(find.textContaining('automatically'));
-      expect(caption.style, KalinkaTextStyles.trayRowSublabel);
-      expect(
-        caption.style!.fontSize,
-        lessThan(t.widget<Text>(find.text('Automatic')).style!.fontSize!),
-      );
-      await t.tap(manual);
-      await t.pumpAndSettle();
-      expect(api.writes.last, {'dsp.preamp': 'manual'});
-      expect(find.text('-3.5 dB'), findsOneWidget);
-      expect(
-        find.byKey(const ValueKey('eq-band-1')).hitTestable(),
-        findsOneWidget,
-      );
-      expect(
-        t.widget<ResponseGraph>(graph).bands,
-        same(api.curve.channels.values.first),
-      );
-      expect(api.edits, isEmpty);
-      api.reject = true;
-      await t.tap(find.text('Enable PEQ'));
-      await t.pumpAndSettle();
-      expect(find.text('Output offline'), findsOneWidget);
-      expect(find.text('Active with PEQ'), findsOneWidget);
+      expect(find.byType(RoomEqScreen), findsNothing);
+      expect(find.byType(RendererSettingsDashboard), findsOneWidget);
     },
   );
+
+  testWidgets('Bypass DSP stays above the graph in the Room EQ pane', (
+    t,
+  ) async {
+    await open(t, _Api(sample()), const Size(390, 844));
+    final bypass = find.text('Bypass DSP');
+    final bar = find.byType(SettingsTopBar);
+    final graph = find.byType(ResponseGraph);
+    for (final size in [
+      const Size(390, 844),
+      const Size(1024, 600),
+      const Size(1280, 900),
+    ]) {
+      t.view.physicalSize = size;
+      await t.pumpAndSettle();
+      final back = t.getCenter(find.byKey(const ValueKey('settings-back')));
+      final search = t.getCenter(find.byKey(const ValueKey('settings-search')));
+      final status = t.getRect(
+        find.byKey(const ValueKey('settings-connection-status')),
+      );
+      expect(search.dy, back.dy);
+      expect(status.center.dy, back.dy);
+      final cards = find.byType(EqCard);
+      expect(
+        t.getRect(cards.first).left - t.getRect(bar).left,
+        size.width - status.right,
+      );
+      expect(t.getRect(cards.last).right, status.right);
+      expect(bypass.hitTestable(), findsOneWidget);
+      expect(find.descendant(of: bar, matching: bypass), findsNothing);
+      final label = t.getRect(bypass);
+      expect(label.top, greaterThan(t.getBottomLeft(bar).dy));
+      expect(label.bottom, lessThan(t.getTopLeft(graph).dy));
+      expect(label.right, greaterThan(size.width - 100));
+      if (size.width == 1024) await screenshot(t, 'room-eq-kiosk');
+    }
+  });
+
+  testWidgets('a headroom-only renderer keeps its bypass switch', (t) async {
+    final api = _Api(sample());
+    api.values
+      ..remove('dsp.profile')
+      ..remove('dsp.enabled');
+    await open(t, api, const Size(390, 844));
+    expect(find.text('Headroom'), findsOneWidget);
+    expect(find.byType(ResponseGraph), findsNothing);
+    await t.tap(find.text('Bypass DSP'));
+    await t.pumpAndSettle();
+    expect(api.writes.single, {'dsp.bypass': 'false'});
+  });
+
+  testWidgets('legacy renderer keeps its PEQ-dependent preamp controls', (
+    t,
+  ) async {
+    final api = _Api(
+      profile == null
+          ? sample()
+          : EqCurve.fromBytes(File(profile).readAsBytesSync()),
+    );
+    // Keep the original 1024dp editor alongside the settings navigation.
+    await open(t, api, const Size(1256, 768));
+    final graph = find.byType(ResponseGraph);
+    for (final label in [
+      'Headroom',
+      'EQ preset',
+      'Filter response',
+      'Parametric bands (${api.curve.channels.values.first.length})',
+    ]) {
+      final title = find.text(label);
+      final card = find.ancestor(of: title, matching: find.byType(EqCard));
+      expect(t.getTopLeft(title).dy - t.getTopLeft(card).dy, 12, reason: label);
+    }
+
+    expect(
+      t.getTopRight(graph).dx,
+      lessThan(t.getTopLeft(find.text('Manual')).dx),
+    );
+    expect(
+      t.getTopLeft(find.text('EQ preset')).dy,
+      greaterThan(t.getBottomLeft(find.text('Manual')).dy),
+    );
+    expect(
+      find.byKey(const ValueKey('eq-band-1')).hitTestable(),
+      findsOneWidget,
+    );
+    expect(find.text('DSP bypassed'), findsOneWidget);
+    expect(
+      t.widget<ResponseGraph>(graph).responseColor,
+      KalinkaColors.textSecondary,
+    );
+    expect(find.byIcon(Icons.radio_button_checked), findsNothing);
+    expect(api.writes, isEmpty);
+    await screenshot(t, 'room-eq-tablet');
+    expect(
+      find.ancestor(of: graph, matching: find.byType(RendererSettingsScreen)),
+      findsOneWidget,
+    );
+    final container = ProviderScope.containerOf(t.element(graph));
+    container
+        .read(rendererSettingsProvider('out').notifier)
+        .stage('output.name', 'Pending');
+    await t.tap(find.text('Enable PEQ'));
+    await t.pumpAndSettle();
+    expect(api.writes.single, {'dsp.enabled': 'false'});
+    expect(find.text('DSP bypassed'), findsOneWidget);
+    final bypass = find.text('Bypass DSP');
+    expect(
+      t.getTopRight(bypass).dx,
+      greaterThan(t.getTopRight(graph).dx - 150),
+    );
+    expect(t.getBottomLeft(bypass).dy, lessThan(t.getTopLeft(graph).dy));
+    await t.tap(bypass);
+    await t.pumpAndSettle();
+    expect(api.writes.last, {'dsp.bypass': 'false'});
+    expect(find.text('PEQ is off'), findsOneWidget);
+    await t.tap(find.text('Enable PEQ'));
+    await t.pumpAndSettle();
+    expect(api.writes.last, {'dsp.enabled': 'true'});
+    expect(t.widget<ResponseGraph>(graph).responseColor, KalinkaColors.accent);
+    expect(container.read(rendererSettingsProvider('out')).staged, {
+      'output.name': 'Pending',
+    });
+    expect(find.text('Active with PEQ'), findsOneWidget);
+    final manual = find.widgetWithText(FilterPill, 'Manual');
+    final automatic = find.widgetWithText(FilterPill, 'Automatic');
+    expect(t.widget<FilterPill>(automatic).selected, isTrue);
+    expect(t.widget<FilterPill>(manual).selected, isFalse);
+    final before = api.writes.length;
+    await t.tap(automatic);
+    await t.pumpAndSettle();
+    expect(api.writes, hasLength(before));
+    await t.tap(manual);
+    await t.pumpAndSettle();
+    expect(api.writes.last, {'dsp.preamp': 'manual'});
+    expect(t.widget<FilterPill>(manual).selected, isTrue);
+    expect(t.widget<FilterPill>(automatic).selected, isFalse);
+    for (final chip in [automatic, manual]) {
+      expect(
+        find.descendant(of: chip, matching: find.byType(Icon)),
+        findsNothing,
+      );
+    }
+    final gain = find.descendant(
+      of: find.widgetWithText(EqCard, 'Headroom'),
+      matching: find.text('Gain'),
+    );
+    await t.tap(gain);
+    await t.pumpAndSettle();
+    await t.enterText(find.byType(TextField), '+1');
+    await t.pumpAndSettle();
+    expect(find.text('Enter -30 to 0.'), findsOneWidget);
+    await t.enterText(find.byType(TextField), '-3.5');
+    await t.pumpAndSettle();
+    await t.tap(find.text('Set'));
+    await t.pumpAndSettle();
+    expect(api.writes.last, {'dsp.preamp_db': '-3.5'});
+    await t.tap(automatic);
+    await t.pumpAndSettle();
+    expect(api.writes.last, {'dsp.preamp': 'auto'});
+    expect(gain, findsNothing);
+    final caption = t.widget<Text>(find.textContaining('automatically'));
+    expect(caption.style, KalinkaTextStyles.trayRowSublabel);
+    expect(
+      caption.style!.fontSize,
+      lessThan(t.widget<Text>(find.text('Automatic')).style!.fontSize!),
+    );
+    await t.tap(manual);
+    await t.pumpAndSettle();
+    expect(api.writes.last, {'dsp.preamp': 'manual'});
+    expect(find.text('-3.5 dB'), findsOneWidget);
+    expect(
+      find.byKey(const ValueKey('eq-band-1')).hitTestable(),
+      findsOneWidget,
+    );
+    expect(
+      t.widget<ResponseGraph>(graph).bands,
+      same(api.curve.channels.values.first),
+    );
+    expect(api.edits, isEmpty);
+    api.reject = true;
+    await t.tap(find.text('Enable PEQ'));
+    await t.pumpAndSettle();
+    expect(find.text('Output offline'), findsOneWidget);
+    expect(find.text('Active with PEQ'), findsOneWidget);
+  });
 
   testWidgets('manual headroom accepts the signed range from the renderer', (
     t,
@@ -794,6 +995,69 @@ void main() {
     expect(t.widget<FilterPill>(manual).selected, isTrue);
     expect(find.text('PEQ is off'), findsOneWidget);
   });
+
+  for (final (device, size) in const [
+    ('phone', Size(375, 812)),
+    ('narrow', Size(992, 600)),
+    ('kiosk', Size(1024, 600)),
+    ('desktop', Size(1280, 900)),
+  ]) {
+    testWidgets(
+      'Band values and edit pencils share the title line on $device',
+      (t) async {
+        final api = _Api(
+          EqCurve('Test', {
+            EqChannel.shared: [const EqBand(hz: 19999, gain: -29.9, q: 19.99)],
+          }),
+        );
+        await open(t, api, size);
+        final inspector = find.byType(FilterInspector);
+        await t.ensureVisible(inspector);
+        await t.pumpAndSettle();
+        await screenshot(t, 'band-editor-$device');
+        for (final (label, value) in const [
+          ('Frequency', '19999 Hz'),
+          ('Gain', '-29.9 dB'),
+          ('Q', '19.99'),
+        ]) {
+          final control = find.descendant(
+            of: inspector,
+            matching: find.widgetWithText(EqValueControl, label),
+          );
+          Finder inside(Finder finder) =>
+              find.descendant(of: control, matching: finder);
+          final title = t.getRect(inside(find.text(label)));
+          final number = t.getRect(inside(find.text(value)));
+          final pencil = inside(find.byIcon(Icons.edit_outlined));
+          final icon = t.getRect(pencil);
+          expect(number.left, greaterThan(title.right), reason: label);
+          expect(icon.left, greaterThan(number.right));
+          expect(number.center.dy, closeTo(title.center.dy, 1));
+          expect(icon.center.dy, closeTo(title.center.dy, 1));
+          expect(t.getSize(control).height, lessThan(110));
+        }
+      },
+    );
+  }
+
+  testWidgets(
+    'Band headings can wrap with large text without losing precise entry',
+    (t) async {
+      await open(t, _Api(sample()), const Size(320, 700), scale: 2);
+      final inspector = find.byType(FilterInspector);
+      await t.ensureVisible(inspector);
+      await t.pumpAndSettle();
+      await screenshot(t, 'band-editor-large-text');
+      final edit = find
+          .descendant(of: inspector, matching: find.byIcon(Icons.edit_outlined))
+          .first;
+      expect(edit.hitTestable(), findsOneWidget);
+      await t.tap(edit);
+      await t.pumpAndSettle();
+      expect(find.text('Adjust Frequency'), findsOneWidget);
+      expect(t.takeException(), isNull);
+    },
+  );
 
   testWidgets(
     'phone puts Add band after the chips and stacks the sliders in the editor',
@@ -1077,11 +1341,25 @@ void main() {
       await finger.moveTo(rect.centerRight - const Offset(18, 0));
       await t.pump();
       final graph = find.byType(ResponseGraph);
-      expect(t.widget<ResponseGraph>(graph).bands.first.gain, greaterThan(0));
+      final gain = t.widget<ResponseGraph>(graph).bands.first.gain;
+      expect(gain, greaterThan(0));
+      final inspector = find.byType(FilterInspector);
+      expect(
+        find.descendant(
+          of: inspector,
+          matching: find.text('${formatEqNumber(gain)} dB'),
+        ),
+        findsOneWidget,
+      );
+      expect(t.getRect(slider), rect);
       await finger.cancel();
       await t.pumpAndSettle();
       expect(api.edits, isEmpty);
       expect(t.widget<ResponseGraph>(graph).bands.first.gain, -4);
+      expect(
+        find.descendant(of: inspector, matching: find.text('-4 dB')),
+        findsOneWidget,
+      );
     },
   );
 
@@ -1265,10 +1543,13 @@ void main() {
     expect(api.edits.first, api.edits.last);
     expect(api.values['dsp.profile'], 'working');
     expect(api.published, isNull);
-    await t.binding.handlePopRoute();
+    await t.tap(find.byKey(const ValueKey('settings-parent')));
     await t.pumpAndSettle();
     expect(find.byType(ResponseGraph), findsNothing);
-    expect(find.text('Room EQ'), findsOneWidget);
+    expect(
+      find.widgetWithText(RendererSettingsDashboard, 'Room EQ'),
+      findsOneWidget,
+    );
   });
 
   testWidgets(

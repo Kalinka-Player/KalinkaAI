@@ -97,25 +97,33 @@ class FilterInspector extends StatelessWidget {
               : null,
           onRemove: editable ? onRemove : null,
         ),
-        const SizedBox(height: 6),
         LayoutBuilder(
           builder: (context, box) {
-            final minWidth =
-                98 *
-                math.max(1, MediaQuery.textScalerOf(context).scale(16) / 16);
-            if (vertical ||
-                box.maxWidth <
-                    minWidth * sliders.length + 8 * (sliders.length - 1)) {
+            const gap = 8.0;
+            final scale = math.max(
+              1.0,
+              MediaQuery.textScalerOf(context).scale(16) / 16,
+            );
+            final width =
+                (box.maxWidth - gap * (sliders.length - 1)) / sliders.length;
+            if (vertical || width < 154 * scale) {
               return Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
-                spacing: 8,
+                spacing: 4,
                 children: sliders,
               );
             }
+            // On smaller screens give Frequency, Gain and Q a 5:4:3 split.
+            // Leave room for five digits in Hz and a signed decimal in dB
+            // without moving the tracks as the displayed values change.
+            final narrow = width < 192 * scale;
             return Row(
               crossAxisAlignment: CrossAxisAlignment.start,
-              spacing: 8,
-              children: [for (final slider in sliders) Expanded(child: slider)],
+              spacing: gap,
+              children: [
+                for (final (i, slider) in sliders.indexed)
+                  Expanded(flex: narrow ? 5 - i : 1, child: slider),
+              ],
             );
           },
         ),
@@ -219,32 +227,44 @@ class EqValueControl extends StatelessWidget {
             : BorderSide.none,
       ),
       child: Padding(
-        padding: const EdgeInsets.symmetric(vertical: 6, horizontal: 4),
+        padding: const EdgeInsets.fromLTRB(4, 0, 4, 4),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             InkWell(
+              hoverDuration: Duration.zero,
               borderRadius: BorderRadius.circular(6),
               onTap: onChanged == null ? null : () => edit(context),
-              child: Padding(
-                padding: const EdgeInsets.fromLTRB(8, 4, 6, 0),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
+              child: Container(
+                constraints: const BoxConstraints(minHeight: 40),
+                alignment: Alignment.centerLeft,
+                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
+                child: OverflowBar(
+                  alignment: MainAxisAlignment.spaceBetween,
+                  spacing: 6,
                   children: [
-                    Text(label, style: KalinkaTextStyles.trayRowSublabel),
-                    Wrap(
+                    Text(label, style: KalinkaTextStyles.trayRowLabel),
+                    Row(
+                      mainAxisSize: MainAxisSize.min,
                       spacing: 4,
-                      crossAxisAlignment: WrapCrossAlignment.center,
                       children: [
-                        Text(
-                          '${formatEqNumber(shown)}$suffix',
-                          style: KalinkaTextStyles.textFieldInput,
+                        Flexible(
+                          child: Text(
+                            '${formatEqNumber(shown)}$suffix',
+                            style: KalinkaTextStyles.trayRowLabel.copyWith(
+                              fontSize: 15,
+                              fontFeatures: const [
+                                FontFeature.tabularFigures(),
+                              ],
+                            ),
+                          ),
                         ),
-                        const Icon(
-                          Icons.edit_outlined,
-                          size: 13,
-                          color: KalinkaColors.textSecondary,
-                        ),
+                        if (onChanged != null)
+                          const Icon(
+                            Icons.edit_outlined,
+                            size: 18,
+                            color: KalinkaColors.textPrimary,
+                          ),
                       ],
                     ),
                   ],
@@ -291,6 +311,7 @@ class EqValueControl extends StatelessWidget {
             children: [
               Expanded(
                 child: InkWell(
+                  hoverDuration: Duration.zero,
                   onTap: onChanged == null ? null : () => edit(context),
                   child: ConstrainedBox(
                     constraints: const BoxConstraints(minHeight: 48),
@@ -368,7 +389,7 @@ class _ParameterSliderState extends State<_ParameterSlider> {
         child: Slider(
           key: ValueKey('eq-slider-${widget.label}'),
           value: widget.value,
-          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 14),
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 12),
           activeColor: KalinkaColors.textPrimary,
           inactiveColor: KalinkaColors.borderDefault,
           semanticFormatterCallback: widget.format,
@@ -490,6 +511,7 @@ class _EqBandListState extends State<EqBandList> {
           shape: shape,
           clipBehavior: Clip.antiAlias,
           child: InkWell(
+            hoverDuration: Duration.zero,
             key: ValueKey('eq-band-${i + 1}'),
             onTap: () => widget.onSelect(i),
             child: InkFocusOutline(

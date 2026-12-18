@@ -9,7 +9,12 @@ class ConfigurationSections {
   static const supervisorPath = 'base_config.server.supervisor_status';
 
   final List<BannerSpec> banners = [];
+
+  /// Leave unrecognised groups on the details page, including extensions
+  /// introduced by servers newer than this client.
   final List<SectionSpec> server = [];
+  final List<SectionSpec> queue = [];
+  final List<SectionSpec> storage = [];
   final List<FieldSpec> details = [];
   final List<FieldSpec> updates = [];
   FieldSpec? serviceName;
@@ -25,7 +30,13 @@ class ConfigurationSections {
       banners.addAll(page.banners);
       for (final section in page.sections) {
         final remaining = _partition(section);
-        if (remaining != null) server.add(remaining);
+        if (remaining == null) continue;
+        final group = switch (section.id) {
+          'base_config.queue' => queue,
+          'base_config.storage' => storage,
+          _ => server,
+        };
+        group.add(remaining);
       }
     }
   }
@@ -57,6 +68,8 @@ class ConfigurationSections {
     return SectionSpec(
       id: section.id,
       title: section.title,
+      help: section.help,
+      before: section.before,
       icon: section.icon,
       importance: section.importance,
       banners: section.banners,

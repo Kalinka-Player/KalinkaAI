@@ -8,6 +8,7 @@ import '../../theme/app_theme.dart';
 const browseToolbarPadding = EdgeInsets.fromLTRB(6, 2, 6, 2);
 const browseToolbarTitleGap = 8.0;
 const browseToolbarStatusWidth = 42.0;
+const browseToolbarDotSize = 8.0;
 
 /// Folder identity takes priority over an inline search field or action labels.
 /// Grow this target with system text size; very narrow panes can fold further.

@@ -2,6 +2,8 @@ import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../widgets/settings_search_anchor.dart';
+import '../widgets/settings_navigation.dart';
 import '../data_model/configuration_sections.dart';
 import '../data_model/presentation_schema.dart';
 import '../providers/connection_settings_provider.dart';
@@ -11,54 +13,66 @@ import '../providers/server_update_provider.dart';
 import '../providers/settings_provider.dart';
 import '../theme/app_theme.dart';
 import '../theme/field_decoration.dart';
-import '../theme/kalinka_icons.dart';
 import '../utils/wasm_renderer_preference.dart';
 import '../utils/web_build_target.dart';
 import '../widgets/box_section.dart';
 import '../widgets/configuration_appearance.dart';
 import '../widgets/display_settings_section.dart';
 import '../widgets/kalinka_button.dart';
+import '../widgets/kalinka_dialog.dart';
+import '../widgets/log_export_dialog.dart';
 import '../widgets/kalinka_bottom_sheet.dart';
 import '../widgets/server_update_banner.dart';
 import '../widgets/settings_controls/settings_action_row.dart';
 import '../widgets/settings_controls/settings_binding.dart';
 import '../widgets/settings_controls/settings_card.dart';
 import '../widgets/settings_controls/issue_notes.dart';
+import '../widgets/settings_controls/settings_rename_row.dart';
 import '../widgets/settings_controls/settings_row.dart';
 import '../widgets/settings_controls/settings_toggle.dart';
 import '../widgets/settings_renderer.dart';
 import '../widgets/keyboard/app_keyboard_navigation.dart';
 
-/// The Streamer tab keeps server information and management beside its settings.
+/// Each destination renders its own controls. All use the same staged server
+/// values, including the storage options above the live drive listing.
 class ServerSettingsBody extends ConsumerWidget {
-  static const storageSectionId = 'base_config.storage';
-
+  final SettingsDestination section;
   final VoidCallback onRestart;
-  final VoidCallback onDownloadLogs;
-  final VoidCallback? onNetwork;
-
-  /// Opens Drives & shares, offered in the Storage section on a server that
-  /// lists its drives and shares.
-  final VoidCallback? onDrivesAndShares;
 
   const ServerSettingsBody({
     super.key,
+    required this.section,
     required this.onRestart,
-    required this.onDownloadLogs,
-    this.onNetwork,
-    this.onDrivesAndShares,
   });
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final settings = ref.watch(settingsProvider);
-    final sections = ConfigurationSections(settings.schema);
-    final update = ref.watch(serverUpdateProvider).value;
+    final sections = ref.watch(configurationSectionsProvider);
+    final group = switch (section) {
+      SettingsDestination.queue => sections.queue,
+      SettingsDestination.drives => sections.storage,
+      SettingsDestination.server => sections.server,
+      _ => const <SectionSpec>[],
+    };
+    final general = section == SettingsDestination.server;
+    final update = general ? ref.watch(serverUpdateProvider).value : null;
     final showUpdate =
         update != null && (!update.updateAvailable || update.upgradeSupported);
-    final drivesAndShares = ref.watch(storageDevicesSupportedProvider)
-        ? onDrivesAndShares
-        : null;
+    if (section == SettingsDestination.drives && group.isEmpty) {
+      return const SizedBox.shrink();
+    }
+    Widget heading(String title) => Padding(
+      padding: ConfigurationAppearance.sectionPadding(context),
+      child: Semantics(
+        header: true,
+        child: SettingsSearchAnchor.heading(
+          title,
+          child: Text(title, style: KalinkaTextStyles.settingsHeading),
+        ),
+      ),
+    );
+
     return SettingsScope(
       binding: ServerSettingsBinding(
         settings,
@@ -67,87 +81,70 @@ class ServerSettingsBody extends ConsumerWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Padding(
-            padding: ConfigurationAppearance.sectionPadding(context),
-            child: Text('SERVER', style: KalinkaTextStyles.sectionHeaderMuted),
-          ),
-          _ServerSummary(
-            nameField: settings.isLoading ? null : sections.serviceName,
-            details: sections.details,
-          ),
-          if (settings.isLoading)
-            const Padding(
-              padding: EdgeInsets.all(24),
-              child: Center(child: CircularProgressIndicator()),
-            )
-          else if (settings.schema == null)
-            Padding(
-              padding: EdgeInsets.all(ConfigurationAppearance.gutter(context)),
-              child: Column(
-                children: [
-                  Text(
-                    'Could not load the player settings. Check that your player is connected and try again.',
-                    style: KalinkaTextStyles.trayRowSublabel,
-                  ),
-                  const SizedBox(height: 12),
-                  KalinkaButton(
-                    label: 'Retry',
-                    onTap: () =>
-                        ref.read(settingsProvider.notifier).loadConfig(),
-                  ),
-                ],
-              ),
-            )
-          else ...[
-            for (final banner in sections.banners) SchemaBanner(banner: banner),
-            for (final section in sections.server)
-              SchemaSectionRenderer(
-                section: section,
-                isTopLevel: true,
-                showServerUpdate: false,
-                trailing: [
-                  if (section.id == storageSectionId && drivesAndShares != null)
-                    SettingsActionRow(
-                      key: const ValueKey('drives-and-shares'),
-                      label: 'Drives & shares',
-                      sublabel:
-                          'Mount disks and network shares, and choose which '
-                          'come back after a restart.',
-                      leading: KalinkaIcons.hardDriveOutlined,
-                      onTap: drivesAndShares,
+          if (!general) const SizedBox(height: 20),
+          if (general) ...[
+            heading('Streamer details'),
+            _ServerSummary(
+              nameField: settings.isLoading ? null : sections.serviceName,
+              details: sections.details,
+            ),
+            if (settings.isLoading)
+              const Padding(
+                padding: EdgeInsets.all(24),
+                child: Center(child: CircularProgressIndicator()),
+              )
+            else if (settings.schema == null)
+              Padding(
+                padding: EdgeInsets.all(
+                  ConfigurationAppearance.gutter(context),
+                ),
+                child: Column(
+                  children: [
+                    Text(
+                      'Could not load the player settings. Check that your player is connected and try again.',
+                      style: KalinkaTextStyles.trayRowSublabel,
                     ),
-                ],
-              ),
+                    const SizedBox(height: 12),
+                    KalinkaButton(
+                      label: 'Retry',
+                      onTap: () =>
+                          ref.read(settingsProvider.notifier).loadConfig(),
+                    ),
+                  ],
+                ),
+              )
+            else ...[
+              for (final banner in sections.banners)
+                SchemaBanner(banner: banner),
+            ],
+            const SettingsSearchAnchor(
+              'Time zone',
+              child: StreamerTimezoneCard(),
+            ),
           ],
-          if (ref.watch(displayPreferencesAvailableProvider)) ...[
+          if (!settings.isLoading)
+            for (final item in group)
+              SchemaSectionRenderer(
+                section: item,
+                isTopLevel: true,
+                showHeading:
+                    section != SettingsDestination.queue || group.length > 1,
+                showServerUpdate: false,
+              ),
+          if (general && ref.watch(displayPreferencesAvailableProvider)) ...[
+            heading('This display'),
             Padding(
-              padding: ConfigurationAppearance.sectionPadding(context),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    'THIS DISPLAY',
-                    style: KalinkaTextStyles.sectionHeaderMuted,
-                  ),
-                  const SizedBox(height: 4),
-                  Text(
-                    'For the screen you are using now and its now-playing '
-                    'display.',
-                    style: KalinkaTextStyles.trayRowSublabel,
-                  ),
-                ],
+              padding: ConfigurationAppearance.sectionPadding(context)
+                  .copyWith(top: 0),
+              child: Text(
+                'These preferences apply only to this screen.',
+                style: KalinkaTextStyles.trayRowSublabel,
               ),
             ),
             const DisplaySettingsSection(),
           ],
-          if (sections.updates.isNotEmpty || showUpdate) ...[
-            Padding(
-              padding: ConfigurationAppearance.sectionPadding(context),
-              child: Text(
-                'SOFTWARE UPDATES',
-                style: KalinkaTextStyles.sectionHeaderMuted,
-              ),
-            ),
+          if (general && (sections.updates.isNotEmpty || showUpdate)) ...[
+            heading('Software updates'),
             SettingsCard(
               key: const ValueKey('server-software-updates'),
               children: [
@@ -157,36 +154,41 @@ class ServerSettingsBody extends ConsumerWidget {
               ],
             ),
           ],
-          BoxSection(
-            title: 'MANAGEMENT',
-            onNetwork: onNetwork,
-            leadingActions: [
-              SettingsActionRow(
-                label: 'Restart Kalinka',
-                sublabel:
-                    'Restarts the player software. Music will stop briefly.',
-                leading: Icons.restart_alt,
-                trailing: null,
-                onTap: onRestart,
-              ),
-            ],
-          ),
-          Padding(
-            padding: ConfigurationAppearance.sectionPadding(context),
-            child: Text('SUPPORT', style: KalinkaTextStyles.sectionHeaderMuted),
-          ),
-          SettingsCard(
-            children: [
-              SettingsActionRow(
-                label: 'Download server logs',
-                sublabel:
-                    'An archive of recent logs to attach to a bug report.',
-                leading: Icons.description_outlined,
-                onTap: onDownloadLogs,
-              ),
-              if (kIsWeb) const _UseWebAssemblyRow(),
-            ],
-          ),
+          if (section == SettingsDestination.power) ...[
+            SettingsCard(
+              children: [
+                SettingsActionRow(
+                  label: 'Restart Kalinka',
+                  sublabel:
+                      'Restarts the player software. Music will stop briefly.',
+                  leading: Icons.restart_alt,
+                  trailing: null,
+                  onTap: onRestart,
+                ),
+              ],
+            ),
+            const BoxSection(),
+          ],
+          if (general) ...[
+            heading('Diagnostics'),
+            SettingsCard(
+              children: [
+                SettingsActionRow(
+                  label: 'Download server logs',
+                  sublabel:
+                      'An archive of recent logs to attach to a bug report.',
+                  leading: Icons.description_outlined,
+                  trailing: null,
+                  onTap: () => showKalinkaDialog<void>(
+                    context: context,
+                    builder: (_) => const LogExportDialog(),
+                  ),
+                ),
+                ?StreamerDashboardRow.forDevice(ref),
+                if (kIsWeb) const _UseWebAssemblyRow(),
+              ],
+            ),
+          ],
         ],
       ),
     );
@@ -228,6 +230,16 @@ class _ServerSummary extends ConsumerWidget {
     final connection = ref.watch(connectionSettingsProvider);
     final info = ref.watch(serverInfoProvider);
     final binding = SettingsScope.of(context);
+    final field = nameField;
+    final fallback = connection.name == 'Unknown' || connection.name.isEmpty
+        ? 'Kalinka server'
+        : connection.name;
+    final value =
+        (binding.effectiveValue(ConfigurationSections.namePath) ??
+                field?.defaultValue ??
+                fallback)
+            .toString();
+    final editable = field != null && !field.readonly;
     return SettingsCard(
       key: const ValueKey('server-summary'),
       children: [
@@ -235,11 +247,21 @@ class _ServerSummary extends ConsumerWidget {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             _ServerName(
-              field: nameField,
-              fallbackName:
-                  connection.name == 'Unknown' || connection.name.isEmpty
-                  ? 'Kalinka server'
-                  : connection.name,
+              value,
+              onRename: editable
+                  ? () async {
+                      final name = await showKalinkaBottomSheet<String>(
+                        context: context,
+                        dialogMaxWidth: kKalinkaContentMaxWidth,
+                        contentBuilder: (_) =>
+                            _ServerNameSheet(field: field, initialValue: value),
+                      );
+                      if (name == null || name == value || !context.mounted) {
+                        return;
+                      }
+                      SettingsScope.of(context).stage(field.path, name);
+                    }
+                  : null,
             ),
             Padding(
               padding: const EdgeInsets.fromLTRB(16, 0, 16, 20),
@@ -361,84 +383,43 @@ class _AutomaticUpdates extends StatelessWidget {
   }
 }
 
-/// The pencil opens a local draft; only Done stages the new server name.
 class _ServerName extends StatelessWidget {
-  final FieldSpec? field;
-  final String fallbackName;
-  const _ServerName({required this.field, required this.fallbackName});
+  const _ServerName(this.value, {required this.onRename});
+  final String value;
+  final VoidCallback? onRename;
 
   @override
   Widget build(BuildContext context) {
     final binding = SettingsScope.of(context);
-    final field = this.field;
-    final value =
-        (binding.effectiveValue(ConfigurationSections.namePath) ??
-                field?.defaultValue ??
-                fallbackName)
-            .toString();
     final staged = binding.isStaged(ConfigurationSections.namePath);
     return Container(
-      padding: const EdgeInsets.fromLTRB(16, 12, 8, 12),
-      decoration: BoxDecoration(
-        color: staged ? KalinkaColors.statusPendingSurface : null,
-        border: Border(
-          left: BorderSide(
-            color: staged ? KalinkaColors.statusPending : Colors.transparent,
-          ),
-        ),
-      ),
+      padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
+      color: staged ? KalinkaColors.statusPendingSurface : null,
+      foregroundDecoration: staged
+          ? const BoxDecoration(
+              border: Border(
+                left: BorderSide(color: KalinkaColors.statusPending),
+              ),
+            )
+          : null,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Row(
-            children: [
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      value.isEmpty ? 'Unnamed server' : value,
-                      style: KalinkaFonts.display(
-                        fontSize: 24,
-                        fontWeight: FontWeight.w500,
-                        color: KalinkaColors.textPrimary,
-                      ),
-                    ),
-                    if (staged) const ChangedSettingLabel(),
-                  ],
-                ),
+          SettingsRenameRow(
+            buttonKey: const ValueKey('server-name-edit'),
+            tooltip: 'Edit server name',
+            onRename: onRename,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            child: Text(
+              value.isEmpty ? 'Unnamed server' : value,
+              style: KalinkaFonts.display(
+                fontSize: 24,
+                fontWeight: FontWeight.w500,
+                color: KalinkaColors.textPrimary,
               ),
-              const SizedBox(width: 8),
-              if (field != null && !field.readonly)
-                Builder(
-                  builder: (buttonContext) => IconButton(
-                    key: const ValueKey('server-name-edit'),
-                    tooltip: 'Edit server name',
-                    constraints: const BoxConstraints(
-                      minWidth: 48,
-                      minHeight: 48,
-                    ),
-                    icon: const Icon(
-                      Icons.edit_outlined,
-                      size: 20,
-                      color: KalinkaColors.textSecondary,
-                    ),
-                    onPressed: () async {
-                      final name = await showKalinkaBottomSheet<String>(
-                        context: buttonContext,
-                        dialogMaxWidth: kKalinkaContentMaxWidth,
-                        contentBuilder: (_) =>
-                            _ServerNameSheet(field: field, initialValue: value),
-                      );
-                      if (name == null || name == value || !context.mounted) {
-                        return;
-                      }
-                      SettingsScope.of(context).stage(field.path, name);
-                    },
-                  ),
-                ),
-            ],
+            ),
           ),
+          if (staged) const ChangedSettingLabel(),
           IssueNotes(issues: binding.issuesFor(ConfigurationSections.namePath)),
         ],
       ),

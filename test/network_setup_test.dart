@@ -11,6 +11,7 @@ import 'package:kalinka/providers/onboarding_provider.dart';
 import 'package:kalinka/screens/setup_method_screen.dart';
 import 'package:kalinka/screens/network_setup_screen.dart';
 import 'package:kalinka/theme/app_theme.dart';
+import 'package:kalinka/widgets/configuration_appearance.dart';
 import 'package:kalinka/widgets/keyboard/app_keyboard_navigation.dart';
 import 'package:kalinka/widgets/onboarding/hotspot_setup_guide.dart';
 import 'package:kalinka/widgets/onboarding/step_network.dart';
@@ -70,6 +71,7 @@ Future<void> mountPanel(
   List<Locale> locales = const [Locale('en', 'GB')],
   SharedPreferences? prefs,
   double scale = 1,
+  bool inSettings = false,
 }) async {
   tester.platformDispatcher.localesTestValue = locales;
   addTearDown(tester.platformDispatcher.clearLocalesTestValue);
@@ -82,7 +84,7 @@ Future<void> mountPanel(
             textScaler: TextScaler.linear(scale),
             disableAnimations: true,
           ),
-          child: child!,
+          child: inSettings ? ConfigurationAppearance(child: child!) : child!,
         ),
         home: Scaffold(
           body: SingleChildScrollView(
@@ -321,6 +323,26 @@ void main() {
     await tester.pumpWidget(const SizedBox());
   });
 
+  testWidgets('Network uses the main pane headings in Settings', (
+    tester,
+  ) async {
+    final response = Completer<Map<String, dynamic>>();
+    final api = FakeSetupApi(status(kind: 'wired', state: 4))
+      ..readStatus = () => response.future;
+    await mountPanel(tester, api, inSettings: true);
+    expect(
+      tester.widget<Text>(find.text('Your streamer')).style,
+      KalinkaTextStyles.settingsHeading,
+    );
+    response.complete(api.response);
+    await tester.pump();
+    expect(
+      tester.widget<Text>(find.text('Available networks')).style,
+      KalinkaTextStyles.settingsHeading,
+    );
+    await tester.pumpWidget(const SizedBox());
+  });
+
   testWidgets('waits for box status before showing its network connection', (
     tester,
   ) async {
@@ -335,6 +357,10 @@ void main() {
     await tester.pump();
     expect(find.text('Looking for your streamer…'), findsNothing);
     expect(find.text('Connected by Ethernet'), findsOneWidget);
+    expect(
+      tester.widget<Text>(find.text('AVAILABLE NETWORKS')).style,
+      KalinkaTextStyles.sectionHeaderMuted,
+    );
     expect(find.text('Finding Wi-Fi networks…'), findsOneWidget);
     await tester.pumpWidget(const SizedBox());
   });

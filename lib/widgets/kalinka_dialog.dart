@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../theme/app_theme.dart';
 import 'dialog_scroll_scope.dart';
+import 'overlay_card.dart' show OverlayCloseButton;
 
 /// Legacy ownership hint retained for callers; dialogs now center in the window.
 enum KalinkaDialogSide {
@@ -53,6 +54,9 @@ class KalinkaDialog extends StatefulWidget {
   /// described, rather than a question.
   final bool iconBeside;
 
+  /// Use a left-aligned heading with a dismiss button for a form.
+  final bool showCloseButton;
+
   /// Body content under the message, for dialogs that show more than text
   /// (e.g. the speaker test's channel indicators).
   final Widget? content;
@@ -71,6 +75,7 @@ class KalinkaDialog extends StatefulWidget {
     this.iconGlyphColor,
     this.message,
     this.iconBeside = false,
+    this.showCloseButton = false,
     this.content,
     this.actions = const [],
   });
@@ -164,7 +169,7 @@ class _KalinkaDialogState extends State<KalinkaDialog> {
     child: Column(
       mainAxisSize: MainAxisSize.min,
       children: [
-        if (widget.iconBeside)
+        if (widget.iconBeside || widget.showCloseButton)
           _buildHeadingBeside()
         else ...[
           if (widget.icon != null) ...[
@@ -217,6 +222,11 @@ class _KalinkaDialogState extends State<KalinkaDialog> {
           ],
         ),
       ),
+      if (widget.showCloseButton)
+        OverlayCloseButton(
+          label: 'Close',
+          onTap: () => Navigator.of(context).maybePop(),
+        ),
     ],
   );
 

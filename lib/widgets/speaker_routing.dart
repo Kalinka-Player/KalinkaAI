@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import 'settings_search_anchor.dart';
 import '../data_model/presentation_schema.dart';
 import '../data_model/renderer_config.dart';
 import '../theme/app_theme.dart';
@@ -199,10 +200,10 @@ class SpeakerSetup extends StatelessWidget {
               );
         final crossover = toggle == null && cutoff == null
             ? null
-            : SettingsJumpTarget(
-                key: crossoverKey,
-                child: Padding(
-                  padding: const EdgeInsets.only(bottom: 12),
+            : Padding(
+                padding: const EdgeInsets.only(bottom: 12),
+                child: SettingsJumpTarget(
+                  key: crossoverKey,
                   child: EqCard(
                     spacing: 0,
                     fillBody: wide && mapping != null,
@@ -275,23 +276,26 @@ class _SubwooferSwitch extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final change = onChanged;
-    return MergeSemantics(
-      child: ListTile(
-        title: Text('Subwoofer', style: KalinkaTextStyles.cardTitle),
-        subtitle: switch (restriction) {
-          final text? => Text(text, style: KalinkaTextStyles.trayRowSublabel),
-          null => null,
-        },
-        contentPadding: const EdgeInsets.fromLTRB(16, 4, 16, 4),
-        enabled: change != null,
-        onTap: change == null ? null : () => change(!value),
-        trailing: ExcludeFocus(
-          child: Semantics(
-            toggled: value,
-            child: SettingsToggle(
-              value: value,
-              onChanged: null,
-              enabled: change != null,
+    return SettingsSearchAnchor(
+      'Subwoofer',
+      child: MergeSemantics(
+        child: ListTile(
+          title: Text('Subwoofer', style: KalinkaTextStyles.settingsHeading),
+          subtitle: switch (restriction) {
+            final text? => Text(text, style: KalinkaTextStyles.trayRowSublabel),
+            null => null,
+          },
+          contentPadding: const EdgeInsets.fromLTRB(16, 4, 16, 4),
+          enabled: change != null,
+          onTap: change == null ? null : () => change(!value),
+          trailing: ExcludeFocus(
+            child: Semantics(
+              toggled: value,
+              child: SettingsToggle(
+                value: value,
+                onChanged: null,
+                enabled: change != null,
+              ),
             ),
           ),
         ),
@@ -308,18 +312,22 @@ class _SpeakerHeading extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Padding(
     padding: const EdgeInsets.only(top: 4),
-    child: Row(
-      children: [
-        Flexible(child: Semantics(header: true, child: EqCard.title(title))),
-        if (help case final details?)
-          // The visible center of the card-title glyphs sits below the line box center.
-          Padding(
-            padding: EdgeInsets.only(
-              top: MediaQuery.textScalerOf(context).scale(4),
+    child: SettingsSearchAnchor.heading(
+      title,
+      outset: const EdgeInsets.symmetric(horizontal: 8),
+      child: Row(
+        children: [
+          Flexible(child: Semantics(header: true, child: EqCard.title(title))),
+          if (help case final details?)
+            // The visible center of the card-title glyphs sits below the line box center.
+            Padding(
+              padding: EdgeInsets.only(
+                top: MediaQuery.textScalerOf(context).scale(4),
+              ),
+              child: SettingsHelpButton(label: title, details: details),
             ),
-            child: SettingsHelpButton(label: title, details: details),
-          ),
-      ],
+        ],
+      ),
     ),
   );
 }
@@ -561,6 +569,7 @@ class _SpeakerRow extends StatelessWidget {
       child: Material(
         color: hovered ? KalinkaColors.surfaceOverlay : Colors.transparent,
         child: InkWell(
+          hoverDuration: Duration.zero,
           onTap: choose,
           overlayColor: kalinkaOverlay,
           child: Padding(

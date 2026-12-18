@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:logger/logger.dart' show Logger;
 
 import '../data_model/collection_entry.dart';
+import '../data_model/configuration_sections.dart';
 import '../data_model/presentation_schema.dart';
 import '../utils/json_equality.dart';
 import 'connection_settings_provider.dart';
@@ -14,6 +15,13 @@ import 'settings_binding.dart';
 const _validationDelay = Duration(milliseconds: 300);
 
 final _logger = Logger();
+
+/// Build the menu and its pages from the same server capabilities.
+final configurationSectionsProvider = Provider<ConfigurationSections>((ref) {
+  return ConfigurationSections(
+    ref.watch(settingsProvider.select((s) => s.schema)),
+  );
+});
 
 /// Settings state keyed entirely by flat dotted paths (`base_config.server.port`,
 /// `input_modules.qobuz.email`, …). The backend owns the presentation schema —
@@ -154,26 +162,6 @@ class ServerSettingsBinding implements SettingsBinding {
   @override
   Future<void> refreshOptions() => notifier.refreshOptions();
 }
-
-/// Global toggle for "expert" importance fields, kept on the device so the
-/// view a power user left in is the one they come back to.
-class ExpertModeNotifier extends Notifier<bool> {
-  static const _key = 'Kalinka.expertMode';
-
-  @override
-  bool build() => ref.read(sharedPrefsProvider).getBool(_key) ?? false;
-
-  void toggle() => set(!state);
-
-  void set(bool value) {
-    state = value;
-    ref.read(sharedPrefsProvider).setBool(_key, value);
-  }
-}
-
-final expertModeProvider = NotifierProvider<ExpertModeNotifier, bool>(
-  ExpertModeNotifier.new,
-);
 
 class SettingsNotifier extends Notifier<SettingsState> {
   Timer? _validationTimer;

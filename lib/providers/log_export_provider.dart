@@ -19,7 +19,7 @@ class LogTransfer {
       (total == null || total == 0) ? null : (received / total!).clamp(0, 1);
 }
 
-/// What the Download server logs screen shows.
+/// What the Download server logs dialog shows.
 class LogExportView {
   /// The server's export as last read; null until the first answer.
   final LogExportStatus? status;
@@ -72,13 +72,12 @@ class LogExportView {
   bool get preparing => status?.state == LogExportState.preparing;
 }
 
-/// The connected server's log export, kept current while the screen that
-/// watches it is up.
+/// The connected server's log export, kept current while the dialog is open.
 ///
 /// Reads the export when built and on every return to the foreground, and
 /// polls once a second only while it is being prepared or the server is not
 /// answering. Rebuilt on a server switch, so it always shows the connected
-/// server's export. Leaving the screen never cancels the export itself.
+/// server's export. Closing the dialog never cancels the export itself.
 class LogExportController extends Notifier<LogExportView> {
   Timer? _poll;
   bool _foreground = true;
@@ -187,7 +186,7 @@ class LogExportController extends Notifier<LogExportView> {
     );
     SaveOutcome? outcome;
     await _act(() async {
-      // The screen may close mid-transfer; the save carries on without it.
+      // A save continues after the dialog closes.
       void progress(int received, int? total) {
         if (!ref.mounted) return;
         state = state.copyWith(
