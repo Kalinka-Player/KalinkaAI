@@ -118,7 +118,7 @@ Future<void> _open(
                 ? const ExpertSettingsScreen()
                 : Material(
                     key: const PageStorageKey('expert'),
-                    child: SelectionArea(
+                    child: ExpertSelectionArea(
                       onSelectionChanged: (content) =>
                           onSelectionChanged?.call(content?.plainText),
                       child: CustomScrollView(

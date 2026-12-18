@@ -664,7 +664,7 @@ class PluginCatalogScreenState extends ConsumerState<PluginCatalogScreen> {
       slivers: slivers,
     );
     // Selecting and copying a path needs only one handler for the whole list.
-    return expert ? SelectionArea(child: list) : list;
+    return expert ? ExpertSelectionArea(child: list) : list;
   }
 
   /// Called while building.

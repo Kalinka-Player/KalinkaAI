@@ -110,7 +110,8 @@ appends. Resolve the context before mutating the queue, including when only one 
 ## Keyboard navigation
 
 Use [app keyboard navigation](../lib/widgets/keyboard/app_keyboard_navigation.dart). Tab cycles
-through rail, toolbar, content, playback bar and Now Playing or Queue. Skip unavailable areas.
+through the app rail, Settings sidebar, toolbar, content, playback bar and Now Playing or Queue.
+Skip unavailable areas.
 Shift+Tab reverses the order. Restore each area's last valid focus.
 
 - Arrows move between controls and reveal the focused item. Traverse a carousel before leaving it.

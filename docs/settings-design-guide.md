@@ -35,6 +35,9 @@ sections. Give each control one owner so plugin enable switches and status views
   [catalog toolbar](../lib/widgets/search/browse_toolbar_metrics.dart).
 - Wide layouts show Settings above the sidebar and the page title above the content.
   Replace the content in place. Show indented children only for the active parent.
+  At the left edge of a row, Left moves to the nearest visible sidebar item, then to
+  the app rail. Right moves back through the same panes. Keep the selected item's
+  curved crimson marker visible independently of the keyboard focus outline.
   Back exits the workspace after any pending edits are resolved.
 - Compact layouts put the parent menu above the title. Open the same navigation in a bottom
   sheet. Back returns to the parent, then Overview for menu entry. Preserve the return path

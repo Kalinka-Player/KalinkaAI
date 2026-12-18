@@ -209,6 +209,39 @@ void main() {
     },
   );
 
+  testWidgets('Left can leave a loading page without focus jumping back', (
+    tester,
+  ) async {
+    final ready = ValueNotifier(false);
+    addTearDown(ready.dispose);
+    await pump(
+      tester,
+      Row(
+        children: [
+          region(AppKeyboardArea.navigation, button('Rail')),
+          region(AppKeyboardArea.sidebar, button('Sidebar')),
+          AppKeyboardRegion(
+            area: AppKeyboardArea.content,
+            entryFocus: KeyboardEntryFocus.firstControlOnKiosk,
+            child: ValueListenableBuilder(
+              valueListenable: ready,
+              builder: (_, loaded, _) =>
+                  loaded ? button('Page') : const Text('Loading'),
+            ),
+          ),
+        ],
+      ),
+      remote: true,
+    );
+    await key(tester, LogicalKeyboardKey.arrowLeft);
+    expect(area, 'sidebar');
+    ready.value = true;
+    await tester.pumpAndSettle();
+    expect(area, 'sidebar');
+    await key(tester, LogicalKeyboardKey.arrowRight);
+    expect(area, 'content');
+  });
+
   testWidgets('Back finishes a slider edit before returning to the rail', (
     tester,
   ) async {
@@ -254,6 +287,7 @@ void main() {
             region(AppKeyboardArea.navigation, button('Navigation')),
             region(AppKeyboardArea.playback, button('Playback')),
             region(AppKeyboardArea.toolbar, button('Toolbar')),
+            region(AppKeyboardArea.sidebar, button('Sidebar')),
           ],
         ),
       );

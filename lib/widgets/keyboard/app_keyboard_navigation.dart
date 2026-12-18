@@ -11,7 +11,7 @@ import '../../providers/kiosk_provider.dart';
 import '../../theme/app_theme.dart';
 
 /// Stable Tab order, independent of the shell's responsive widget order.
-enum AppKeyboardArea { navigation, toolbar, content, playback, player }
+enum AppKeyboardArea { navigation, sidebar, toolbar, content, playback, player }
 
 /// Which node, if any, should receive focus when a shell region opens.
 enum KeyboardEntryFocus { none, scope, firstControlOnKiosk }
@@ -335,7 +335,9 @@ class _AppKeyboardNavigationState extends State<AppKeyboardNavigation> {
     _controller._cancelRequest();
     final route = ModalRoute.of(context);
     final browsing =
-        area == AppKeyboardArea.content || area == AppKeyboardArea.toolbar;
+        area == AppKeyboardArea.content ||
+        area == AppKeyboardArea.sidebar ||
+        area == AppKeyboardArea.toolbar;
     if (browsing &&
         widget.atNavigationRoot?.call() == true &&
         _focusArea(AppKeyboardArea.navigation)) {
@@ -377,12 +379,14 @@ class _AppKeyboardNavigationState extends State<AppKeyboardNavigation> {
       // A page may be loading without a single focusable control. The side
       // panes remain reachable while its focus restoration waits for data.
       if (pending == AppKeyboardArea.content) {
-        final side = switch (direction) {
-          TraversalDirection.left => AppKeyboardArea.navigation,
-          TraversalDirection.right => AppKeyboardArea.player,
-          _ => null,
+        final moved = switch (direction) {
+          TraversalDirection.left =>
+            _focusArea(AppKeyboardArea.sidebar) ||
+                _focusArea(AppKeyboardArea.navigation),
+          TraversalDirection.right => _focusArea(AppKeyboardArea.player),
+          _ => false,
         };
-        if (side != null && _focusArea(side)) _controller._cancelRequest();
+        if (moved) _controller._cancelRequest();
       }
       return;
     }
@@ -776,19 +780,35 @@ class _KeyboardRegionState extends State<_KeyboardRegion> {
     Rect Function(FocusNode) visibleBoundsOf,
   ) {
     const rail = AppKeyboardArea.navigation,
+        sidebar = AppKeyboardArea.sidebar,
         main = AppKeyboardArea.content,
         toolbar = AppKeyboardArea.toolbar,
         player = AppKeyboardArea.player,
         mini = AppKeyboardArea.playback;
     final destinations = switch ((widget.area, direction)) {
-      (rail, TraversalDirection.right) => const [main, toolbar, player],
-      (player, TraversalDirection.left) => const [main, toolbar, rail],
-      (main || toolbar, TraversalDirection.left) => const [rail],
+      (rail, TraversalDirection.right) => const [
+        sidebar,
+        main,
+        toolbar,
+        player,
+      ],
+      (sidebar, TraversalDirection.right) => const [main, toolbar, player],
+      (player, TraversalDirection.left) => const [main, toolbar, sidebar, rail],
+      (main, TraversalDirection.left) => const [sidebar, rail],
+      (sidebar || toolbar, TraversalDirection.left) => const [rail],
       (main || toolbar, TraversalDirection.right) => const [player],
-      (main, TraversalDirection.up) => const [toolbar],
-      (toolbar, TraversalDirection.down) => const [main, mini],
-      (rail || main || player, TraversalDirection.down) => const [mini],
-      (mini, TraversalDirection.up) => const [main, player, rail, toolbar],
+      (main || sidebar, TraversalDirection.up) => const [toolbar],
+      (toolbar, TraversalDirection.down) => const [sidebar, main, mini],
+      (rail || sidebar || main || player, TraversalDirection.down) => const [
+        mini,
+      ],
+      (mini, TraversalDirection.up) => const [
+        main,
+        player,
+        sidebar,
+        rail,
+        toolbar,
+      ],
       _ => const <AppKeyboardArea>[],
     };
     for (final area in destinations) {
@@ -797,8 +817,27 @@ class _KeyboardRegionState extends State<_KeyboardRegion> {
       for (final target in widget.host._targets(area)) {
         final rect = visibleBoundsOf(target);
         if (rect.isEmpty) continue;
+        // The sidebar shares its header with the page. Down from Back
+        // enters the sidebar, while page actions lead into the content.
+        if (widget.area == toolbar &&
+            area == sidebar &&
+            (rect.right <= origin.left || rect.left >= origin.right)) {
+          continue;
+        }
+        // On an empty page, Right can still reach Search. Back sits above
+        // the sidebar and is closer, but lies in the wrong direction.
+        if (widget.area == sidebar &&
+            direction == TraversalDirection.right &&
+            rect.left < origin.right) {
+          continue;
+        }
         final offset = switch (direction) {
           TraversalDirection.up => origin.topCenter - rect.bottomCenter,
+          // Measure to the nearest point on the top edge. A full-width
+          // first row may have its centre far from the toolbar action.
+          TraversalDirection.down when widget.area == toolbar && area == main =>
+            origin.bottomCenter -
+                Offset(origin.center.dx.clamp(rect.left, rect.right), rect.top),
           TraversalDirection.down => origin.bottomCenter - rect.topCenter,
           TraversalDirection.left => origin.centerLeft - rect.centerRight,
           TraversalDirection.right => origin.centerRight - rect.centerLeft,
