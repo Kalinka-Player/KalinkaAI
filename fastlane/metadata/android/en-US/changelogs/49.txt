@@ -1,0 +1,6 @@
+- Redesigned Settings with search, and a sidebar on wide screens
+- Tracks show their format before they play: HI-RES, CD, DSD or codec
+- Catalogs preview their shelves as covers or track lists
+- Set a fixed IP address and rename the streamer
+- Setup keeps the output it showed after it restarts
+- Playback errors show at once in a short popup

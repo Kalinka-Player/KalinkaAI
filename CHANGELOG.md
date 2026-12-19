@@ -8,6 +8,31 @@ Do not hard-wrap the notes: GitHub renders a newline inside a release body as
 a line break, so a wrapped sentence arrives broken. One line per bullet or
 paragraph, however long; blank lines separate paragraphs.
 
+## 0.33.0
+
+Settings are rebuilt around search and a sidebar, tracks show their format before they play, catalogs preview their shelves, and the browser player plays DSD. Works with server 5.19.0 or later. The format badges need server 5.26.0; a fixed IP address and renaming the streamer need supervisor 0.11.0.
+
+### Added
+- A track row carries a badge with its format before it plays: HI-RES, CD, DSD or a lossy track's codec. Tap it for the details. A row whose source states no format stays bare, so a bare row means unknown, never CD quality (server 5.26.0).
+- Settings > Streamer > Network lists each connection the streamer has up with its address to copy, then Ethernet and Wi-Fi. IP configuration sets a fixed IPv4 address or hands the interface back to the router, and the app follows the streamer to its new address (supervisor 0.11.0).
+- Setup's Network step can rename the streamer, its service name and host name. On the setup hotspot it says before Connect where to go next, and in a browser it finds the streamer again on your network once it has joined (supervisor 0.11.0).
+- Catalogs preview their shelves as they open, as covers or short track lists, and each shelf can choose its own layout and preview size, which the app remembers. My Library's Recently added and Favourites offer the same sizes.
+- The browser player plays DSD, and tells the server which formats it decodes, so server 5.26.0 skips a track it can't play with the reason shown and sends a DASH stream as MP4.
+- Now Playing has its own display settings on every device, searchable in Settings: date formats for playback and standby, a reset to the device clock, and dimming or blanking on tablets and in the browser.
+- My Library's folders get the letter index from 15 subfolders, and among a folder's long run of tracks the scroll thumb comes back.
+- The Kalinka wordmark wears a Santa hat for the holidays.
+
+### Changed
+- Settings are rebuilt: an overview, a sidebar on wide screens and breadcrumbs on smaller ones, search that opens the control it found, and one audio workspace whose signal path links to its settings. Keyboard and TV-remote focus moves through the sidebar.
+- On a phone, Settings search fits between the system bars and the keyboard, and Back from a plugin's information returns to the row or field you came from.
+- A new playback error shows in a popup on the player for five seconds, with the right reason after a skip, stop or retry, and reconnecting no longer brings an old one back. The streamer's standby screen shows the reason too.
+- The web UI runs on WebAssembly by default. Use WebAssembly, under Diagnostics in Settings, switches it off, and anyone who had switched it off gets it on once.
+- The streamer's display runs only while its screen is on and follows the TV's power over HDMI-CEC, so a display started while the TV slept no longer stays at 1024×768.
+
+### Fixed
+- Setup keeps the output it showed: after the restart that ends setup, playback stays on that output instead of whichever reconnected first. A browser output is left on automatic, so closing the tab doesn't leave nothing playing.
+- Pinned albums' captions stay aligned when names mix scripts such as Chinese and Latin.
+
 ## 0.32.0
 
 The streamer's display can show VU meters and a spectrum in place of the cover, and My Library's long lists get a letter index. Works with server 5.19.0 or later. The meters need server 5.25.0 and renderer 0.21.0.
