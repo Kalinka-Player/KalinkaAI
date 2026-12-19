@@ -23,15 +23,7 @@ class KioskTransport extends ConsumerWidget {
   /// Skips a track, +1 next or -1 previous.
   final ValueChanged<int> onSkip;
 
-  /// How far the row spreads; never narrower than its buttons.
-  final double? width;
-
-  const KioskTransport({
-    super.key,
-    required this.scale,
-    required this.onSkip,
-    this.width,
-  });
+  const KioskTransport({super.key, required this.scale, required this.onSkip});
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -43,9 +35,9 @@ class KioskTransport extends ConsumerWidget {
     Widget skip(bool enabled, IconData icon, int direction) => Opacity(
       opacity: enabled ? 1.0 : 0.35,
       child: TransportButton(
-        hitDiameter: s(68),
+        hitDiameter: math.max(48, s(56)),
         onTap: enabled ? () => onSkip(direction) : null,
-        child: Icon(icon, size: s(52), color: KalinkaColors.textPrimary),
+        child: Icon(icon, size: s(39), color: KalinkaColors.textPrimary),
       ),
     );
 
@@ -54,23 +46,23 @@ class KioskTransport extends ConsumerWidget {
     // the row keeps its shape.
     Widget toggle(IconData icon, bool on, QueueCommand command) =>
         transport.exclusive
-        ? SizedBox.square(dimension: s(56))
+        ? SizedBox.square(dimension: math.max(48, s(48)))
         : TransportButton(
-            hitDiameter: s(56),
+            hitDiameter: math.max(48, s(48)),
             onTap: () => api.sendQueueCommand(command),
             child: Icon(
               icon,
-              size: s(32),
+              size: s(26),
               color: on
                   ? KalinkaColors.accentTint
                   : KalinkaColors.textPrimary.withValues(alpha: 0.86),
             ),
           );
 
-    final ring = s(96);
-    final glow = s(14);
+    final ring = s(78);
+    final glow = s(10);
     return SizedBox(
-      width: math.max(width ?? s(440), s(372)),
+      width: math.max(s(364), 192 + ring + 2 * glow),
       child: Row(
         mainAxisAlignment: MainAxisAlignment.spaceBetween,
         children: [
@@ -110,7 +102,7 @@ class KioskTransport extends ConsumerWidget {
                     child: Center(
                       child: PlayPauseGlyph(
                         playerState: transport.playerState,
-                        iconSize: s(56),
+                        iconSize: s(44),
                         spinnerSize: s(40),
                         spinnerStrokeWidth: s(3.5),
                         color: KalinkaColors.textPrimary,
@@ -179,7 +171,7 @@ class _RingPainter extends CustomPainter {
       Paint()
         ..style = PaintingStyle.stroke
         ..strokeWidth = stroke
-        ..color = KalinkaColors.accentTint,
+        ..color = const Color(0xFFFF486A),
     );
   }
 

@@ -2,7 +2,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../data_model/data_model.dart' show RendererInfo;
-import '../../providers/app_state_provider.dart';
 import '../../providers/kiosk_provider.dart';
 import '../../providers/kalinka_player_api_provider.dart'
     show RendererSwitchException;
@@ -23,6 +22,7 @@ class KioskOutputPanel extends ConsumerStatefulWidget {
 
   /// Over the whole screen, for one too small to float a panel on.
   final bool fullScreen;
+  final bool showVolume;
 
   final VoidCallback onClose;
   final VoidCallback onActivity;
@@ -31,6 +31,7 @@ class KioskOutputPanel extends ConsumerStatefulWidget {
     super.key,
     required this.scale,
     required this.fullScreen,
+    required this.showVolume,
     required this.onClose,
     required this.onActivity,
   });
@@ -75,7 +76,7 @@ class _KioskOutputPanelState extends ConsumerState<KioskOutputPanel> {
   Widget build(BuildContext context) {
     double s(double v) => v * widget.scale;
     final output = watchKioskOutput(ref);
-    final volume = ref.watch(volumeAvailableProvider);
+    final volume = widget.showVolume ? ref.watch(kioskVolumeProvider) : null;
     final list = ref.watch(rendererListProvider);
     final ownId = ref.watch(rendererIdentityProvider).value?.rendererId;
     final localDisplay = ref.watch(localDisplayKioskProvider);
@@ -137,16 +138,17 @@ class _KioskOutputPanelState extends ConsumerState<KioskOutputPanel> {
             _CloseButton(scale: widget.scale, onTap: widget.onClose),
           ],
         ),
-        if (volume) ...[
+        if (volume != null) ...[
           SizedBox(height: s(14)),
           KioskVolumeSlider(
+            key: ObjectKey(volume),
+            standby: true,
             scale: widget.scale,
             onActivity: widget.onActivity,
-            revealOnChange: false,
           ),
         ],
         if (showOthers) ...[
-          SizedBox(height: s(volume ? 14 : 22)),
+          SizedBox(height: s(volume != null ? 14 : 22)),
           Container(
             height: 1,
             color: KalinkaColors.textPrimary.withValues(alpha: 0.14),

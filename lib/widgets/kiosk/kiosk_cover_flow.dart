@@ -195,47 +195,6 @@ class _WipeClip extends CustomClipper<Rect> {
       old.outgoing != outgoing;
 }
 
-/// The cover filling the whole screen, for a display too small to set it
-/// beside anything. Keep the old image until the new one is ready.
-class KioskCoverFill extends StatelessWidget {
-  final String trackId;
-  final String? imageUrl;
-
-  const KioskCoverFill({
-    super.key,
-    required this.trackId,
-    required this.imageUrl,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        final side = constraints.biggest.longestSide;
-        final url = imageUrl;
-        Widget fallback() => FittedBox(
-          fit: BoxFit.cover,
-          clipBehavior: Clip.hardEdge,
-          child: ProceduralAlbumArt(trackId: trackId, size: side),
-        );
-        return RepaintBoundary(
-          child: url == null
-              ? fallback()
-              : Image.network(
-                  url,
-                  fit: BoxFit.cover,
-                  cacheWidth: wasmSafeCacheSize(
-                    (side * MediaQuery.devicePixelRatioOf(context)).round(),
-                  ),
-                  gaplessPlayback: true,
-                  errorBuilder: (_, _, _) => fallback(),
-                ),
-        );
-      },
-    );
-  }
-}
-
 class _Swing extends StatelessWidget {
   final Animation<double> animation;
   final int side;

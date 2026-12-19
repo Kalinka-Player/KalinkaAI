@@ -4,8 +4,10 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../data_model/data_model.dart' show DeviceVolume;
-import '../../providers/app_state_provider.dart' show volumeAvailableProvider;
+import '../../providers/app_state_provider.dart' show volumeStateProvider;
+import '../../providers/renderer_provider.dart';
 import '../../theme/app_theme.dart';
+import '../transport_button.dart';
 import '../volume_control_slider.dart' show OptimisticVolume;
 import '../keyboard/app_keyboard_navigation.dart';
 
@@ -166,22 +168,40 @@ class _KioskVolumeControlState extends ConsumerState<KioskVolumeControl>
   }
 }
 
+/// Only remember a level explicitly muted on this display. The footer and
+/// standby picker share it until the renderer, its range or backend changes.
+class KioskVolume {
+  int? _beforeMute;
+}
+
+final kioskVolumeProvider = Provider.autoDispose<KioskVolume?>((ref) {
+  ref.watch(rendererListProvider.select((s) => s.active?.rendererId));
+  final output = ref.watch(
+    volumeStateProvider.select(
+      (v) => (supported: v.supported, max: v.maxVolume, backend: v.backend),
+    ),
+  );
+  if (!output.supported || output.max <= 0) return null;
+  final volume = KioskVolume();
+  ref.listen(volumeStateProvider.select((v) => v.currentVolume), (_, level) {
+    if (level > 0) volume._beforeMute = null;
+  });
+  return volume;
+});
+
 /// The volume as a bar across: the speaker, the bar with its knob, and the
 /// level in figures. Absent for outputs whose volume is fixed.
 class KioskVolumeSlider extends ConsumerStatefulWidget {
   final double scale;
 
-  /// The bar was used, or the volume moved from elsewhere; null where
-  /// nothing needs to know.
   final VoidCallback? onActivity;
-
-  final bool revealOnChange;
+  final bool standby;
 
   const KioskVolumeSlider({
     super.key,
     required this.scale,
     this.onActivity,
-    this.revealOnChange = true,
+    this.standby = false,
   });
 
   @override
@@ -190,29 +210,28 @@ class KioskVolumeSlider extends ConsumerStatefulWidget {
 
 class _KioskVolumeSliderState extends ConsumerState<KioskVolumeSlider>
     with OptimisticVolume {
-  double _dragLevel = 0;
-
-  @override
-  void onVolumeChanged(DeviceVolume previous, DeviceVolume next) {
-    // The first reading after (re)connecting replaces the placeholder — no
-    // one turned anything.
-    if (widget.revealOnChange &&
-        previous.supported &&
-        previous.currentVolume != next.currentVolume) {
-      widget.onActivity?.call();
+  // The renderer protocol exposes setVolume, with no separate mute command.
+  void _toggleMute() {
+    final output = ref.read(kioskVolumeProvider);
+    if (output == null || volumeFixed) return;
+    if (volumeProgress > 0) {
+      output._beforeMute = (volumeProgress * volume.maxVolume).round();
+      _commit(0);
+    } else if (output._beforeMute case final restore?) {
+      output._beforeMute = null;
+      _commit((restore / volume.maxVolume).clamp(0.0, 1.0));
     }
   }
 
   /// The level under [local]: the painted track is inset by the knob's
   /// radius at either end, so the knob lands under the finger.
   double _levelAt(Offset local, double width) {
-    final inset = widget.scale * (isAdjustingVolume ? 13 : 10);
+    final inset = widget.scale * (isAdjustingVolume ? 11 : 8);
     final track = width - 2 * inset;
     return track > 0 ? ((local.dx - inset) / track).clamp(0.0, 1.0) : 0.0;
   }
 
   void _adjust(double level) {
-    _dragLevel = level;
     adjustVolume(level);
     widget.onActivity?.call();
   }
@@ -224,7 +243,12 @@ class _KioskVolumeSliderState extends ConsumerState<KioskVolumeSlider>
 
   @override
   Widget build(BuildContext context) {
-    if (!volumeAvailable) return const SizedBox.shrink();
+    final output = ref.watch(kioskVolumeProvider);
+    if (output == null ||
+        volumeFixed ||
+        (!widget.standby && !volumeAvailable)) {
+      return const SizedBox.shrink();
+    }
     double s(double v) => v * widget.scale;
     final level = volumeProgress;
 
@@ -236,12 +260,21 @@ class _KioskVolumeSliderState extends ConsumerState<KioskVolumeSlider>
       slider: true,
       child: Row(
         children: [
-          Icon(
-            kioskVolumeIcon(level),
-            size: s(26),
-            color: KalinkaColors.textPrimary,
+          Semantics(
+            label: level > 0 ? 'Mute' : 'Unmute',
+            button: true,
+            child: TransportButton(
+              hitDiameter: math.max(48, s(48)),
+              onTap: level > 0 || output._beforeMute != null
+                  ? _toggleMute
+                  : null,
+              child: Icon(
+                kioskVolumeIcon(level),
+                size: math.max(20, s(26)),
+                color: KalinkaColors.textPrimary,
+              ),
+            ),
           ),
-          SizedBox(width: s(16)),
           Expanded(
             child: LayoutBuilder(
               builder: (context, constraints) {
@@ -253,14 +286,14 @@ class _KioskVolumeSliderState extends ConsumerState<KioskVolumeSlider>
                       _adjust(_levelAt(d.localPosition, width)),
                   onHorizontalDragUpdate: (d) =>
                       _adjust(_levelAt(d.localPosition, width)),
-                  onHorizontalDragEnd: (_) => commitVolume(_dragLevel),
+                  onHorizontalDragEnd: (_) => endVolumeDrag(),
                   child: SizedBox(
-                    height: s(44),
+                    height: math.max(48, s(48)),
                     child: CustomPaint(
                       painter: _SliderPainter(
                         level: level,
-                        thickness: s(isAdjustingVolume ? 8 : 6),
-                        knobRadius: s(isAdjustingVolume ? 13 : 10),
+                        thickness: s(isAdjustingVolume ? 7 : 4),
+                        knobRadius: s(isAdjustingVolume ? 11 : 8),
                       ),
                     ),
                   ),
@@ -268,83 +301,38 @@ class _KioskVolumeSliderState extends ConsumerState<KioskVolumeSlider>
                 return MouseRegion(
                   cursor: SystemMouseCursors.click,
                   child: AppKeyboardSlider.custom(
-                    inlineHint: true,
+                    inlineHint: widget.standby,
                     onIncrease: () =>
                         _commit((volumeProgress + 0.05).clamp(0.0, 1.0)),
                     onDecrease: () =>
                         _commit((volumeProgress - 0.05).clamp(0.0, 1.0)),
-                    child: slider,
+                    // A pointer cancellation also ends an accepted drag.
+                    child: Listener(
+                      onPointerCancel: (_) => endVolumeDrag(cancelled: true),
+                      child: slider,
+                    ),
                   ),
                 );
               },
             ),
           ),
-          SizedBox(width: s(16)),
           SizedBox(
-            width: s(52),
-            child: Text(
-              '${(level * 100).round()}%',
-              textAlign: TextAlign.end,
-              style: KalinkaFonts.sans(
-                fontSize: s(18),
-                fontWeight: FontWeight.w500,
-                color: KalinkaColors.textPrimary,
-              ).copyWith(fontFeatures: const [FontFeature.tabularFigures()]),
+            width: s(44),
+            child: FittedBox(
+              fit: BoxFit.scaleDown,
+              alignment: Alignment.centerRight,
+              child: Text(
+                '${(level * 100).round()}%',
+                textAlign: TextAlign.end,
+                style: KalinkaFonts.sans(
+                  fontSize: s(16),
+                  fontWeight: FontWeight.w500,
+                  color: KalinkaColors.textPrimary,
+                ).copyWith(fontFeatures: const [FontFeature.tabularFigures()]),
+              ),
             ),
           ),
         ],
-      ),
-    );
-  }
-}
-
-/// The volume slider in a capsule, for hanging under the output pill: it
-/// comes up when the volume changes from elsewhere and fades once left
-/// alone. Absent for outputs whose volume is fixed.
-class KioskVolumePopup extends ConsumerWidget {
-  final double scale;
-  final bool visible;
-
-  /// The slider was used, or the volume moved: keep it up a while longer.
-  final VoidCallback onActivity;
-
-  const KioskVolumePopup({
-    super.key,
-    required this.scale,
-    required this.visible,
-    required this.onActivity,
-  });
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    if (!ref.watch(volumeAvailableProvider)) return const SizedBox.shrink();
-    double s(double v) => v * scale;
-    return ExcludeFocus(
-      excluding: !visible,
-      child: IgnorePointer(
-        ignoring: !visible,
-        child: AnimatedOpacity(
-          opacity: visible ? 1 : 0,
-          duration: const Duration(milliseconds: 400),
-          curve: Curves.easeOut,
-          child: Container(
-            width: s(300),
-            constraints: BoxConstraints(minHeight: s(54)),
-            padding: EdgeInsets.symmetric(horizontal: s(20)),
-            decoration: BoxDecoration(
-              color: Colors.black.withValues(alpha: 0.5),
-              borderRadius: BorderRadius.circular(s(18)),
-              border: Border.all(
-                color: KalinkaColors.textPrimary.withValues(alpha: 0.16),
-              ),
-            ),
-            // Its figures stay legible on the smallest screens.
-            child: KioskVolumeSlider(
-              scale: math.max(s(0.8), 0.55),
-              onActivity: onActivity,
-            ),
-          ),
-        ),
       ),
     );
   }
@@ -415,6 +403,7 @@ class _SliderPainter extends CustomPainter {
     // The knob stays whole at either end.
     final left = knobRadius;
     final width = size.width - 2 * knobRadius;
+    if (width <= 0) return;
     final radius = Radius.circular(thickness / 2);
     final track = Rect.fromLTWH(left, cy - thickness / 2, width, thickness);
     canvas.drawRRect(

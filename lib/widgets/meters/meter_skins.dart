@@ -84,13 +84,13 @@ abstract class MeterSkin {
   const MeterSkin();
 
   factory MeterSkin.of(MeterStyle style) => switch (style) {
-    MeterStyle.classic => const _VuSkin(_VuPalette.classic),
-    MeterStyle.night => const _VuSkin(_VuPalette.night),
+    MeterStyle.classic => _VuSkin(_VuPalette.classic),
+    MeterStyle.night => _VuSkin(_VuPalette.night),
     MeterStyle.silver => _DialSkin.silver,
     MeterStyle.amber => _DialSkin.amber,
     MeterStyle.green => _DialSkin.green,
     MeterStyle.ladder => const _LadderSkin(),
-    MeterStyle.spectrum => const _SpectrumSkin(),
+    MeterStyle.spectrum => _SpectrumSkin(),
   };
 
   MeterReadings readings();
@@ -209,11 +209,11 @@ class _VuPalette {
     required this.lampOn,
   });
 
-  /// A backlit ivory face in a brass ring, as on a hi-fi deck.
+  /// A backlit ivory face in a dark metal frame, as on a hi-fi deck.
   static const classic = _VuPalette(
-    face: [Color(0xFFF4E7C3), Color(0xFFE6CD8E)],
-    vignette: Color(0x40704A10),
-    glow: Color(0x55FFF3C8),
+    face: [Color(0xFFFFE3A3), Color(0xFFFFD996)],
+    vignette: Color(0x99492802),
+    glow: Color(0x99FFF4D7),
     ink: Color(0xFF1C1712),
     numbers: Color(0xFF1C1712),
     redZone: Color(0xFFB0281F),
@@ -221,7 +221,12 @@ class _VuPalette {
     needleShadow: Color(0x33000000),
     hood: Color(0xFF1B1A18),
     hoodEdge: Color(0xFF3A3833),
-    bezel: [Color(0xFFCDB27A), Color(0xFF6E5530)],
+    bezel: [
+      Color(0xFF393531),
+      Color(0xFF101012),
+      Color(0xFF272425),
+      Color(0xFF0C0C0F),
+    ],
     lampOff: Color(0xFF5A1A14),
     lampOn: Color(0xFFFF4A33),
   );
@@ -250,9 +255,17 @@ class _VuPalette {
 class _VuSkin extends MeterSkin {
   final _VuPalette palette;
 
-  const _VuSkin(this.palette);
+  _VuSkin(this.palette);
 
-  static const _aspect = 1.7;
+  Size? _size;
+  late List<Rect> _faces;
+  late final Paint _needle = Paint()..color = palette.needle;
+  late final Paint _shadow = Paint()..color = palette.needleShadow;
+  late final Paint _lampOn = Paint()..color = palette.lampOn;
+  late final Paint _glow = Paint()
+    ..color = palette.lampOn.withValues(alpha: 0.25);
+
+  static const _aspect = 1.92;
 
   /// Either side of upright, from −∞ to +3 VU.
   static const _sweep = 50 * math.pi / 180;
@@ -303,14 +316,27 @@ class _VuSkin extends MeterSkin {
 
   static double _ratio(double vu) => math.pow(10, vu / 20).toDouble();
 
-  List<Rect> _dials(Size size) => _pair(size, _aspect);
+  List<Rect> _dials(Size size) {
+    if (_size != size) {
+      _size = size;
+      _faces = _pair(size, _aspect);
+    }
+    return _faces;
+  }
 
-  static Rect _face(Rect dial) => dial.deflate(dial.height * 0.045);
-  static Offset _pivot(Rect face) =>
-      Offset(face.center.dx, face.top + face.height * 0.93);
-  static double _radius(Rect face) => face.height * 0.64;
+  static Rect _face(Rect dial) => dial.deflate(dial.height * 0.09);
+  static Offset _pivot(Rect face) => Offset(face.center.dx, face.bottom);
+  static double _radius(Rect face) => face.height * 0.74;
+  // The needle and its scale share the same elliptical arc.
+  static const _stretch = 1.32;
+  static Rect _arc(Offset pivot, double radius) => Rect.fromCenter(
+    center: pivot,
+    width: 2 * radius * _stretch,
+    height: 2 * radius,
+  );
   static Offset _at(Offset pivot, double radius, double angle) =>
-      pivot + Offset(math.sin(angle) * radius, -math.cos(angle) * radius);
+      pivot +
+      Offset(math.sin(angle) * radius * _stretch, -math.cos(angle) * radius);
   static Offset _lamp(Rect face) =>
       Offset(face.right - face.width * 0.1, face.top + face.height * 0.66);
 
@@ -335,10 +361,51 @@ class _VuSkin extends MeterSkin {
     canvas.drawRRect(
       bezel,
       Paint()
-        ..shader = ui.Gradient.linear(dial.topLeft, dial.bottomRight, p.bezel),
+        ..shader = LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: p.bezel,
+        ).createShader(dial),
     );
+    // Brushed edge, recessed window and four slotted fasteners. These
+    // details are all recorded into the static face, once per size.
+    final edge = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = h * 0.007
+      ..color = const Color(0xFF685F56);
+    canvas.drawRRect(bezel.deflate(h * 0.009), edge);
+    final metal = Paint()
+      ..shader = ui.Gradient.linear(
+        Offset(-h * 0.02, -h * 0.025),
+        Offset(h * 0.02, h * 0.025),
+        const [Color(0xFF988775), Color(0xFFE1D1AE), Color(0xFF53493F)],
+        const [0, 0.42, 1],
+      );
+    final slot = Paint()
+      ..color = const Color(0xFF141211)
+      ..strokeWidth = h * 0.008;
+    for (final corner in [
+      dial.topLeft,
+      dial.topRight,
+      dial.bottomLeft,
+      dial.bottomRight,
+    ]) {
+      final point = Offset(
+        corner.dx == dial.left ? dial.left + h * 0.075 : dial.right - h * 0.075,
+        corner.dy == dial.top ? dial.top + h * 0.075 : dial.bottom - h * 0.075,
+      );
+      canvas.save();
+      canvas.translate(point.dx, point.dy);
+      canvas.drawCircle(Offset.zero, h * 0.042, slot);
+      canvas.drawCircle(Offset.zero, h * 0.032, metal);
+      final d = Offset(h * 0.019, h * 0.012);
+      canvas.drawLine(-d, d, slot);
+      canvas.restore();
+    }
     final face = _face(dial);
-    final faceShape = RRect.fromRectAndRadius(face, Radius.circular(h * 0.04));
+    final faceShape = RRect.fromRectAndRadius(face, Radius.circular(h * 0.14));
+    canvas.drawRRect(faceShape.inflate(h * 0.016), edge);
+    canvas.drawRRect(faceShape.inflate(h * 0.012), slot);
     canvas.drawRRect(
       faceShape,
       Paint()
@@ -371,12 +438,31 @@ class _VuSkin extends MeterSkin {
         ),
     );
 
+    if (p == _VuPalette.classic) {
+      canvas.save();
+      canvas.clipRRect(faceShape);
+      for (final x in [0.22, 0.78]) {
+        final glow = Offset(face.left + x * face.width, face.bottom);
+        canvas.drawCircle(
+          glow,
+          h * 0.32,
+          Paint()
+            ..shader = ui.Gradient.radial(
+              glow,
+              h * 0.32,
+              const [Color(0xFFFFFEE5), Color(0xAAFFCD67), Color(0x00FFA534)],
+              const [0, 0.38, 1],
+            ),
+        );
+      }
+      canvas.restore();
+    }
     final ink = Paint()
       ..color = p.ink
       ..style = PaintingStyle.stroke
       ..strokeWidth = math.max(h * 0.007, 1)
       ..strokeCap = StrokeCap.butt;
-    final arc = Rect.fromCircle(center: pivot, radius: radius);
+    final arc = _arc(pivot, radius);
     double sweepOf(double a) => a - math.pi / 2;
     final start = _angle(_ratio(-20));
     final zero = _angle(1);
@@ -387,7 +473,7 @@ class _VuSkin extends MeterSkin {
       ..style = PaintingStyle.stroke
       ..strokeWidth = h * 0.03;
     canvas.drawArc(
-      Rect.fromCircle(center: pivot, radius: radius + h * 0.015),
+      _arc(pivot, radius + h * 0.015),
       sweepOf(zero),
       end - zero,
       false,
@@ -396,7 +482,7 @@ class _VuSkin extends MeterSkin {
 
     final numbers = TextStyle(
       fontFamily: KalinkaFonts.sansFamily,
-      fontSize: h * 0.075,
+      fontSize: h * 0.067,
       fontWeight: FontWeight.w500,
       color: p.numbers,
       height: 1,
@@ -409,147 +495,72 @@ class _VuSkin extends MeterSkin {
         _at(pivot, radius + h * (major ? 0.07 : 0.045), angle),
         ink..color = vu > 0 ? p.redZone : p.ink,
       );
+      final centre = _at(pivot, radius + h * 0.14, angle);
+      canvas.save();
+      canvas.translate(centre.dx, centre.dy);
+      canvas.rotate(angle * 0.52);
       _label(
         canvas,
-        '${vu.abs()}',
-        _at(pivot, radius + h * 0.15, angle),
+        vu > 0 ? '+$vu' : '$vu',
+        Offset.zero,
         vu > 0 ? numbers.copyWith(color: p.redZone) : numbers,
       );
+      canvas.restore();
     }
-    ink.color = p.ink;
-    for (var vu = -9; vu <= 3; vu++) {
-      if (_marks.contains(vu)) continue;
-      final angle = _angle(_ratio(vu.toDouble()));
+    // Half-step ticks use the very same logarithmic scale as the needle.
+    ink.strokeWidth = math.max(0.6, h * 0.004);
+    for (var half = -20; half < 6; half++) {
+      if (half.isEven && _marks.contains(half ~/ 2)) continue;
+      final angle = _angle(_ratio(half / 2));
       canvas.drawLine(
         _at(pivot, radius, angle),
-        _at(pivot, radius + h * 0.035, angle),
-        ink,
+        _at(pivot, radius + h * (half.isEven ? 0.04 : 0.025), angle),
+        ink..color = half > 0 ? p.redZone : p.ink,
       );
     }
-    final small = numbers.copyWith(fontSize: h * 0.06);
-    _label(canvas, '−', _at(pivot, radius + h * 0.15, start - 0.17), small);
-    _label(
-      canvas,
-      '+',
-      _at(pivot, radius + h * 0.15, end + 0.1),
-      small.copyWith(color: p.redZone),
-    );
-
-    // The modulation scale under the dB one.
-    final inner = radius * 0.84;
-    canvas.drawArc(
-      Rect.fromCircle(center: pivot, radius: inner),
-      sweepOf(_angle(0)),
-      zero - _angle(0),
-      false,
-      ink..strokeWidth = math.max(h * 0.005, 1),
-    );
-    for (var percent = 0; percent <= 100; percent += 20) {
-      final angle = _angle(percent / 100);
-      canvas.drawLine(
-        _at(pivot, inner, angle),
-        _at(pivot, inner - h * 0.035, angle),
-        ink,
-      );
-    }
-    final tiny = numbers.copyWith(fontSize: h * 0.045, color: p.ink);
-    _label(canvas, '0', _at(pivot, inner - h * 0.08, _angle(0)), tiny);
-    _label(canvas, '50', _at(pivot, inner - h * 0.08, _angle(0.5)), tiny);
-    _label(canvas, '100', _at(pivot, inner - h * 0.08, zero), tiny);
-
     _label(
       canvas,
       'VU',
-      Offset(face.center.dx, face.top + face.height * 0.64),
-      TextStyle(
-        fontFamily: KalinkaFonts.displayFamily,
-        fontSize: h * 0.12,
-        fontWeight: FontWeight.w500,
-        color: p.ink,
-        height: 1,
-      ),
+      Offset(face.center.dx, face.top + face.height * 0.55),
+      numbers.copyWith(fontSize: h * 0.13, fontWeight: FontWeight.w600),
     );
     _label(
       canvas,
       channel,
-      Offset(face.left + face.width * 0.08, face.top + face.height * 0.84),
-      numbers.copyWith(fontSize: h * 0.065, color: p.ink),
+      Offset(face.center.dx, face.top + face.height * 0.72),
+      numbers.copyWith(fontSize: h * 0.09, fontWeight: FontWeight.w600),
     );
-    final lamp = _lamp(face);
-    canvas.drawCircle(lamp, h * 0.028, Paint()..color = p.lampOff);
-    _label(
-      canvas,
-      'PEAK',
-      lamp + Offset(0, h * 0.075),
-      tiny.copyWith(letterSpacing: h * 0.004),
-    );
+    canvas.drawCircle(_lamp(face), h * 0.018, Paint()..color = p.lampOff);
+    canvas.save();
+    canvas.clipRect(face);
+    canvas.drawCircle(pivot, h * 0.1, Paint()..color = p.hoodEdge);
+    canvas.drawCircle(pivot, h * 0.088, Paint()..color = p.hood);
+    canvas.drawCircle(pivot, h * 0.064, edge);
+    canvas.restore();
   }
 
   @override
   void paintReadings(Canvas canvas, Size size, MeterReadings readings) {
     final dials = _dials(size);
-    final p = palette;
-    final needle = Paint()..color = p.needle;
-    final shadow = Paint()..color = p.needleShadow;
     for (var ch = 0; ch < 2; ch++) {
       final dial = dials[ch];
       final h = dial.height;
       final face = _face(dial);
       final pivot = _pivot(face);
       final angle = _angle(readings.elements[ch].value);
-      final tip = _at(pivot, _radius(face) + h * 0.06, angle);
-      final base = _at(pivot, h * 0.1, angle);
-      final across = Offset(math.cos(angle), math.sin(angle));
-      final path = Path()
-        ..moveTo(
-          base.dx - across.dx * h * 0.008,
-          base.dy - across.dy * h * 0.008,
-        )
-        ..lineTo(
-          tip.dx - across.dx * h * 0.0018,
-          tip.dy - across.dy * h * 0.0018,
-        )
-        ..lineTo(
-          tip.dx + across.dx * h * 0.0018,
-          tip.dy + across.dy * h * 0.0018,
-        )
-        ..lineTo(
-          base.dx + across.dx * h * 0.008,
-          base.dy + across.dy * h * 0.008,
-        )
-        ..close();
-      canvas.drawPath(path.shift(Offset(h * 0.012, h * 0.016)), shadow);
-      canvas.drawPath(path, needle);
-
-      final hood = Rect.fromLTRB(
-        pivot.dx - h * 0.2,
-        pivot.dy - h * 0.1,
-        pivot.dx + h * 0.2,
-        face.bottom,
+      final tip = _at(pivot, _radius(face) + h * 0.065, angle);
+      final base = _at(pivot, h * 0.095, angle);
+      final shift = Offset(h * 0.012, h * 0.016);
+      canvas.drawLine(
+        base + shift,
+        tip + shift,
+        _shadow..strokeWidth = h * 0.013,
       );
-      final hoodShape = RRect.fromRectAndCorners(
-        hood,
-        topLeft: Radius.circular(h * 0.1),
-        topRight: Radius.circular(h * 0.1),
-        bottomLeft: Radius.circular(h * 0.04),
-        bottomRight: Radius.circular(h * 0.04),
-      );
-      canvas.drawRRect(hoodShape, Paint()..color = p.hood);
-      canvas.drawRRect(
-        hoodShape,
-        Paint()
-          ..color = p.hoodEdge
-          ..style = PaintingStyle.stroke
-          ..strokeWidth = math.max(h * 0.006, 1),
-      );
+      canvas.drawLine(base, tip, _needle..strokeWidth = h * 0.008);
       if (readings.lamps[ch] > 0) {
         final lamp = _lamp(face);
-        canvas.drawCircle(
-          lamp,
-          h * 0.05,
-          Paint()..color = p.lampOn.withValues(alpha: 0.25),
-        );
-        canvas.drawCircle(lamp, h * 0.028, Paint()..color = p.lampOn);
+        canvas.drawCircle(lamp, h * 0.05, _glow);
+        canvas.drawCircle(lamp, h * 0.022, _lampOn);
       }
     }
   }
@@ -1078,18 +1089,18 @@ class _LadderSkin extends MeterSkin {
 // ── Spectrum ───────────────────────────────────────────────────────────────
 
 /// The 31 third-octave bands from 20 Hz to 20 kHz as columns of segments, a
-/// mark holding each band's peak a moment above it. Neutral throughout, grey
-/// low on the scale and brightening up it, as the bands move all session and
-/// none of them is an alarm.
-@immutable
+/// mark holding each band's peak a moment above it.
 class _SpectrumSkin extends MeterSkin {
-  const _SpectrumSkin();
+  Size? _size;
+  late Rect _columns;
+  late double _hz;
+  final Paint _lit = Paint();
+  final Paint _peak = Paint()..color = const Color(0xFFFFD1DB);
 
   static const _bands = 31;
   static const _floor = -60.0;
   static const _segments = 30;
   static const _step = -_floor / _segments;
-  static const _dbMarks = [0, -12, -24, -36, -48];
 
   /// The bands labelled below, by index: 20 Hz to 20 kHz, the two ends
   /// included, at 1, 2 and 5 of each decade.
@@ -1106,16 +1117,13 @@ class _SpectrumSkin extends MeterSkin {
     30: '20k',
   };
 
-  static const _unlit = KalinkaColors.surfaceElevated;
-
-  /// Lit from berry at the floor to warm ivory at full scale, the progress
-  /// bar's gradient.
-  static const _low = KalinkaColors.accent;
-  static const _high = KalinkaColors.gold;
-
-  /// Room for every lit segment and mark, two triangles each, reused frame
-  /// after frame.
-  static final _vertices = Float32List(_bands * (_segments + 1) * 12);
+  // Two triangles per segment. Cache the geometry on resize, then copy
+  // just the visible part of each band into the two draws for this frame.
+  static const _stride = 12;
+  static const _bandSize = _segments * _stride;
+  final _geometry = Float32List(_bands * _bandSize);
+  final _bars = Float32List(_bands * _bandSize);
+  final _peaks = Float32List(_bands * _stride);
 
   @override
   double get _visibleChange => _step / 4;
@@ -1144,19 +1152,46 @@ class _SpectrumSkin extends MeterSkin {
     }
   }
 
-  /// The columns, and the room left of them for the dB scale and below them
-  /// for the frequencies.
-  ({Rect columns, double scale, double hz}) _layout(Size size) {
-    final scale = math.min(size.width, size.height * 2) * 0.05;
-    final hz = scale * 0.7;
-    final width = math.min(size.width * 0.9 - scale, size.height * 1.9);
-    final height = math.min(size.height * 0.86 - hz, width * 0.5);
-    final left = (size.width - width + scale) / 2;
-    final top = (size.height - height - hz) / 2;
-    return (
-      columns: Rect.fromLTWH(left, top, width, height),
-      scale: scale,
-      hz: hz,
+  void _layout(Size size) {
+    if (size == _size) return;
+    _size = size;
+    _hz = math.min(size.width * 0.05, size.height * 0.12);
+    _columns = Rect.fromLTWH(
+      size.width * 0.02,
+      size.height * 0.08,
+      size.width * 0.96,
+      size.height * 0.85 - _hz,
+    );
+    for (var band = 0; band < _bands; band++) {
+      for (var i = 0; i < _segments; i++) {
+        final r = _segment(_columns, band, i);
+        final start = band * _bandSize + i * _stride;
+        _geometry.setAll(start, [
+          r.left,
+          r.top,
+          r.right,
+          r.top,
+          r.left,
+          r.bottom,
+          r.right,
+          r.top,
+          r.right,
+          r.bottom,
+          r.left,
+          r.bottom,
+        ]);
+      }
+    }
+    _lit.shader = ui.Gradient.linear(
+      _columns.bottomLeft,
+      _columns.topLeft,
+      const [
+        Color(0xFFB90036),
+        Color(0xFFEF204F),
+        Color(0xFFFF8EA7),
+        Color(0xFFFFE0EA),
+      ],
+      const [0, 0.35, 0.77, 1],
     );
   }
 
@@ -1176,55 +1211,28 @@ class _SpectrumSkin extends MeterSkin {
 
   @override
   Rect faceBounds(Size size) {
-    final layout = _layout(size);
-    final c = layout.columns;
-    // Past the last column, for its label.
-    return Rect.fromLTRB(
-      c.left - layout.scale,
-      c.top - _rise(c),
-      c.right + layout.hz,
-      c.bottom + layout.hz,
-    );
+    _layout(size);
+    return Rect.fromLTRB(0, _columns.bottom, size.width, _columns.bottom + _hz);
   }
 
   @override
   void paintFace(Canvas canvas, Size size, ui.Image? artwork) {
-    final layout = _layout(size);
-    final c = layout.columns;
-    final unlit = Paint()..color = _unlit;
-    for (var band = 0; band < _bands; band++) {
-      for (var i = 0; i < _segments; i++) {
-        canvas.drawRect(_segment(c, band, i), unlit);
-      }
-    }
+    _layout(size);
     final text = TextStyle(
       fontFamily: KalinkaFonts.sansFamily,
-      fontSize: layout.hz * 0.6,
+      fontSize: _hz * 0.54,
       fontWeight: FontWeight.w500,
-      color: KalinkaColors.textMuted,
+      color: KalinkaColors.textPrimary,
       height: 1,
     );
-    final halfBar = _pitch(c) * 0.37;
-    final hzRow = c.bottom + layout.hz * 0.6;
     for (final MapEntry(key: band, value: label) in _hzMarks.entries) {
       _label(
         canvas,
         label,
-        Offset(c.left + band * _pitch(c) + halfBar, hzRow),
-        text,
-      );
-    }
-    // Under the dB scale, naming the row as "0 dB" names the column.
-    _label(canvas, 'Hz', Offset(c.left - layout.scale / 2, hzRow), text);
-    final rise = _rise(c);
-    for (final db in _dbMarks) {
-      // Level with the segment that lights at it.
-      final i = ((db - _floor) / _step).round();
-      final y = c.bottom - i * rise + rise * 0.66;
-      _label(
-        canvas,
-        db == 0 ? '0 dB' : '$db',
-        Offset(c.left - layout.scale / 2, y),
+        Offset(
+          _columns.left + (band + 0.37) * _pitch(_columns),
+          _columns.bottom + _hz * 0.58,
+        ),
         text,
       );
     }
@@ -1232,56 +1240,43 @@ class _SpectrumSkin extends MeterSkin {
 
   @override
   void paintReadings(Canvas canvas, Size size, MeterReadings readings) {
-    final c = _layout(size).columns;
-    final v = _vertices;
-    var n = 0;
-    void add(int band, int i) {
-      final r = _segment(c, band, i);
-      v
-        ..[n] = r.left
-        ..[n + 1] = r.top
-        ..[n + 2] = r.right
-        ..[n + 3] = r.top
-        ..[n + 4] = r.left
-        ..[n + 5] = r.bottom
-        ..[n + 6] = r.right
-        ..[n + 7] = r.top
-        ..[n + 8] = r.right
-        ..[n + 9] = r.bottom
-        ..[n + 10] = r.left
-        ..[n + 11] = r.bottom;
-      n += 12;
-    }
-
+    _layout(size);
+    var bars = 0;
+    var peaks = 0;
     for (var band = 0; band < _bands; band++) {
-      final ballistics = readings.elements[band] as PeakBallistics;
-      final lit = math.min(
-        ((ballistics.value - _floor) / _step).floor(),
+      final ballistics = readings.elements[band];
+      final lit = ((ballistics.value - _floor) / _step).floor().clamp(
+        0,
         _segments,
       );
-      for (var i = 0; i < lit; i++) {
-        add(band, i);
-      }
-      final held = ((ballistics.held - _floor) / _step).floor() - 1;
-      if (held >= lit && held >= 0 && held < _segments) add(band, held);
+      final held = ((ballistics.held - _floor) / _step).floor().clamp(
+        0,
+        _segments,
+      );
+      if (held == 0) continue;
+      final start = band * _bandSize;
+      final count = math.min(lit, held - 1) * _stride;
+      _bars.setRange(bars, bars + count, _geometry, start);
+      bars += count;
+      _peaks.setRange(
+        peaks,
+        peaks + _stride,
+        _geometry,
+        start + (held - 1) * _stride,
+      );
+      peaks += _stride;
     }
-    if (n == 0) return;
-    // Every lit segment in one draw.
+    _draw(canvas, _bars, bars, _lit);
+    _draw(canvas, _peaks, peaks, _peak);
+  }
+
+  void _draw(Canvas canvas, Float32List points, int count, Paint paint) {
+    if (count == 0) return;
     final vertices = ui.Vertices.raw(
       ui.VertexMode.triangles,
-      Float32List.sublistView(v, 0, n),
+      Float32List.sublistView(points, 0, count),
     );
-    canvas.drawVertices(
-      vertices,
-      BlendMode.srcOver,
-      Paint()
-        ..shader = ui.Gradient.linear(
-          c.bottomLeft,
-          c.topLeft,
-          const [_low, _high],
-          const [0.15, 0.85],
-        ),
-    );
+    canvas.drawVertices(vertices, BlendMode.srcOver, paint);
     vertices.dispose();
   }
 }

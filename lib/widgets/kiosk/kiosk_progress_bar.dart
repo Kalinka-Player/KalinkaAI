@@ -63,24 +63,37 @@ class _KioskProgressBarState extends ConsumerState<KioskProgressBar>
       height: 1.2,
     ).copyWith(fontFeatures: const [FontFeature.tabularFigures()]);
 
+    // Include the time labels in the gesture target even on short panels.
+    final labelHeight = s(20).clamp(16.0, double.infinity);
+    final lineHeight = s(28).clamp(48.0 - labelHeight, double.infinity);
     final labels = SizedBox(
       // Fixed height keeps the per-second label change from relaying out
       // anything around it.
-      height: s(22),
+      height: labelHeight,
       child: Row(
         mainAxisAlignment: MainAxisAlignment.spaceBetween,
         children: [
-          Text(
-            formatClock(Duration(milliseconds: positionMs)),
-            style: isSeeking
-                ? timeStyle.copyWith(color: KalinkaColors.accentTint)
-                : timeStyle,
+          Flexible(
+            child: FittedBox(
+              fit: BoxFit.scaleDown,
+              child: Text(
+                formatClock(Duration(milliseconds: positionMs)),
+                style: isSeeking
+                    ? timeStyle.copyWith(color: KalinkaColors.accentTint)
+                    : timeStyle,
+              ),
+            ),
           ),
-          Text(
-            durationMs > 0
-                ? formatClock(Duration(milliseconds: durationMs))
-                : '',
-            style: timeStyle.copyWith(color: _total),
+          Flexible(
+            child: FittedBox(
+              fit: BoxFit.scaleDown,
+              child: Text(
+                durationMs > 0
+                    ? formatClock(Duration(milliseconds: durationMs))
+                    : '',
+                style: timeStyle.copyWith(color: _total),
+              ),
+            ),
           ),
         ],
       ),
@@ -89,9 +102,10 @@ class _KioskProgressBarState extends ConsumerState<KioskProgressBar>
     return RepaintBoundary(
       child: Semantics(
         label: 'Playback position',
-        value:
-            '${formatClock(Duration(milliseconds: positionMs))} of '
-            '${formatClock(Duration(milliseconds: durationMs))}',
+        value: durationMs <= 0
+            ? formatClock(Duration(milliseconds: positionMs))
+            : '${formatClock(Duration(milliseconds: positionMs))} of '
+                  '${formatClock(Duration(milliseconds: durationMs))}',
         increasedValue: canSeek
             ? '${formatClock(Duration(milliseconds: ((progress + 0.05).clamp(0.0, 1.0) * durationMs).round()))} of '
                   '${formatClock(Duration(milliseconds: durationMs))}'
@@ -133,7 +147,7 @@ class _KioskProgressBarState extends ConsumerState<KioskProgressBar>
                     if (away)
                       SizedBox(
                         width: width,
-                        height: s(28),
+                        height: lineHeight,
                         child: Center(
                           child: ClipRRect(
                             borderRadius: BorderRadius.circular(s(2.5)),
@@ -147,12 +161,12 @@ class _KioskProgressBarState extends ConsumerState<KioskProgressBar>
                       )
                     else
                       CustomPaint(
-                        size: Size(width, s(28)),
+                        size: Size(width, lineHeight),
                         painter: _BarPainter(
                           progress: progress,
                           thickness: s(isSeeking ? 9 : 5),
-                          knobRadius: canSeek ? s(isSeeking ? 13 : 9) : 0,
-                          muted: !seekable,
+                          knobRadius: canSeek ? s(isSeeking ? 12 : 8) : 0,
+                          muted: !canSeek,
                         ),
                       ),
                     labels,
@@ -187,7 +201,12 @@ class _KioskProgressBarState extends ConsumerState<KioskProgressBar>
                         commitSeek(next);
                       }
                     : null,
-                child: slider,
+                // Flutter ends an accepted drag even on pointer cancellation.
+                // Clear its preview before onHorizontalDragEnd can commit it.
+                child: Listener(
+                  onPointerCancel: (_) => cancelSeek(),
+                  child: slider,
+                ),
               ),
             );
           },
@@ -231,9 +250,7 @@ class _BarPainter extends CustomPainter {
       if (muted) {
         canvas.drawRRect(fill, Paint()..color = KalinkaColors.textMuted);
       } else {
-        // Spans the whole track, so a colour marks a place in the song.
-        final shader = KalinkaColors.progressGradient.createShader(track);
-        canvas.drawRRect(fill, Paint()..shader = shader);
+        canvas.drawRRect(fill, Paint()..color = KalinkaColors.accentTint);
       }
     }
 
