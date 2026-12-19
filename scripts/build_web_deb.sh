@@ -28,7 +28,7 @@ if [ "${1:-}" != "--no-build" ]; then
 fi
 [ -d build/web ] || { echo "build/web missing — run without --no-build first" >&2; exit 1; }
 # The supervisor also serves the setup hotspot's activation page from this package.
-for f in index.html flutter_bootstrap.js main.dart.js canvaskit/canvaskit.{js,wasm} \
+for f in index.html version.json flutter_bootstrap.js main.dart.js canvaskit/canvaskit.{js,wasm} \
          assets/FontManifest.json activate.html activate.css; do
   [ -f "build/web/$f" ] || { echo "build/web/$f missing — rebuild build/web" >&2; exit 1; }
 done
@@ -47,7 +47,7 @@ cp -r build/web/. "$WEB/"
     exit 1
   }
   digest=$(
-    find flutter_bootstrap.js main.dart.* canvaskit assets -type f -print0 |
+    find flutter_bootstrap.js version.json main.dart.* canvaskit assets -type f -print0 |
       LC_ALL=C sort -z | xargs -0 sha256sum | sha256sum
   )
   bundle="flutter-${digest:0:16}"
@@ -56,7 +56,8 @@ cp -r build/web/. "$WEB/"
   sed -i "s|^const bundle = .*|const bundle = new URL(\"$bundle/\", document.baseURI);|" flutter_bootstrap.js
 
   # Keep the original paths for cached pages and the supervisor's activation page.
-  ln -s ../canvaskit ../assets "$bundle/"
+  # package_info_plus looks for version.json relative to assetBase first.
+  ln -s ../canvaskit ../assets ../version.json "$bundle/"
   if [ -f "$bundle/main.dart.wasm" ]; then
     ln -s "$bundle/main.dart.wasm" main.dart.wasm
   fi
