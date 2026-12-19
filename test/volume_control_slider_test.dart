@@ -7,6 +7,7 @@ import 'package:kalinka/data_model/ext_device_events.dart';
 import 'package:kalinka/data_model/kalinka_ws_api.dart';
 import 'package:kalinka/providers/app_state_provider.dart';
 import 'package:kalinka/providers/kalinka_ws_api_provider.dart';
+import 'package:kalinka/providers/renderer_provider.dart';
 import 'package:kalinka/widgets/volume_control_slider.dart';
 import 'package:kalinka/widgets/kiosk/kiosk_volume_control.dart';
 
@@ -70,6 +71,9 @@ Future<ProviderContainer> _pump(
 
   final container = ProviderContainer(
     overrides: [
+      rendererListProvider.overrideWithBuild(
+        (ref, _) => const RendererListState(),
+      ),
       extDeviceStateStoreProvider.overrideWith(
         () => _SettableExtDeviceNotifier(state),
       ),
@@ -125,11 +129,9 @@ void main() {
                                   visible: visible,
                                   onActivity: () {},
                                 )
-                              : KioskVolumePopup(
-                                  visible: visible,
-                                  scale: 1,
-                                  onActivity: () {},
-                                ),
+                              : visible
+                              ? const KioskVolumeSlider(scale: 1)
+                              : const SizedBox.shrink(),
                         ),
                         TextButton(onPressed: () {}, child: const Text('Next')),
                       ],
@@ -147,6 +149,7 @@ void main() {
 
         await tester.pumpAndSettle(); // volume subscriptions attach post-frame
         await key(LogicalKeyboardKey.tab);
+        if (!vertical) await key(LogicalKeyboardKey.tab); // Past mute.
         expect(
           FocusManager.instance.primaryFocus?.debugLabel,
           'Slider navigation',

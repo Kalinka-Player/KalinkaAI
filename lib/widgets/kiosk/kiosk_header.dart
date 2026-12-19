@@ -15,7 +15,6 @@ import '../../utils/local_platform.dart';
 import '../../utils/click_cursor.dart';
 import '../keyboard/keyboard_activation.dart';
 import '../renderer_switcher.dart' show rendererDisplayName;
-import 'kiosk_track_text.dart' show kioskTextPolish;
 
 /// The name a renderer gives itself until someone names it.
 const _defaultRendererPrefix = 'Kalinka Renderer on ';
@@ -59,78 +58,17 @@ const _defaultRendererPrefix = 'Kalinka Renderer on ';
   );
 }
 
-/// The Kalinka wordmark, over the line that says what it is where there is
-/// room for it.
+/// The same seasonal mark used elsewhere in the player.
 class KioskLogo extends StatelessWidget {
+  const KioskLogo({super.key, required this.scale});
   final double scale;
 
-  /// `OPEN SOURCE MUSIC STREAMER` under the wordmark.
-  final bool tagline;
-
-  /// A hairline of shade under the mark, as polish over a cover.
-  final bool shadowed;
-
-  const KioskLogo({
-    super.key,
-    required this.scale,
-    this.tagline = false,
-    this.shadowed = false,
-  });
-
   @override
-  Widget build(BuildContext context) {
-    double s(double v) => v * scale;
-    const asset = 'assets/images/kalinka_logo.svg';
-    final mark = SvgPicture.asset(
-      asset,
-      height: s(52),
-      semanticsLabel: 'Kalinka',
-    );
-    return Column(
-      mainAxisSize: MainAxisSize.min,
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        if (shadowed)
-          Stack(
-            clipBehavior: Clip.none,
-            children: [
-              // Match the one-pixel shade under text over the cover.
-              ExcludeSemantics(
-                child: Transform.translate(
-                  offset: const Offset(0, 1),
-                  child: SvgPicture.asset(
-                    asset,
-                    height: s(52),
-                    colorFilter: const ColorFilter.mode(
-                      Color(0x59000000),
-                      BlendMode.srcIn,
-                    ),
-                  ),
-                ),
-              ),
-              mark,
-            ],
-          )
-        else
-          mark,
-        if (tagline) ...[
-          SizedBox(height: s(8)),
-          ExcludeSemantics(
-            child: Text(
-              'OPEN SOURCE MUSIC STREAMER',
-              style: KalinkaFonts.mono(
-                fontSize: s(11),
-                letterSpacing: s(2.9),
-                color: KalinkaColors.textPrimary.withValues(alpha: 0.82),
-                height: 1,
-              ).copyWith(shadows: shadowed ? kioskTextPolish : null),
-              maxLines: 1,
-            ),
-          ),
-        ],
-      ],
-    );
-  }
+  Widget build(BuildContext context) => SvgPicture.asset(
+    'assets/images/kalinka_logo.svg',
+    height: 52 * scale,
+    semanticsLabel: 'Kalinka',
+  );
 }
 
 /// Where the music plays, in a pill: the output's name, or that the server
@@ -181,13 +119,13 @@ class _Pill extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Container(
-      height: 48 * scale,
+      height: 40 * scale,
       padding: EdgeInsets.symmetric(horizontal: 20 * scale),
       decoration: BoxDecoration(
         color: Colors.black.withValues(alpha: 0.36),
         borderRadius: BorderRadius.circular(24 * scale),
         border: Border.all(
-          color: KalinkaColors.textPrimary.withValues(alpha: 0.14),
+          color: KalinkaColors.textPrimary.withValues(alpha: 0.32),
         ),
       ),
       child: child,
@@ -295,7 +233,14 @@ class _Output extends ConsumerWidget {
             behavior: HitTestBehavior.opaque,
             onTap: onTap,
             child: ExcludeSemantics(
-              child: _Pill(scale: scale, child: row),
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(minHeight: 48),
+                child: Align(
+                  widthFactor: 1,
+                  heightFactor: 1,
+                  child: _Pill(scale: scale, child: row),
+                ),
+              ),
             ),
           ),
         ),

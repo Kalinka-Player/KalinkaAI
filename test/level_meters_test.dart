@@ -1,3 +1,8 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:ui' as ui;
+
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -5,6 +10,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:kalinka/generated/kalinka/renderer/v1/renderer.pb.dart' as pb;
 import 'package:kalinka/providers/display_settings_provider.dart';
 import 'package:kalinka/providers/level_feed_provider.dart';
+import 'package:kalinka/utils/web_build_target.dart';
 import 'package:kalinka/widgets/meters/level_meters.dart';
 import 'package:kalinka/widgets/meters/meter_ballistics.dart';
 import 'package:kalinka/widgets/meters/meter_skins.dart';
@@ -35,6 +41,8 @@ void main() {
     tester.view.physicalSize = const Size(1280, 720);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
+    // The browser test server doesn't serve the app's asset bundle.
+    if (kIsWeb) bundle ??= _DialBundle();
     final Widget meters = bundle == null
         ? LevelMeters(style: style, maxFrameRate: maxFrameRate)
         : DefaultAssetBundle(
@@ -187,6 +195,14 @@ void main() {
     }
   }
 
+  testWidgets(
+    'the 15 fps kiosk cap moves needles on alternate 30 Hz refreshes',
+    (tester) async {
+      expectEveryOther(await movesAt(tester, hertz: 30, maxFrameRate: 15));
+      await tester.pump(const Duration(seconds: 3));
+    },
+  );
+
   testWidgets('past their cap the needles move at every other refresh', (
     tester,
   ) async {
@@ -232,6 +248,54 @@ void main() {
     }
     expect(needles(tester)[0].value, closeTo(1, 0.02));
     expect(needles(tester)[1].value, closeTo(1, 0.02));
+  });
+
+  testWidgets(
+    'a WebP face resizes and releases its artwork on a style change',
+    (tester) async {
+      final artwork = <ui.Image>[];
+      final previous = ui.Image.onCreate;
+      ui.Image.onCreate = (image) {
+        if (image.width == 4 && image.height == 4) artwork.add(image);
+        previous?.call(image);
+      };
+      addTearDown(() => ui.Image.onCreate = previous);
+
+      final bundle = _DialBundle();
+      await pump(tester, MeterStyle.silver, bundle: bundle);
+      for (final width in [1280.0, 1600.0]) {
+        tester.view.physicalSize = Size(width, 720);
+        await tester.pump();
+        await drawFace(tester);
+        expect(tester.takeException(), isNull);
+        expect(readingsPainter, findsOneWidget);
+        expect(artwork, isNotEmpty);
+        if (compiledToWasm) {
+          // skwasm needs the same live source at both sizes.
+          expect(artwork.single.debugDisposed, isFalse);
+        }
+      }
+
+      await pump(tester, MeterStyle.classic, bundle: bundle);
+      expect(artwork.every((image) => image.debugDisposed), isTrue);
+    },
+  );
+
+  testWidgets('a late failure cannot replace a reselected meter face', (
+    tester,
+  ) async {
+    final bundle = _DelayedDialBundle();
+    await pump(tester, MeterStyle.silver, bundle: bundle);
+    await pump(tester, MeterStyle.classic, bundle: bundle);
+    await pump(tester, MeterStyle.silver, bundle: bundle);
+    expect(bundle.loads, hasLength(2));
+    bundle.loads.first.completeError(FlutterError('Obsolete load'));
+    await tester.pump();
+    expect(tester.takeException(), isNull);
+    expect(readingsPainter, findsNothing);
+    bundle.loads.last.complete(await _DialBundle().load('silver'));
+    await drawFace(tester);
+    expect(readingsPainter, findsOneWidget);
   });
 
   testWidgets('a deck dial whose picture will not load still shows its '
@@ -421,8 +485,27 @@ void main() {
   });
 }
 
+/// A 4×4 lossless WebP, distinguishable by size from the cached face.
+class _DialBundle extends CachingAssetBundle {
+  @override
+  Future<ByteData> load(String key) async => ByteData.sublistView(
+    base64Decode('UklGRh4AAABXRUJQVlA4TBEAAAAvA8AAAAdQi7aXqP+BiOh/AAA='),
+  );
+}
+
 /// Has no meter faces.
 class _MissingBundle extends CachingAssetBundle {
   @override
   Future<ByteData> load(String key) async => throw FlutterError('No $key');
+}
+
+class _DelayedDialBundle extends CachingAssetBundle {
+  final loads = <Completer<ByteData>>[];
+
+  @override
+  Future<ByteData> load(String key) {
+    final request = Completer<ByteData>();
+    loads.add(request);
+    return request.future;
+  }
 }

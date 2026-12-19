@@ -9,7 +9,7 @@ import '../../utils/web_build_target.dart';
 /// Pixels on a side of the blurred cover. Stretched over the whole screen,
 /// so the blur, not this, decides how soft it looks.
 const _blurSide = 128;
-const _blurSigma = 2.4;
+const _blurSigma = 8.0;
 
 /// skwasm_heavy corrupts ImageFilter.blur (see CatalogArt's _bake), so a
 /// wasm build skips it and leans on the final stretch's own bilinear
@@ -17,23 +17,15 @@ const _blurSigma = 2.4;
 /// much smaller source _blurSide would otherwise be.
 const _wasmBlurSide = 28;
 
-/// Draw the standby glow at display resolution. The clock and pixel shift can
-/// repaint the foreground while Flutter retains this background layer.
-class KioskStandbyBackdrop extends StatelessWidget {
-  const KioskStandbyBackdrop({super.key});
-
-  @override
-  Widget build(BuildContext context) => const RepaintBoundary(
-    child: CustomPaint(size: Size.infinite, painter: _BackdropPainter()),
-  );
-}
-
 /// Full-bleed cover colours. Composite the blur, dimming and vignettes at
 /// thumbnail size so each playback frame samples just one opaque image.
 class KioskBackdrop extends StatefulWidget {
   final String? imageUrl;
 
-  const KioskBackdrop({super.key, required this.imageUrl});
+  /// Keep the last colours through standby and track hand-offs.
+  final bool retain;
+
+  const KioskBackdrop({super.key, required this.imageUrl, this.retain = false});
 
   @override
   State<KioskBackdrop> createState() => _KioskBackdropState();
@@ -42,6 +34,8 @@ class KioskBackdrop extends StatefulWidget {
 class _KioskBackdropState extends State<KioskBackdrop> {
   ImageStream? _stream;
   ImageStreamListener? _listener;
+  // skwasm may sample the source texture lazily, after toImage resolves.
+  ui.Image? _source;
   ui.Image? _cover;
   ui.Image? _backdrop;
 
@@ -54,10 +48,13 @@ class _KioskBackdropState extends State<KioskBackdrop> {
   @override
   void didUpdateWidget(KioskBackdrop old) {
     super.didUpdateWidget(old);
-    if (old.imageUrl != widget.imageUrl) _resolve();
+    if (old.imageUrl != widget.imageUrl || old.retain != widget.retain) {
+      _resolve();
+    }
   }
 
   void _resolve() {
+    if (widget.retain) return;
     final url = widget.imageUrl;
     if (url == null) {
       _unsubscribe();
@@ -89,7 +86,8 @@ class _KioskBackdropState extends State<KioskBackdrop> {
             image.dispose();
             return;
           }
-          setState(() => _replaceCover(image));
+          final source = compiledToWasm ? info.image.clone() : null;
+          setState(() => _replaceCover(image, source: source));
         } catch (_) {
           if (mounted && _stream == stream) setState(() => _replaceCover(null));
         } finally {
@@ -114,7 +112,9 @@ class _KioskBackdropState extends State<KioskBackdrop> {
     _stream = null;
   }
 
-  void _replaceCover(ui.Image? image) {
+  void _replaceCover(ui.Image? image, {ui.Image? source}) {
+    _source?.dispose();
+    _source = source;
     _cover?.dispose();
     _cover = image;
     _backdrop?.dispose();
@@ -175,20 +175,7 @@ class _BackdropPainter extends CustomPainter {
     final bounds = Offset.zero & size;
     canvas.drawRect(bounds, Paint()..color = KalinkaColors.background);
     final cover = this.cover;
-    if (cover == null) {
-      canvas.drawRect(
-        bounds,
-        Paint()
-          ..shader = RadialGradient(
-            center: const Alignment(0.8, -0.9),
-            radius: 1.2,
-            colors: [
-              KalinkaColors.accent.withValues(alpha: 0.22),
-              KalinkaColors.accent.withValues(alpha: 0),
-            ],
-          ).createShader(bounds),
-      );
-    } else {
+    if (cover != null) {
       // Crop to the screen's aspect, zoomed 1.25x past the blurred edges.
       final source = Size(cover.width.toDouble(), cover.height.toDouble());
       final crop = applyBoxFit(BoxFit.cover, source, size).source / 1.25;
@@ -202,11 +189,11 @@ class _BackdropPainter extends CustomPainter {
       // brightness misses patches on otherwise dark covers.
       canvas.drawColor(const Color(0xCC000000), BlendMode.srcOver);
     }
-    canvas.drawRect(
-      bounds,
-      Paint()..shader = _verticalShade.createShader(bounds),
-    );
-    canvas.drawRect(bounds, Paint()..shader = _edgeShade.createShader(bounds));
+    // A cool wash on the left and a restrained berry glow under the
+    // transport, composited once into the thumbnail.
+    for (final gradient in [_cool, _berry, _edgeShade]) {
+      canvas.drawRect(bounds, Paint()..shader = gradient.createShader(bounds));
+    }
   }
 
   @override
@@ -214,22 +201,20 @@ class _BackdropPainter extends CustomPainter {
       oldDelegate.cover != cover;
 }
 
-const _verticalShade = LinearGradient(
-  begin: Alignment.topCenter,
-  end: Alignment.bottomCenter,
-  colors: [
-    Color(0x66080808),
-    Color(0x00080808),
-    Color(0x00080808),
-    Color(0x80080808),
-  ],
-  stops: [0, 0.25, 0.6, 1],
+const _cool = RadialGradient(
+  center: Alignment(-0.76, -0.4),
+  radius: 1.02,
+  colors: [Color(0xAA0B2033), Color(0x000B2033)],
 );
-
+const _berry = RadialGradient(
+  center: Alignment(0.9, 0.9),
+  radius: 0.84,
+  colors: [Color(0xE6300D1D), Color(0x00300D1D)],
+);
 const _edgeShade = RadialGradient(
-  radius: 1.1,
-  colors: [Color(0x00080808), Color(0x4D080808)],
-  stops: [0.55, 1],
+  radius: 1.15,
+  colors: [Color(0x00080808), Color(0x41080808)],
+  stops: [0.5, 1],
 );
 
 /// The blurred centre square of [source].

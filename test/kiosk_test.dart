@@ -4,8 +4,7 @@ import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/gestures.dart';
-import 'package:flutter/rendering.dart'
-    show PictureLayer, RenderParagraph, RenderRepaintBoundary;
+import 'package:flutter/rendering.dart' show RenderParagraph;
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_svg/flutter_svg.dart';
@@ -330,7 +329,9 @@ Future<_Harness> _pump(
   );
   addTearDown(container.dispose);
   await tester.pumpWidget(
+    // Each independent harness owns its listeners until its subtree unmounts.
     UncontrolledProviderScope(
+      key: ObjectKey(container),
       container: container,
       child: MaterialApp(
         builder: (context, child) => MediaQuery(
@@ -352,18 +353,9 @@ Future<_Harness> _pump(
 
 Finder openPanel() => find.byType(KioskOutputPanel);
 
-/// The panel's slider; the volume hanging from the pill holds one too.
+/// Only the slider inside the output picker.
 Finder panelSlider() =>
     find.descendant(of: openPanel(), matching: find.byType(KioskVolumeSlider));
-
-double volumeOpacity(WidgetTester tester) => tester
-    .widget<AnimatedOpacity>(
-      find.descendant(
-        of: find.byType(KioskVolumePopup),
-        matching: find.byType(AnimatedOpacity),
-      ),
-    )
-    .opacity;
 
 Finder logo() => find.descendant(
   of: find.byType(KioskLogo),
@@ -1321,13 +1313,220 @@ void main() {
     expect(find.text('Song 1'), findsOneWidget);
     expect(find.text('Artist 1'), findsOneWidget);
     expect(find.textContaining('Living Room'), findsOneWidget);
-    expect(find.text('NOW PLAYING'), findsOneWidget);
+    expect(find.text('NOW PLAYING'), findsNothing);
     // The player's stream line: source first, then the format.
     expect(find.text('Qobuz · FLAC 24-bit • 96 kHz'), findsOneWidget);
     expect(find.byType(KioskProgressBar), findsOneWidget);
     // Elapsed and the whole length, not what is left.
     expect(find.text('1:00'), findsOneWidget);
     expect(find.text('4:00'), findsOneWidget);
+  });
+
+  group('playback shell', () {
+    for (final (physical, ratio) in [
+      (const Size(800, 480), 1.0),
+      (const Size(1024, 600), 1.0),
+      (const Size(1280, 720), 1.0),
+      (const Size(1920, 1080), 1.0),
+      (const Size(3840, 2160), 1.0),
+      (const Size(3840, 2160), 2.0),
+      (const Size(390, 844), 1.0),
+    ]) {
+      testWidgets(
+        'fixed controls and aligned credits at $physical, DPR $ratio',
+        (tester) async {
+          final h = await _pump(
+            tester,
+            _queue(PlayerStateType.playing, index: 1),
+            size: physical,
+            devicePixelRatio: ratio,
+            volume: _adjustable,
+            meterLevels: true,
+            localDisplay: true,
+          );
+          await tester.pumpAndSettle();
+          final controls = [
+            find.byType(KioskLogo),
+            find.byType(KioskOutputPill),
+            find.byType(KioskProgressBar),
+            find.byKey(const ValueKey('kiosk-meters')),
+            find.byType(KioskTransport),
+            find.byType(KioskVolumeSlider),
+          ];
+          List<Rect> bounds() => controls.map(tester.getRect).toList();
+          final artwork = bounds();
+          final centre = physical.width / ratio / 2;
+          expect(
+            tester.getCenter(find.byType(KioskTransport)).dx,
+            closeTo(centre, .01),
+          );
+          final progress = tester.getRect(find.byType(KioskProgressBar));
+          expect(progress.height, greaterThanOrEqualTo(48));
+          expect(find.byType(KioskCoverFlow), findsOneWidget);
+          final background = find.descendant(
+            of: find.byType(KioskBackdrop),
+            matching: find.byType(RawImage),
+          );
+          final colours = tester.widget<RawImage>(background).image;
+          Rect? credits;
+          for (final style in [MeterStyle.spectrum, MeterStyle.classic]) {
+            await h.container.read(kioskMetersProvider.notifier).set(style);
+            await tester.pumpAndSettle();
+            expect(tester.takeException(), isNull);
+            expect(bounds(), artwork);
+            expect(find.byType(KioskCoverFlow), findsNothing);
+            expect(find.byType(ProceduralAlbumArt), findsNothing);
+            expect(tester.widget<RawImage>(background).image, same(colours));
+            final meters = tester.widget<LevelMeters>(find.byType(LevelMeters));
+            expect(meters.style, style);
+            if (physical.width == 3840) expect(meters.maxFrameRate, 15);
+            final text = tester.getRect(find.byType(KioskTrackText));
+            credits ??= text;
+            expect(text, credits);
+            expect(text.bottom, lessThanOrEqualTo(progress.top + .01));
+            expect(
+              tester.getRect(find.byType(LevelMeters)).bottom,
+              lessThanOrEqualTo(text.top + .01),
+            );
+          }
+          for (final stopped in [
+            _queue(PlayerStateType.stopped, seq: 2),
+            _emptyQueue,
+          ]) {
+            h.queue.set(stopped);
+            await tester.pumpAndSettle();
+            expect(tester.takeException(), isNull);
+            expect(tester.widget<RawImage>(background).image, same(colours));
+            expect(find.byType(KioskTrackText), findsNothing);
+            expect(find.byType(KioskTransport), findsNothing);
+            expect(find.byType(KioskProgressBar), findsNothing);
+            expect(find.byType(LevelMeters), findsNothing);
+            expect(
+              find.text('Resume'),
+              stopped.trackList.isEmpty ? findsNothing : findsOneWidget,
+            );
+          }
+          expect(h.api.deviceSent, isEmpty);
+          expect(h.api.sent, isEmpty);
+        },
+      );
+    }
+
+    testWidgets(
+      'pause keeps the selected face but releases its feed until playback resumes',
+      (tester) async {
+        tester.view.display.refreshRate = 30;
+        addTearDown(tester.view.display.resetRefreshRate);
+        final h = await _pump(
+          tester,
+          _queue(PlayerStateType.playing),
+          meterLevels: true,
+          preferences: {KioskMetersNotifier.preferenceKey: 'spectrum'},
+        );
+        await tester.pumpAndSettle();
+        final face = tester.state(find.byType(LevelMeters));
+        expect(
+          tester.widget<LevelMeters>(find.byType(LevelMeters)).maxFrameRate,
+          15,
+        );
+        bool listening() => h.container.read(levelFeedProvider(true).exists);
+        expect(listening(), isTrue);
+        h.queue.set(_queue(PlayerStateType.paused, seq: 2));
+        await tester.pumpAndSettle();
+        await tester.pump(const Duration(seconds: 20));
+        expect(listening(), isFalse);
+        expect(tester.state(find.byType(LevelMeters)), same(face));
+        expect(find.byType(KioskTransport), findsOneWidget);
+        h.queue.set(_queue(PlayerStateType.playing, seq: 3));
+        await tester.pumpAndSettle();
+        expect(listening(), isTrue);
+        expect(tester.state(find.byType(LevelMeters)), same(face));
+        h.queue.set(_emptyQueue);
+        await tester.pumpAndSettle();
+        expect(listening(), isFalse);
+      },
+    );
+
+    testWidgets('live radio with sparse metadata and long names cannot seek', (
+      tester,
+    ) async {
+      final title = 'An unusually long radio programme name ' * 6;
+      final output = 'Living room speakers ' * 8;
+      final live = Track(
+        id: 'kalinka:radio:track:1',
+        title: title,
+        duration: 0,
+      );
+      final h = await _pump(
+        tester,
+        PlayQueueState(
+          playbackState: PlaybackState(
+            state: PlayerStateType.playing,
+            currentTrack: live,
+          ),
+          trackList: const [],
+          playbackMode: PlaybackMode.empty,
+          seq: 1,
+          playbackControl: const PlaybackControl.exclusive(
+            pluginId: 'radio',
+            title: 'Radio',
+            seekable: false,
+          ),
+        ),
+        size: const Size(800, 480),
+        meterLevels: true,
+      );
+      final renderers =
+          h.container.read(rendererListProvider.notifier) as _Renderers;
+      renderers.addOutputs([
+        RendererInfo(
+          rendererId: 'long',
+          friendlyName: output,
+          status: 'connected',
+        ),
+      ]);
+      await renderers.select('long');
+      for (final style in [null, MeterStyle.classic, MeterStyle.spectrum]) {
+        await h.container.read(kioskMetersProvider.notifier).set(style);
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull);
+        expect(find.text(title), findsOneWidget);
+        expect(find.textContaining('Living room speakers'), findsOneWidget);
+        final lines = tester
+            .widget<KioskTrackText>(find.byType(KioskTrackText))
+            .lines;
+        expect(lines.artist, isNull);
+        expect(lines.album, isNull);
+        expect(lines.stream, isNull);
+        final bar = find.byType(KioskProgressBar);
+        expect(tester.widget<KioskProgressBar>(bar).durationMs, 0);
+        await tester.tap(bar);
+      }
+      expect(h.api.sent, isEmpty);
+      expect(h.api.deviceSent, isEmpty);
+    });
+
+    testWidgets(
+      'a drag started on the previous track never seeks the next one',
+      (tester) async {
+        final h = await _pump(tester, _queue(PlayerStateType.playing));
+        final drag = await tester.startGesture(
+          tester.getCenter(find.byType(KioskProgressBar)),
+        );
+        await drag.moveBy(const Offset(80, 0));
+        await tester.pump();
+        h.queue.set(_queue(PlayerStateType.buffering, index: 1, seq: 2));
+        await tester.pump();
+        expect(find.byType(KioskTransport), findsOneWidget);
+        expect(find.text('Resume'), findsNothing);
+        h.queue.set(_queue(PlayerStateType.playing, index: 1, seq: 3));
+        await tester.pump();
+        await drag.moveBy(const Offset(40, 0));
+        await drag.up();
+        await tester.pumpAndSettle();
+        expect(h.api.sent, isEmpty);
+      },
+    );
   });
 
   group('meters', () {
@@ -1369,6 +1568,72 @@ void main() {
         isNull,
       );
     });
+
+    for (final size in const [Size(1024, 600), Size(480, 480)]) {
+      testWidgets('exit during rapid spectrum and cover changes at $size', (
+        tester,
+      ) async {
+        final h = await _pump(
+          tester,
+          _queue(PlayerStateType.playing),
+          size: size,
+          meterLevels: true,
+          preferences: {KioskMetersNotifier.preferenceKey: 'spectrum'},
+          home: Consumer(
+            builder: (context, ref, _) => ref.watch(kioskActiveProvider)
+                ? const KioskScreen()
+                : const Text('Main interface'),
+          ),
+        );
+        h.container.read(kioskProvider.notifier).enter();
+        await tester.pumpAndSettle();
+        await tester.drag(find.byType(LevelMeters), const Offset(60, 0));
+        await tester.pump();
+        expect(shown(tester), MeterStyle.spectrum);
+
+        // Cycle rapidly to exercise disposal during view changes.
+        await tester.tap(find.byType(LevelMeters));
+        await tester.pump();
+        for (var i = 0; i <= MeterStyle.values.length; i++) {
+          await tester.pump(const Duration(milliseconds: 40));
+          await tester.tap(find.byKey(const ValueKey('kiosk-meters')));
+          await tester.pump();
+        }
+        expect(h.container.read(kioskMetersProvider), isNull);
+        expect(tester.takeException(), isNull);
+
+        await tester.tap(find.byIcon(Icons.fullscreen_exit_rounded));
+        await tester.pumpAndSettle();
+        await tester.pump(const Duration(seconds: 11));
+        expect(find.text('Main interface'), findsOneWidget);
+        expect(find.byType(KioskScreen), findsNothing);
+        expect(h.container.read(levelFeedProvider(true).exists), isFalse);
+        expect(tester.takeException(), isNull);
+      });
+    }
+
+    testWidgets(
+      'switching to artwork immediately releases the spectrum on resize',
+      (tester) async {
+        await _pump(
+          tester,
+          _queue(PlayerStateType.playing),
+          size: const Size(1920, 1080),
+          meterLevels: true,
+          preferences: {KioskMetersNotifier.preferenceKey: 'spectrum'},
+        );
+        await tester.pumpAndSettle();
+        await tester.tap(find.byType(LevelMeters));
+        await tester.pump();
+        tester.view.physicalSize = const Size(800, 480);
+        await tester.pump(const Duration(milliseconds: 100));
+        expect(tester.takeException(), isNull);
+        expect(find.byType(LevelMeters), findsNothing);
+        await tester.pumpAndSettle();
+        expect(find.byType(KioskCoverFlow), findsOneWidget);
+        expect(find.byType(LevelMeters), findsNothing);
+      },
+    );
 
     testWidgets('back on the cover the meters let their level feed go', (
       tester,
@@ -1470,8 +1735,8 @@ void main() {
     });
 
     for (final (size, local, rate) in [
-      (const Size(3840, 2160), true, 30),
-      (const Size(2560, 1440), true, 30),
+      (const Size(3840, 2160), true, 15),
+      (const Size(2560, 1440), true, 15),
       (const Size(1920, 1080), true, 60),
       (const Size(3840, 2160), false, 60),
     ]) {
@@ -1499,7 +1764,7 @@ void main() {
       const Size(390, 844),
       const Size(600, 600),
     ]) {
-      testWidgets('a remote reaches the meters button beside the output and '
+      testWidgets('a remote reaches the meters button in the footer and '
           'steps through the styles with OK at $size', (tester) async {
         await _pump(
           tester,
@@ -1515,8 +1780,7 @@ void main() {
 
         final button = find.byKey(const ValueKey('kiosk-meters'));
         expect(button, findsOneWidget);
-        expect(await tabTo(tester, find.byType(KioskOutputPill)), isTrue);
-        await key(LogicalKeyboardKey.arrowLeft);
+        expect(await tabTo(tester, button), isTrue);
         expect(focusIsOn(button), isTrue);
         for (final next in [...MeterStyle.values, null]) {
           await key(LogicalKeyboardKey.select);
@@ -1573,7 +1837,7 @@ void main() {
       expect(shown(tester), isNull);
     });
 
-    testWidgets('over a cover that fills a small screen, a tap on it brings '
+    testWidgets('on a small screen, a tap on the cover brings '
         'the meters', (tester) async {
       await _pump(
         tester,
@@ -1631,7 +1895,7 @@ void main() {
     expect(tester.getTopLeft(art), origin);
   });
 
-  testWidgets('Resume paints the gradient at display size and retains it', (
+  testWidgets('the stopped clock reuses one small background across ticks', (
     tester,
   ) async {
     const tv = Size(3840, 2160);
@@ -1644,16 +1908,14 @@ void main() {
     );
     await tester.pumpAndSettle();
     expect(find.text('Resume'), findsOneWidget);
-    final backdrop = find.byType(KioskStandbyBackdrop);
-    expect(
-      find.descendant(of: backdrop, matching: find.byType(RawImage)),
-      findsNothing,
+    final backdrop = find.descendant(
+      of: find.byType(KioskBackdrop),
+      matching: find.byType(RawImage),
     );
-    final boundary = tester.renderObject<RenderRepaintBoundary>(backdrop);
-    ui.Picture picture() =>
-        (boundary.debugLayer!.firstChild! as PictureLayer).picture!;
-    expect(boundary.size, tv);
+    ui.Image picture() => tester.widget<RawImage>(backdrop).image!;
+    expect(tester.getSize(backdrop), tv);
     final initial = picture();
+    expect(initial.width, lessThanOrEqualTo(128));
     // Both the clock and burn-in protection update the foreground each minute.
     for (var i = 0; i < 3; i++) {
       await tester.pump(const Duration(minutes: 1));
@@ -1662,14 +1924,14 @@ void main() {
     }
     tester.view.physicalSize = const Size(2160, 3840);
     await tester.pumpAndSettle();
-    expect(boundary.size, tester.view.physicalSize);
+    expect(tester.getSize(backdrop), tester.view.physicalSize);
     expect(picture(), isNot(same(initial)));
   });
 
   testWidgets('the standby gradient schedules no frames while idle', (
     tester,
   ) async {
-    await tester.pumpWidget(const KioskStandbyBackdrop());
+    await tester.pumpWidget(const KioskBackdrop(imageUrl: null, retain: true));
     await tester.pumpAndSettle();
     await tester.binding.delayed(const Duration(hours: 1));
     expect(tester.binding.hasScheduledFrame, isFalse);
@@ -1756,7 +2018,7 @@ void main() {
     expect(find.text('Stream info'), findsNothing);
   });
 
-  testWidgets('carries the Kalinka mark at the top left, where it plays and '
+  testWidgets('carries the Kalinka mark on the left, output centred and '
       'the time at the top right', (tester) async {
     await _pump(tester, _queue(PlayerStateType.paused), launched: true);
     await tester.pumpAndSettle();
@@ -1767,7 +2029,7 @@ void main() {
     expect(mark.left, closeTo(cover.left, 0.5));
     expect(mark.bottom, lessThan(cover.top));
     expect(output.left, greaterThan(mark.right));
-    expect(output.center.dx, greaterThan(512));
+    expect(output.center.dx, closeTo(512, 0.5));
     expect(find.text('OPEN SOURCE MUSIC STREAMER'), findsNothing);
     expect(find.text('Powered by'), findsNothing);
   });
@@ -1894,7 +2156,8 @@ void main() {
         );
         expect(focusIsOn(close), isTrue);
         await key(LogicalKeyboardKey.arrowDown);
-        expect(focusIsOn(panelSlider()), isTrue);
+        expect(panelSlider(), findsNothing);
+        expect(focusIsOn(den), isTrue);
         await key(LogicalKeyboardKey.arrowUp);
         expect(focusIsOn(close), isTrue);
         for (final target in targets) {
@@ -1907,15 +2170,7 @@ void main() {
         await key(LogicalKeyboardKey.tab);
         expect(focusIsOn(close), isTrue);
         await key(LogicalKeyboardKey.arrowDown);
-        expect(focusIsOn(panelSlider()), isTrue);
-        await key(LogicalKeyboardKey.enter);
-        await tester.pump(const Duration(seconds: 12));
-        await key(LogicalKeyboardKey.arrowRight);
-        expect(h.api.deviceSent, [const DeviceCommand.setVolume(volume: 45)]);
-        await tester.pump(const Duration(seconds: 4));
-        expect(panel, findsOneWidget);
-        await key(LogicalKeyboardKey.escape);
-        await key(LogicalKeyboardKey.arrowDown);
+        expect(h.api.deviceSent, isEmpty);
         expect(focusIsOn(den), isTrue);
         await key(LogicalKeyboardKey.space);
         expect(
@@ -1935,11 +2190,11 @@ void main() {
     );
   }
 
-  testWidgets('locked, the output panel holds the volume and other '
+  testWidgets('locked, the stopped output panel holds the volume and other '
       'outputs', (tester) async {
     await _pump(
       tester,
-      _queue(PlayerStateType.paused),
+      _queue(PlayerStateType.stopped),
       launched: true,
       volume: _adjustable,
     );
@@ -1952,7 +2207,7 @@ void main() {
     expect(find.text('Den'), findsOneWidget);
   });
 
-  testWidgets('the output pill opens its volume over the other outputs; '
+  testWidgets('with a footer the picker omits the active volume; '
       'choosing one plays there', (tester) async {
     final h = await _pump(
       tester,
@@ -1964,9 +2219,10 @@ void main() {
     await tester.tap(find.textContaining('Living Room'));
     await tester.pumpAndSettle();
     expect(openPanel(), findsOneWidget);
-    final slider = tester.getRect(panelSlider());
+    expect(panelSlider(), findsNothing);
+    expect(find.byType(KioskVolumeSlider), findsOneWidget);
     final others = tester.getRect(find.text('OTHER OUTPUTS'));
-    expect(slider.bottom, lessThan(others.top));
+
     expect(tester.getRect(find.text('Den')).top, greaterThan(others.bottom));
 
     // An output that is offline is listed but cannot be chosen.
@@ -1981,13 +2237,14 @@ void main() {
     expect(renderers.selected, ['r2']);
     expect(openPanel(), findsNothing);
     expect(find.textContaining('Den'), findsOneWidget);
+    expect(h.api.deviceSent, isEmpty);
   });
 
   testWidgets('with no other output there is no outputs section; with a '
       'fixed volume too, the pill opens nothing', (tester) async {
     final h = await _pump(
       tester,
-      _queue(PlayerStateType.paused),
+      _queue(PlayerStateType.stopped),
       volume: _adjustable,
       aloneOutput: true,
       launched: true,
@@ -2009,6 +2266,7 @@ void main() {
     expect(find.text('OTHER OUTPUTS'), findsNothing);
     expect(find.textContaining('Looking'), findsNothing);
     await press(LogicalKeyboardKey.arrowDown);
+    await press(LogicalKeyboardKey.arrowDown);
     expect(focusIsOn(panelSlider()), isTrue);
     await press(LogicalKeyboardKey.enter);
     await press(LogicalKeyboardKey.arrowLeft);
@@ -2019,7 +2277,7 @@ void main() {
     expect(openPanel(), findsNothing);
     expect(focusIsOn(pill), isTrue);
 
-    await _pump(tester, _queue(PlayerStateType.paused), aloneOutput: true);
+    await _pump(tester, _queue(PlayerStateType.stopped), aloneOutput: true);
     await tester.pumpAndSettle();
     expect(find.byIcon(Icons.keyboard_arrow_down_rounded), findsNothing);
     expect(traversableFocusNodesIn(find.byType(KioskOutputPill)), isEmpty);
@@ -2033,14 +2291,16 @@ void main() {
   ) async {
     final h = await _pump(
       tester,
-      _queue(PlayerStateType.paused),
+      _queue(PlayerStateType.stopped),
       volume: _adjustable,
     );
     await tester.tap(find.byType(KioskOutputPill));
     await tester.pumpAndSettle();
 
     final bar = tester.getRect(
-      find.descendant(of: panelSlider(), matching: find.byType(CustomPaint)),
+      find
+          .descendant(of: panelSlider(), matching: find.byType(CustomPaint))
+          .last,
     );
     await tester.dragFrom(
       bar.centerLeft + const Offset(4, 0),
@@ -2050,14 +2310,14 @@ void main() {
 
     final last = h.api.deviceSent.last as SetVolumeCommand;
     expect(last.volume, greaterThan(70));
-    expect(volumeOpacity(tester), 0);
+    expect(find.byType(KioskVolumeSlider), findsOneWidget);
   });
 
   for (final (size, place) in const [
     (Size(1024, 600), 'under'),
     (Size(800, 480), 'under'),
     (Size(980, 950), 'under'),
-    (Size(390, 844), 'over'),
+    (Size(390, 844), 'under'),
     (Size(844, 390), 'full'),
     (Size(300, 300), 'full'),
   ]) {
@@ -2083,12 +2343,8 @@ void main() {
           expect(panel, screen);
         case 'under':
           expect(panel.top, greaterThan(pill.bottom));
-          expect(panel.right, closeTo(pill.right, 0.5));
-          expect(panel.width, lessThan(size.width * 0.6));
-        case 'over':
-          expect(panel.bottom, lessThan(pill.top));
           expect(panel.center.dx, closeTo(pill.center.dx, 0.5));
-          expect(panel.height, lessThan(size.height / 2));
+          expect(panel.width, lessThan(size.width));
       }
       expect(screen.contains(panel.topLeft), isTrue);
       expect(screen.contains(panel.bottomRight - const Offset(1, 1)), isTrue);
@@ -2247,13 +2503,10 @@ void main() {
   ) async {
     await _pump(tester, _emptyQueue);
 
-    expect(find.text('Ready to play'), findsOneWidget);
-    expect(
-      find.text('Choose music in the Kalinka app to play here.'),
-      findsOneWidget,
-    );
+    expect(find.text('Ready to play'), findsNothing);
+    expect(find.text('Choose music in the Kalinka app'), findsOneWidget);
     expect(find.byType(KioskProgressBar), findsNothing);
-    expect(find.text('Play again'), findsNothing);
+    expect(find.text('Resume'), findsNothing);
   });
 
   testWidgets('stopped at the end of the queue, it offers to play it again', (
@@ -2261,9 +2514,9 @@ void main() {
   ) async {
     final h = await _pump(tester, _queue(PlayerStateType.stopped, index: 2));
 
-    expect(find.text('Ready to play'), findsOneWidget);
+    expect(find.text('Ready to play'), findsNothing);
     expect(find.text('Song 3'), findsNothing);
-    await tester.tap(find.text('Play again'));
+    await tester.tap(find.text('Resume'));
     expect(h.api.sent, [const QueueCommand.play(index: 0)]);
   });
 
@@ -2303,7 +2556,7 @@ void main() {
       expect(find.byType(KioskTransport), findsOneWidget);
       h.queue.set(_queue(PlayerStateType.stopped, index: 2));
       await tester.pump();
-      expect(find.text('Play again'), findsOneWidget);
+      expect(find.text('Resume'), findsOneWidget);
     },
   );
 
@@ -2402,7 +2655,7 @@ void main() {
 
   for (final (size, cover) in [
     (const Size(1024, 600), find.byType(KioskCoverFlow)),
-    (const Size(300, 300), find.byType(KioskCoverFill)),
+    (const Size(300, 300), find.byType(KioskCoverFlow)),
   ]) {
     testWidgets('at ${size.width}x${size.height}, while the server is away, '
         'the track dims and its controls send nothing', (tester) async {
@@ -2412,15 +2665,18 @@ void main() {
         size: size,
         connection: ConnectionStatus.reconnecting,
       );
-      final dimmed = find.byWidgetPredicate(
-        (w) => w is AnimatedOpacity && w.opacity == 0.45,
-      );
-
+      expect(cover, findsOneWidget);
+      expect(find.text('Song 1'), findsOneWidget);
+      expect(find.byType(KioskVolumeSlider), findsNothing);
       expect(
-        find.ancestor(of: find.text('Song 1'), matching: dimmed),
+        find.byWidgetPredicate(
+          (w) =>
+              w is DecoratedBox &&
+              w.position == DecorationPosition.foreground &&
+              w.decoration == const BoxDecoration(color: Color(0x88000000)),
+        ),
         findsOneWidget,
       );
-      expect(find.ancestor(of: cover, matching: dimmed), findsOneWidget);
       expect(
         tester
             .widget<GradientProgressLine>(
@@ -2549,10 +2805,10 @@ void main() {
               .first,
         );
         final bar = tester.getRect(find.byType(KioskProgressBar));
-        final heading = tester.getRect(find.text('NOW PLAYING'));
+        expect(find.text('NOW PLAYING'), findsNothing);
         final credits = [
-          if (album != null && album.trim().isNotEmpty) '$album · 1991',
           if (artist != null && artist.trim().isNotEmpty) artist,
+          if (album != null && album.trim().isNotEmpty) '$album · 1991',
         ];
         final labels = [title, ...credits, if (hasStream) 'Qobuz · FLAC'];
         final trackText = find.descendant(
@@ -2563,12 +2819,15 @@ void main() {
         final lines = [
           for (final label in labels) tester.getRect(find.text(label)),
         ];
-        final rows = [heading, ...lines, bar];
-        expect(heading.top, closeTo(cover.top, 0.5));
-        expect(play.bottom, lessThanOrEqualTo(cover.bottom + 0.5));
-        for (var i = 0; i < rows.length - 1; i++) {
-          expect(rows[i].left, closeTo(bar.left, 0.5));
-          expect(rows[i].bottom, lessThan(rows[i + 1].top));
+        expect(cover.width, closeTo(cover.height, 0.1));
+        expect(cover.left, closeTo(bar.left, 0.5));
+        expect(bar.top, greaterThan(cover.bottom));
+        expect(bar.width, greaterThan(cover.width * 2));
+        expect(lines.first.left, greaterThan(cover.right));
+        expect(lines.last.bottom, lessThan(bar.top));
+        for (var i = 1; i < lines.length; i++) {
+          expect(lines[i].left, closeTo(lines.first.left, 0.5));
+          expect(lines[i].top, greaterThan(lines[i - 1].bottom));
         }
         final fontSizes = [
           for (final label in labels)
@@ -2578,16 +2837,6 @@ void main() {
           expect(fontSizes[i], lessThan(fontSizes[i - 1]));
         }
 
-        double gapBefore(int i) => lines[i].top - lines[i - 1].bottom;
-        if (credits.length == 2) {
-          expect(gapBefore(2), lessThan(gapBefore(1)));
-        }
-        if (hasStream) {
-          final streamGap = gapBefore(lines.length - 1);
-          expect(streamGap, greaterThan(lines.first.top - heading.bottom));
-          expect(streamGap, greaterThan(bar.top - lines.last.bottom));
-          if (credits.isNotEmpty) expect(streamGap, greaterThan(gapBefore(1)));
-        }
         expect(tester.takeException(), isNull);
         return (cover: cover, bar: bar, play: play);
       }
@@ -2643,7 +2892,10 @@ void main() {
           final boxes = paragraph.getBoxesForSelection(
             TextSelection(baseOffset: 0, extentOffset: label.length),
           );
-          expect(boxes.map((box) => box.top).toSet(), hasLength(2));
+          expect(
+            boxes.map((box) => box.top).toSet().length,
+            lessThanOrEqualTo(2),
+          );
         }
         final bounds = [
           for (final finder in [
@@ -2659,8 +2911,8 @@ void main() {
               Offset.zero & tester.getSize(finder),
             ),
         ];
-        final albumArtistGap = bounds[3].top - bounds[2].bottom;
-        expect(albumArtistGap, inInclusiveRange(9, 11));
+        final albumArtistGap = bounds[2].top - bounds[3].bottom;
+        expect(albumArtistGap, greaterThan(0));
         windowBounds ??= bounds;
         for (var i = 0; i < bounds.length; i++) {
           expect(
@@ -2688,22 +2940,19 @@ void main() {
       tester.platformDispatcher.textScaleFactorTestValue = 2;
       addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
       await checkLayout(long);
-      final artist = tester.renderObject<RenderBox>(find.text('Artist'));
-      final albumBottom = tester.getBottomLeft(find.text('Album · 1991'));
-      expect(-artist.globalToLocal(albumBottom).dy, closeTo(4, 0.05));
     },
   );
 
   for (final size in const [Size(700, 700), Size(300, 300), Size(480, 320)]) {
-    testWidgets('on a small or square screen at ${size.width}x${size.height} '
-        'the cover fills it, the track and controls over its foot', (
+    testWidgets('a square cover and accessible controls at $size', (
       tester,
     ) async {
       await _pump(tester, _queue(PlayerStateType.paused), size: size);
       await tester.pumpAndSettle();
 
-      expect(find.byType(KioskCoverFlow), findsNothing);
-      expect(tester.getRect(find.byType(KioskCoverFill)), Offset.zero & size);
+      final cover = tester.getRect(find.byType(KioskCoverFlow));
+      expect(cover.height, closeTo(cover.width, 0.5));
+      expect(cover.height, greaterThan(0));
       final title = tester.getRect(find.text('Song 1'));
       final stream = tester.getRect(find.textContaining('FLAC'));
       final bar = tester.getRect(find.byType(KioskProgressBar));
@@ -2716,11 +2965,10 @@ void main() {
             .first,
       );
       final pill = tester.getRect(find.byType(KioskOutputPill));
-      // Under the header: the lines, then the controls, then the progress.
       expect(title.top, greaterThan(pill.bottom));
-      expect(stream.bottom, lessThanOrEqualTo(play.top + 0.01));
-      expect(play.bottom, lessThanOrEqualTo(bar.top + 0.01));
-      expect(bar.bottom, lessThanOrEqualTo(size.height));
+      expect(stream.bottom, lessThanOrEqualTo(bar.top + 0.01));
+      expect(bar.bottom, lessThanOrEqualTo(play.top + 0.01));
+      expect(play.bottom, lessThanOrEqualTo(size.height));
       // Everything the wide screen shows is here too.
       expect(find.byType(KioskLogo), findsOneWidget);
       expect(find.byType(KioskOutputPill), findsOneWidget);
@@ -2737,7 +2985,6 @@ void main() {
 
     for (final finder in [
       find.byType(KioskCoverFlow),
-      find.text('NOW PLAYING'),
       find.text('Song 1'),
       find.text('Artist 1'),
       find.byType(KioskProgressBar),
@@ -2751,14 +2998,11 @@ void main() {
     ]) {
       expect(tester.getCenter(finder).dx, closeTo(size.width / 2, 0.5));
     }
-    // The mark and the time either side of the top, where it plays at the
-    // foot.
-    final mark = tester.getRect(logo());
     final cover = tester.getRect(find.byType(KioskCoverFlow));
-    expect(mark.bottom, lessThan(cover.top));
+    expect(tester.getRect(logo()).bottom, lessThan(cover.top));
     expect(
-      tester.getRect(find.byType(KioskOutputPill)).top,
-      greaterThan(tester.getRect(find.byType(KioskProgressBar)).bottom),
+      tester.getRect(find.byType(KioskOutputPill)).bottom,
+      lessThanOrEqualTo(cover.top),
     );
     expect(tester.takeException(), isNull);
   });
@@ -2805,140 +3049,37 @@ void main() {
     expect(h.api.sent, [const QueueCommand.next()]);
   });
 
-  const small = Size(300, 300);
-
-  testWidgets('a keyboard wakes the resting kiosk before choosing an output', (
-    tester,
-  ) async {
-    final h = await _pump(tester, _queue(PlayerStateType.playing), size: small);
-    final pill = find.byType(KioskOutputPill);
-    expect(await tabTo(tester, pill), isTrue);
-    await tester.pump(const Duration(seconds: 11));
-    await tester.pumpAndSettle();
-    expect(traversableFocusNodesIn(pill), isEmpty);
-    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
-    await tester.pumpAndSettle();
-    expect(openPanel(), findsNothing);
-    expect(await tabTo(tester, pill), isTrue);
-    await tester.sendKeyEvent(LogicalKeyboardKey.space);
-    await tester.pumpAndSettle();
-    expect(focusIsOn(openPanel()), isTrue);
-    await tester.pump(const Duration(seconds: 16));
-    await tester.pumpAndSettle();
-    expect(openPanel(), findsNothing);
-    expect(focusIsOn(pill), isTrue);
-    expect(h.api.sent, isEmpty);
-  });
-
-  testWidgets('holding the button that wakes the resting kiosk only wakes it', (
-    tester,
-  ) async {
-    await _pump(tester, _queue(PlayerStateType.playing), size: small);
-    final pill = find.byType(KioskOutputPill);
-    expect(await tabTo(tester, pill), isTrue);
-    await tester.pump(const Duration(seconds: 11));
-    await tester.pumpAndSettle();
-    expect(traversableFocusNodesIn(pill), isEmpty);
-
-    const down = LogicalKeyboardKey.arrowDown;
-    await tester.sendKeyDownEvent(down);
-    await tester.pumpAndSettle();
-    final woken = FocusManager.instance.primaryFocus;
-    for (var i = 0; i < 4; i++) {
-      await tester.sendKeyRepeatEvent(down);
-      await tester.pumpAndSettle();
-    }
-    expect(FocusManager.instance.primaryFocus, same(woken));
-    await tester.sendKeyUpEvent(down);
-
-    // The next press navigates as usual.
-    expect(await tabTo(tester, pill), isTrue);
-    await tester.sendKeyEvent(LogicalKeyboardKey.arrowLeft);
-    await tester.pumpAndSettle();
-    expect(focusIsOn(pill), isFalse);
-  });
-
-  testWidgets('over a cover that fills a small screen, the controls rest '
-      'while music plays; a touch only wakes them', (tester) async {
-    final h = await _pump(tester, _queue(PlayerStateType.playing), size: small);
-
-    await tester.pump(const Duration(seconds: 11));
-    await tester.pumpAndSettle();
-    // At rest they give their room back to the cover.
-    expect(find.byIcon(Icons.skip_next_rounded), findsNothing);
-
-    // The touch that brings them back opens nothing.
-    await tester.tap(find.byType(KioskOutputPill));
-    await tester.pumpAndSettle();
-    expect(find.byType(KioskOutputPanel), findsNothing);
-
-    await tester.tap(find.byIcon(Icons.skip_next_rounded));
-    await tester.pump();
-    expect(h.api.sent, [const QueueCommand.next()]);
-  });
-
-  testWidgets('the touch on a resting cover that wakes the controls does '
-      'not bring the meters', (tester) async {
-    await _pump(
-      tester,
-      _queue(PlayerStateType.playing),
-      size: small,
-      meterLevels: true,
+  for (final size in const [Size(300, 300), Size(480, 320), Size(800, 480)]) {
+    testWidgets(
+      'inactivity and track changes keep controls and view at $size',
+      (tester) async {
+        final h = await _pump(
+          tester,
+          _queue(PlayerStateType.playing),
+          size: size,
+          meterLevels: true,
+        );
+        await tester.pump(const Duration(minutes: 3));
+        await tester.tap(find.byType(KioskCoverFlow));
+        await tester.pumpAndSettle();
+        h.queue.set(_queue(PlayerStateType.buffering, index: 1, seq: 2));
+        await tester.pump();
+        h.queue.set(_queue(PlayerStateType.playing, index: 1, seq: 3));
+        await tester.pump(const Duration(seconds: 15));
+        expect(
+          tester.widget<LevelMeters>(find.byType(LevelMeters)).style,
+          MeterStyle.classic,
+        );
+        expect(find.text('Song 2'), findsOneWidget);
+        await tester.tap(find.byIcon(Icons.skip_next_rounded));
+        expect(h.api.sent, [const QueueCommand.next()]);
+        expect(await tabTo(tester, find.byType(KioskOutputPill)), isTrue);
+        await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+        await tester.pumpAndSettle();
+        expect(openPanel(), findsOneWidget);
+      },
     );
-    await tester.pump(const Duration(seconds: 11));
-    await tester.pumpAndSettle();
-    expect(find.byIcon(Icons.skip_next_rounded), findsNothing);
-
-    // Open cover, above the track's lines.
-    const cover = Offset(150, 100);
-    await tester.tapAt(cover);
-    await tester.pumpAndSettle();
-    expect(find.byIcon(Icons.skip_next_rounded), findsOneWidget);
-    expect(find.byType(LevelMeters), findsNothing);
-
-    // Awake, the cover's tap brings them.
-    await tester.tapAt(cover);
-    await tester.pumpAndSettle();
-    expect(find.byType(LevelMeters), findsOneWidget);
-  });
-
-  testWidgets('on a large near-square screen the controls stay up', (
-    tester,
-  ) async {
-    final h = await _pump(
-      tester,
-      _queue(PlayerStateType.playing),
-      size: const Size(980, 950),
-    );
-
-    await tester.pump(const Duration(seconds: 11));
-    await tester.pumpAndSettle();
-    expect(find.byType(KioskCoverFill), findsOneWidget);
-    await tester.tap(find.byIcon(Icons.skip_next_rounded));
-    await tester.pump();
-    expect(h.api.sent, [const QueueCommand.next()]);
-  });
-
-  testWidgets('on a small screen a new track keeps the controls at rest; '
-      'pausing wakes them', (tester) async {
-    final h = await _pump(tester, _queue(PlayerStateType.playing), size: small);
-    await tester.pump(const Duration(seconds: 11));
-    await tester.pumpAndSettle();
-
-    h.queue.set(_queue(PlayerStateType.buffering, index: 1, seq: 2));
-    await tester.pump();
-    h.queue.set(_queue(PlayerStateType.playing, index: 1, seq: 3));
-    await tester.pumpAndSettle();
-    expect(find.byIcon(Icons.skip_next_rounded), findsNothing);
-
-    await tester.pump(const Duration(seconds: 11));
-    await tester.pumpAndSettle();
-    h.queue.set(_queue(PlayerStateType.paused, index: 1, seq: 4));
-    await tester.pumpAndSettle();
-    await tester.tap(find.byIcon(Icons.skip_next_rounded));
-    await tester.pump();
-    expect(h.api.sent, [const QueueCommand.next()]);
-  });
+  }
 
   testWidgets('paused, the controls stay up', (tester) async {
     final h = await _pump(tester, _queue(PlayerStateType.paused));
@@ -3166,96 +3307,138 @@ void main() {
   _Device device(_Harness h) =>
       h.container.read(extDeviceStateStoreProvider.notifier) as _Device;
 
-  testWidgets('the volume stays away when the screen is touched, comes up '
-      'when it changes elsewhere, and goes 3 s after', (tester) async {
-    final h = await _pump(
-      tester,
-      _queue(PlayerStateType.paused),
-      volume: _adjustable,
-    );
-    await tester.pump();
-
-    expect(volumeOpacity(tester), 0);
-    await tester.tap(find.text('Song 1'));
-    await tester.tap(find.byIcon(Icons.skip_next_rounded));
-    await tester.pump();
-    expect(volumeOpacity(tester), 0);
-
-    device(h).setLevel(55);
-    await tester.pump();
-    expect(volumeOpacity(tester), 1);
-    await tester.pump(const Duration(milliseconds: 2900));
-    expect(volumeOpacity(tester), 1);
-    await tester.pump(const Duration(milliseconds: 200));
-    expect(volumeOpacity(tester), 0);
-  });
-
-  for (final (size, above) in const [
-    (Size(1024, 600), false),
-    (Size(980, 950), false),
-    (Size(390, 844), true),
-  ]) {
-    testWidgets('at ${size.width}x${size.height} the volume hangs '
-        '${above ? 'over' : 'under'} the output pill, never at the edge', (
-      tester,
-    ) async {
+  testWidgets(
+    'the footer follows external volume changes and mutes only on a tap',
+    (tester) async {
       final h = await _pump(
         tester,
-        _queue(PlayerStateType.paused),
-        size: size,
+        _queue(PlayerStateType.playing),
         volume: _adjustable,
       );
       await tester.pumpAndSettle();
+      expect(find.text('40%'), findsOneWidget);
+      device(h).setLevel(55);
+      await tester.pump(const Duration(seconds: 14));
+      expect(find.text('55%'), findsOneWidget);
+      expect(h.api.deviceSent, isEmpty);
+      await tester.tap(find.byIcon(Icons.volume_up_rounded));
+      await tester.pump();
+      expect(find.text('0%'), findsOneWidget);
+      await tester.tap(find.byIcon(Icons.volume_off_rounded));
+      await tester.pump();
+      expect(h.api.deviceSent, [
+        const DeviceCommand.setVolume(volume: 0),
+        const DeviceCommand.setVolume(volume: 55),
+      ]);
+    },
+  );
 
-      expect(find.byType(KioskVolumeControl), findsNothing);
-      expect(volumeOpacity(tester), 0);
-      device(h).setLevel(68);
-      await tester.pumpAndSettle();
-      expect(volumeOpacity(tester), 1);
-      expect(find.text('68%'), findsOneWidget);
-      final pill = tester.getRect(find.byType(KioskOutputPill));
-      final hung = tester.getRect(find.byType(KioskVolumePopup));
-      if (above) {
-        expect(hung.bottom, lessThan(pill.top));
-      } else {
-        expect(hung.top, greaterThan(pill.bottom));
-      }
-      expect(hung.center.dx, closeTo(pill.center.dx, 0.5));
-      final screen = Offset.zero & size;
-      expect(screen.contains(hung.topLeft), isTrue);
-      expect(screen.contains(hung.bottomRight - const Offset(1, 1)), isTrue);
-
-      await tester.pump(const Duration(seconds: 4));
-      await tester.pumpAndSettle();
-      expect(volumeOpacity(tester), 0);
-    });
+  for (final switchOutput in [false, true]) {
+    testWidgets(
+      'standby can restore only the muted output (switch output: $switchOutput)',
+      (tester) async {
+        final h = await _pump(
+          tester,
+          _queue(PlayerStateType.playing),
+          volume: _adjustable,
+        );
+        await tester.pumpAndSettle();
+        await tester.tap(find.byIcon(Icons.volume_down_rounded));
+        await tester.pump();
+        device(h).setLevel(0);
+        h.queue.set(_queue(PlayerStateType.stopped, seq: 2));
+        await tester.pumpAndSettle();
+        await tester.tap(find.byType(KioskOutputPill));
+        await tester.pumpAndSettle();
+        if (switchOutput) {
+          await tester.tap(find.text('Den'));
+          await tester.pumpAndSettle();
+          await tester.tap(find.byType(KioskOutputPill));
+          await tester.pumpAndSettle();
+        }
+        expect(find.text('0%'), findsOneWidget);
+        expect(h.api.deviceSent, [const DeviceCommand.setVolume(volume: 0)]);
+        await tester.tap(find.byIcon(Icons.volume_off_rounded));
+        await tester.pump();
+        expect(h.api.deviceSent, [
+          const DeviceCommand.setVolume(volume: 0),
+          if (!switchOutput) const DeviceCommand.setVolume(volume: 40),
+        ]);
+      },
+    );
   }
 
-  testWidgets('dragging the volume up turns it up', (tester) async {
-    final h = await _pump(
-      tester,
-      _queue(PlayerStateType.paused),
-      volume: _adjustable,
-    );
-    await tester.pump();
-    device(h).setLevel(45);
-    await tester.pumpAndSettle();
+  testWidgets(
+    'a cancelled volume drag returns to the renderer without a write',
+    (tester) async {
+      final h = await _pump(
+        tester,
+        _queue(PlayerStateType.playing),
+        volume: _adjustable,
+      );
+      await tester.pumpAndSettle();
+      final bar = find.descendant(
+        of: find.byType(KioskVolumeSlider),
+        matching: find.byType(AppKeyboardSlider),
+      );
+      final drag = await tester.startGesture(tester.getCenter(bar));
+      await drag.moveBy(const Offset(32, 0));
+      await tester.pump();
+      expect(h.api.deviceSent, isNotEmpty);
+      final sent = h.api.deviceSent.length;
+      await drag.cancel();
+      device(h).setLevel(22);
+      await tester.pumpAndSettle();
+      expect(h.api.deviceSent, hasLength(sent));
+      expect(find.text('22%'), findsOneWidget);
+    },
+  );
 
-    final bar = tester.getRect(
-      find.descendant(
-        of: find.byType(KioskVolumePopup),
-        matching: find.byType(CustomPaint),
-      ),
-    );
-    await tester.dragFrom(
-      bar.centerLeft + const Offset(4, 0),
-      Offset(bar.width * 0.8, 0),
-    );
-    await tester.pump(const Duration(milliseconds: 100));
-
-    final last = h.api.deviceSent.last as SetVolumeCommand;
-    expect(last.volume, greaterThan(70));
-  });
+  testWidgets(
+    'footer volume uses the selected device range with touch and keyboard',
+    (tester) async {
+      final h = await _pump(
+        tester,
+        _queue(PlayerStateType.paused),
+        volume: DeviceVolume(
+          currentVolume: 40,
+          maxVolume: 160,
+          volumeGain: 0,
+          supported: true,
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('25%'), findsOneWidget);
+      final slider = find.byType(KioskVolumeSlider);
+      final bar = find
+          .descendant(of: slider, matching: find.byType(CustomPaint))
+          .last;
+      final rect = tester.getRect(bar);
+      await tester.tapAt(rect.center);
+      await tester.pump();
+      expect(h.api.deviceSent, [const DeviceCommand.setVolume(volume: 80)]);
+      await tester.dragFrom(rect.center, Offset(rect.width * 0.32, 0));
+      await tester.pump();
+      expect(
+        (h.api.deviceSent.last as SetVolumeCommand).volume,
+        greaterThan(120),
+      );
+      final nav = find.descendant(
+        of: slider,
+        matching: find.byType(AppKeyboardSlider),
+      );
+      expect(await tabTo(tester, nav), isTrue);
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.pumpAndSettle();
+      final previous = (h.api.deviceSent.last as SetVolumeCommand).volume;
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowLeft);
+      await tester.pump();
+      expect(
+        (h.api.deviceSent.last as SetVolumeCommand).volume,
+        lessThan(previous),
+      );
+    },
+  );
 
   testWidgets('losing the server closes the output panel and the volume, '
       'which stays away until it is back', (tester) async {
@@ -3279,20 +3462,20 @@ void main() {
     await tester.pump();
     device(h).setLevel(55);
     await tester.pump();
-    expect(volumeOpacity(tester), 1);
+    expect(find.byType(KioskVolumeSlider), findsOneWidget);
     connection.set(ConnectionStatus.reconnecting);
     await tester.pump();
-    expect(volumeOpacity(tester), 0);
+    expect(find.byType(KioskVolumeSlider), findsNothing);
 
     device(h).setLevel(60);
     await tester.pump();
-    expect(volumeOpacity(tester), 0);
+    expect(find.byType(KioskVolumeSlider), findsNothing);
 
     connection.set(ConnectionStatus.connected);
     await tester.pump();
     device(h).setLevel(65);
     await tester.pump();
-    expect(volumeOpacity(tester), 1);
+    expect(find.byType(KioskVolumeSlider), findsOneWidget);
   });
 
   testWidgets('a fixed-volume output shows no volume control', (tester) async {
@@ -3347,7 +3530,7 @@ void main() {
           wipe ? closeTo(center.dx, 0.01) : isNot(closeTo(center.dx, 1)),
           reason: '$pixels at ${density}x',
         );
-        expect(previousTitle, wipe ? findsNothing : findsOneWidget);
+        expect(previousTitle, findsNothing);
       }
       await tester.pumpAndSettle();
     });
@@ -3387,7 +3570,7 @@ void main() {
         final title = find.text('Song $after');
         final start = tester.getTopLeft(title);
         await tester.pump(const Duration(milliseconds: 200));
-        expect(tester.getTopLeft(title).dy, lessThan(start.dy));
+        expect(tester.getTopLeft(title), start);
         final old = visible(before);
         final next = visible(after);
         expect(old.width, closeTo(cover.width / 2, 1));
@@ -3623,6 +3806,18 @@ void main() {
     expect(find.byIcon(Icons.shuffle_rounded), findsNothing);
     expect(find.byIcon(Icons.repeat_rounded), findsNothing);
     expect(find.byIcon(Icons.skip_next_rounded), findsOneWidget);
+  });
+
+  testWidgets('a cancelled seek drag never commits a position', (tester) async {
+    final h = await _pump(tester, _queue(PlayerStateType.playing));
+    final bar = find.byType(KioskProgressBar);
+    final drag = await tester.startGesture(tester.getCenter(bar));
+    await drag.moveBy(const Offset(72, 0));
+    await tester.pump();
+    await drag.cancel();
+    await tester.pump();
+    expect(h.api.sent, isEmpty);
+    expect(find.text('1:00'), findsOneWidget);
   });
 
   testWidgets('tapping along the bar seeks there', (tester) async {

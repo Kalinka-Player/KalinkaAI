@@ -185,6 +185,18 @@ mixin OptimisticVolume<T extends ConsumerStatefulWidget> on ConsumerState<T> {
     _sendVolume((value * _volumeState.maxVolume).round());
   }
 
+  /// Drag updates have already been sent. Wait for the reported level on
+  /// release, or go straight back to it if the system cancelled the gesture.
+  void endVolumeDrag({bool cancelled = false}) {
+    if (!_isAdjustingVolume || _settleTarget != null) return;
+    if (cancelled) {
+      _releaseVolume();
+      return;
+    }
+    final progress = _localVolumeProgress;
+    _holdVolume((progress * volume.maxVolume).round(), progress);
+  }
+
   void commitVolume(double value) {
     final target = (value * _volumeState.maxVolume).round();
     _sendVolume(target);

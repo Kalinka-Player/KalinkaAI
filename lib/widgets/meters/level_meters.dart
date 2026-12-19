@@ -11,6 +11,7 @@ import '../../providers/display_settings_provider.dart' show MeterStyle;
 import '../../providers/level_feed_provider.dart';
 import '../../theme/app_theme.dart';
 import '../../utils/refresh_pacer.dart';
+import '../../utils/web_build_target.dart';
 import 'level_playout.dart';
 import 'meter_skins.dart';
 
@@ -31,7 +32,15 @@ class LevelMeters extends ConsumerStatefulWidget {
   /// Frames a second the needles step at, at most.
   final int maxFrameRate;
 
-  const LevelMeters({super.key, required this.style, this.maxFrameRate = 60});
+  /// Keep the static face visible while paused without holding a feed.
+  final bool active;
+
+  const LevelMeters({
+    super.key,
+    required this.style,
+    this.maxFrameRate = 60,
+    this.active = true,
+  });
 
   @override
   ConsumerState<LevelMeters> createState() => _LevelMetersState();
@@ -83,7 +92,8 @@ class _LevelMetersState extends ConsumerState<LevelMeters>
   /// window shows.
   bool get _visible {
     final app = WidgetsBinding.instance.lifecycleState;
-    return _tickers &&
+    return widget.active &&
+        _tickers &&
         (app == null ||
             app == AppLifecycleState.resumed ||
             app == AppLifecycleState.inactive);
@@ -134,12 +144,15 @@ class _LevelMetersState extends ConsumerState<LevelMeters>
   void didUpdateWidget(LevelMeters old) {
     super.didUpdateWidget(old);
     if (old.maxFrameRate != widget.maxFrameRate) _pace();
+    if (old.active != widget.active) _showChanged();
     if (old.style == widget.style) return;
     _skin = MeterSkin.of(widget.style);
     _readings.dispose();
     _readings = _skin.readings();
     if (!_shown) return;
-    if (old.style.wantsSpectrum != widget.style.wantsSpectrum) _subscribe();
+    if (old.active && old.style.wantsSpectrum != widget.style.wantsSpectrum) {
+      _subscribe();
+    }
     _run();
   }
 
@@ -252,8 +265,8 @@ class _NoLevels extends StatelessWidget {
 /// [skin]'s face, drawn once for each size and pixel ratio it is laid out at,
 /// with [over] on it once it is drawn.
 ///
-/// A face drawn from a picture waits for the picture, decoded no larger than
-/// it shows, so nothing moves over an empty face meanwhile.
+/// A face drawn from a picture waits for the picture so nothing moves over
+/// an empty face meanwhile.
 class MeterFace extends StatefulWidget {
   final MeterSkin skin;
   final Widget over;
@@ -264,52 +277,55 @@ class MeterFace extends StatefulWidget {
   State<MeterFace> createState() => _MeterFaceState();
 }
 
+typedef _ArtworkRequest = ({String asset, int? width});
+
 class _MeterFaceState extends State<MeterFace> {
   ui.Image? _image;
   Rect _bounds = Rect.zero;
   ({MeterSkin skin, Size size, double ratio})? _drawnFor;
 
   ui.Image? _artwork;
-  ({String asset, int width})? _artworkFor;
+  _ArtworkRequest? _artworkFor;
+  int _loadGeneration = 0;
 
   /// A picture that would not load: the face is drawn without it.
-  ({String asset, int width})? _failed;
+  _ArtworkRequest? _failed;
 
   @override
   void dispose() {
     _image?.dispose();
-    _artwork?.dispose();
-    _artworkFor = null;
+    _discardArtwork();
     super.dispose();
+  }
+
+  void _discardArtwork() {
+    _loadGeneration++;
+    _artwork?.dispose();
+    _artwork = null;
+    _artworkFor = null;
   }
 
   void _draw(Size size, double ratio, AssetBundle bundle) {
     final key = (skin: widget.skin, size: size, ratio: ratio);
     if (_drawnFor == key) return;
-    ui.Image? artwork;
     final wanted = widget.skin.artwork(size);
-    if (wanted == null && _artworkFor != null) {
-      _artwork?.dispose();
-      _artwork = null;
-      _artworkFor = null;
-    }
-    if (wanted != null) {
-      final load = (
-        asset: wanted.asset,
-        width: math.max((wanted.width * ratio).ceil(), 1),
-      );
-      if (_failed == load) {
-        artwork = null;
-      } else if (_artworkFor != load) {
+    final load = wanted == null
+        ? null
+        : (
+            asset: wanted.asset,
+            width: wasmSafeCacheSize(
+              math.max((wanted.width * ratio).ceil(), 1),
+            ),
+          );
+    if (load != _artworkFor) _discardArtwork();
+    if (load != null && load != _failed && _artwork == null) {
+      if (_artworkFor == null) {
         _image?.dispose();
         _image = null;
         _drawnFor = null;
         _load(load, bundle);
-        return;
-      } else {
-        artwork = _artwork;
-        if (artwork == null) return;
       }
+      return;
     }
     _drawnFor = key;
     _image?.dispose();
@@ -323,41 +339,37 @@ class _MeterFaceState extends State<MeterFace> {
     final canvas = Canvas(recorder)
       ..scale(ratio)
       ..translate(-bounds.left, -bounds.top);
-    widget.skin.paintFace(canvas, size, artwork);
+    widget.skin.paintFace(canvas, size, _artwork);
     final picture = recorder.endRecording();
     _image = picture.toImageSync(width, height);
     picture.dispose();
-    // The face holds all it needs of the picture: let it go, and decode it
-    // again for another size.
-    if (artwork != null) {
-      _artwork?.dispose();
-      _artwork = null;
-      _artworkFor = null;
-    }
+    // skwasm can still sample the source when it renders the cached face.
+    // Keep it until the skin changes and reuse it across resizes.
+    if (!compiledToWasm) _discardArtwork();
   }
 
-  Future<void> _load(
-    ({String asset, int width}) load,
-    AssetBundle bundle,
-  ) async {
+  Future<void> _load(_ArtworkRequest load, AssetBundle bundle) async {
     _artworkFor = load;
-    _artwork?.dispose();
-    _artwork = null;
-    ui.Image? image;
+    // Returning to the same skin can start another load with the same key.
+    final generation = _loadGeneration;
+    final ui.Image image;
     try {
       final data = await bundle.load(load.asset);
-      final buffer = await ui.ImmutableBuffer.fromUint8List(
-        data.buffer.asUint8List(data.offsetInBytes, data.lengthInBytes),
+      if (generation != _loadGeneration) return;
+      // Let the codec cap the size. Reading an encoded ImageDescriptor's
+      // width throws on the web.
+      final codec = await ui.instantiateImageCodec(
+        Uint8List.sublistView(data),
+        targetWidth: load.width,
+        allowUpscaling: false,
       );
-      final descriptor = await ui.ImageDescriptor.encoded(buffer);
-      final codec = await descriptor.instantiateCodec(
-        targetWidth: math.min(load.width, descriptor.width),
-      );
-      image = (await codec.getNextFrame()).image;
-      codec.dispose();
-      descriptor.dispose();
-      buffer.dispose();
+      try {
+        image = (await codec.getNextFrame()).image;
+      } finally {
+        codec.dispose();
+      }
     } catch (error, stack) {
+      if (generation != _loadGeneration) return;
       FlutterError.reportError(
         FlutterErrorDetails(
           exception: error,
@@ -366,15 +378,13 @@ class _MeterFaceState extends State<MeterFace> {
           context: ErrorDescription('loading the face ${load.asset}'),
         ),
       );
-      if (mounted && _artworkFor == load) {
-        setState(() {
-          _artworkFor = null;
-          _failed = load;
-        });
-      }
+      setState(() {
+        _artworkFor = null;
+        _failed = load;
+      });
       return;
     }
-    if (!mounted || _artworkFor != load) {
+    if (generation != _loadGeneration) {
       image.dispose();
       return;
     }

@@ -19,7 +19,6 @@ import '../providers/playback_failure_provider.dart';
 import '../providers/renderer_provider.dart';
 import '../providers/source_modules_provider.dart';
 import '../providers/url_resolver.dart';
-import '../providers/volume_activity_provider.dart';
 import '../theme/app_theme.dart';
 import '../utils/playback_utils.dart';
 import '../widgets/away.dart';
@@ -33,80 +32,17 @@ import '../widgets/kiosk/kiosk_splash.dart';
 import '../widgets/kiosk/kiosk_track_text.dart';
 import '../widgets/kiosk/kiosk_transport.dart';
 import '../widgets/kiosk/kiosk_volume_control.dart';
-import '../widgets/measure_size.dart';
 import '../widgets/meters/level_meters.dart';
-import '../widgets/source_badge.dart' show sourceBadgeVisible;
 import '../widgets/transport_button.dart';
 
-/// Full-screen now-playing display, for a screen that shows what plays
-/// rather than one used to choose it. On the server's own screen the main
-/// interface stays mounted underneath, ready for the Home button.
-///
-/// Laid out for a 1024×600 panel and scaled from there; a portrait screen
-/// stacks the same parts on its centre line, and a small or square one lets
-/// the cover fill it. The controls stay up, except on a small screen: there,
-/// while music plays, they rest out of sight after a few seconds. With
-/// nothing playing the screen dims after a while. Either way the touch that
-/// brings it back acts on nothing else.
+/// Full-screen player. Only the middle of the playback layout changes when
+/// the viewer cycles between artwork and meters.
 class KioskScreen extends ConsumerStatefulWidget {
   const KioskScreen({super.key});
 
   @override
   ConsumerState<KioskScreen> createState() => _KioskScreenState();
 }
-
-/// How the display is laid out for its screen.
-enum _Layout {
-  /// Landscape: the cover beside the track.
-  side,
-
-  /// Portrait: the cover above the track, everything on the centre line.
-  stack,
-
-  /// Small or near-square: the cover fills the screen, the track and the
-  /// controls over its foot.
-  fill,
-}
-
-_Layout _layoutFor(Size size) {
-  final aspect = size.width / size.height;
-  if (size.longestSide < 560 || (aspect > 0.8 && aspect < 1.3)) {
-    return _Layout.fill;
-  }
-  return aspect >= 1 ? _Layout.side : _Layout.stack;
-}
-
-/// Each layout is drawn for one screen — a 1024×600 panel, a large phone,
-/// a 600-wide square — and scaled from there.
-double _scaleFor(_Layout layout, Size size) => switch (layout) {
-  _Layout.side =>
-    math.min(size.width / 1024, size.height / 600).clamp(0.6, 2.5),
-  _Layout.stack =>
-    math.min(size.width / 430, size.height / 932).clamp(0.7, 2.0),
-  _Layout.fill => (size.shortestSide / 600).clamp(0.4, 2.6),
-};
-
-/// Small enough that the controls rest out of sight over the cover, and an
-/// output panel takes the whole screen.
-bool _isSmall(Size size) => size.shortestSide < 480;
-
-/// The header's size: a slim strip over a cover beside the track, and in
-/// proportion over one that fills the screen — but never too small to read.
-double _headerScale(_Layout layout, double scale) =>
-    layout == _Layout.fill ? math.max(scale * 0.82, 0.54) : scale * 0.7;
-
-/// Room round the edge of a cover that fills the screen.
-EdgeInsets _fillPadding(double scale) => EdgeInsets.fromLTRB(
-  math.max(34 * scale, 12),
-  math.max(22 * scale, 10),
-  math.max(34 * scale, 12),
-  math.max(16 * scale, 10),
-);
-
-/// The output pill's size: a little larger than the header around it, so
-/// it holds its own beside the clock; at a phone's foot, full size.
-double _pillScale(_Layout layout, double scale) =>
-    layout == _Layout.stack ? scale : _headerScale(layout, scale) * 1.2;
 
 typedef _TrackView = ({
   String id,
@@ -119,9 +55,6 @@ typedef _TrackView = ({
 });
 
 class _KioskScreenState extends ConsumerState<KioskScreen> {
-  static const _restAfter = Duration(seconds: 10);
-  static const _volumeFor = Duration(seconds: 3);
-
   // Left alone, the output panel gives the screen back to the music.
   static const _outputsFor = Duration(seconds: 15);
 
@@ -139,24 +72,10 @@ class _KioskScreenState extends ConsumerState<KioskScreen> {
 
   bool _dimmed = false;
 
-  /// The controls are out of sight — only where they lie over the cover.
-  bool _resting = false;
-
   /// Keys whose press brought the display back, until they are released.
   final _wakeKeys = <PhysicalKeyboardKey>{};
 
-  /// How tall the track and its controls stand over a cover that fills the
-  /// screen, for the shade to start where they do.
-  final _infoHeight = ValueNotifier<double?>(null);
-
-  void _onInfoHeight(double height) {
-    if (mounted) _infoHeight.value = height;
-  }
-
-  Timer? _restTimer;
-  bool _volumeVisible = false;
   bool _outputsOpen = false;
-  Timer? _volumeTimer;
   Timer? _outputsTimer;
   Timer? _dimTimer;
   final _pointers = <int>{};
@@ -172,15 +91,11 @@ class _KioskScreenState extends ConsumerState<KioskScreen> {
   @override
   void initState() {
     super.initState();
-    ref.listenManual(volumeActivityProvider, (_, _) => _showVolume());
-    // The output panel and the volume would send to a server that is not
-    // there.
-    final interrupted = connectionStateProvider.select((s) => s.isInterrupted);
-    ref.listenManual(interrupted, (_, away) {
-      if (!away) return;
-      _closeOutputs();
-      _volumeTimer?.cancel();
-      if (_volumeVisible) setState(() => _volumeVisible = false);
+    ref.listenManual(connectionStateProvider.select((s) => s.isInterrupted), (
+      _,
+      away,
+    ) {
+      if (away) _closeOutputs();
     });
     SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
     ref.listenManual(playerStateProvider.select((s) => s.state), (_, next) {
@@ -190,7 +105,6 @@ class _KioskScreenState extends ConsumerState<KioskScreen> {
           // Playback wakes the picture even while the stream is buffering.
           _dimTimer?.cancel();
           if (_dimmed) setState(() => _dimmed = false);
-          if (next == PlayerStateType.playing) _armRest();
         default:
           _wake();
       }
@@ -216,13 +130,10 @@ class _KioskScreenState extends ConsumerState<KioskScreen> {
 
   @override
   void dispose() {
-    _restTimer?.cancel();
     _dimTimer?.cancel();
-    _volumeTimer?.cancel();
     _outputsTimer?.cancel();
     _shiftTimer?.cancel();
     _outputFocus.dispose();
-    _infoHeight.dispose();
     SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
     super.dispose();
   }
@@ -263,53 +174,14 @@ class _KioskScreenState extends ConsumerState<KioskScreen> {
     if (_dimmed || _dimTimer?.isActive == true) _recordActivity();
   }
 
-  void _armRest() {
-    _restTimer?.cancel();
-    _restTimer = Timer(_restAfter, () {
-      if (!mounted || _outputsOpen) return;
-      // Only rest over music: paused or stopped, play is what a passer-by
-      // reaches for.
-      if (ref.read(playerStateProvider).state == PlayerStateType.playing) {
-        setState(() => _resting = true);
-      }
-    });
-  }
-
   void _wake() {
-    if (_dimmed || _resting) {
-      setState(() {
-        _dimmed = false;
-        _resting = false;
-      });
-    }
-    _armRest();
+    if (_dimmed) setState(() => _dimmed = false);
     _armDim();
   }
 
-  /// Brings up the volume by the output pill when it moves from elsewhere,
-  /// or keeps it up a while longer while it is used. Not while the output
-  /// panel is open: its own slider is already in view.
-  void _showVolume() {
-    if (_outputsOpen || ref.read(connectionStateProvider).isInterrupted) {
-      return;
-    }
-    if (!_volumeVisible) setState(() => _volumeVisible = true);
-    _volumeTimer?.cancel();
-    _volumeTimer = Timer(_volumeFor, () {
-      if (mounted) setState(() => _volumeVisible = false);
-    });
-  }
-
   void _openOutputs() {
-    // Servers with the renderer events keep the list fresh over the queue
-    // socket; this re-read is the fallback for ones that predate them. Here,
-    // on the tap, not as the panel builds: the read changes the list at once.
     ref.read(rendererListProvider.notifier).refresh();
-    _volumeTimer?.cancel();
-    setState(() {
-      _outputsOpen = true;
-      _volumeVisible = false;
-    });
+    setState(() => _outputsOpen = true);
     _recordActivity();
   }
 
@@ -325,7 +197,6 @@ class _KioskScreenState extends ConsumerState<KioskScreen> {
     _outputsTimer?.cancel();
     if (!mounted || !_outputsOpen) return;
     setState(() => _outputsOpen = false);
-    _armRest();
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted &&
           !_outputsOpen &&
@@ -336,14 +207,10 @@ class _KioskScreenState extends ConsumerState<KioskScreen> {
     });
   }
 
-  KeyEventResult _onKeyEvent(
-    KeyEvent event, {
-    required bool controlsUp,
-    required bool canExit,
-  }) {
+  KeyEventResult _onKeyEvent(KeyEvent event, {required bool canExit}) {
     if (event.synthesized) return KeyEventResult.ignored;
     final key = event.physicalKey;
-    if (_dimmed || !controlsUp) {
+    if (_dimmed) {
       if (event is KeyDownEvent) {
         _wakeKeys.add(key);
         _wake();
@@ -445,42 +312,170 @@ class _KioskScreenState extends ConsumerState<KioskScreen> {
     final notice = ref.watch(playbackErrorNoticeProvider);
     final playback = ref.watch(playerStateProvider.select((s) => s.state));
     final standby =
-        track == null ||
+        (playback == null && track == null) ||
         (!notice &&
             (playback == PlayerStateType.stopped ||
                 playback == PlayerStateType.error));
-    // Meters in place of the cover, in a style the server can feed.
     final styles = ref.watch(meterStylesProvider);
-    final metersOffered = styles.isNotEmpty;
     final chosen = ref.watch(kioskMetersProvider);
-    final meters = !standby && styles.contains(chosen) ? chosen : null;
-    final onArtTap = metersOffered ? _nextView : null;
-    final urls = ref.read(urlResolverProvider);
-    final imagePath = standby ? null : track.largeImage;
-    final coverUrl = imagePath == null ? null : urls.abs(imagePath);
-    // Opened from the player, the way out is in plain sight. Started by the
-    // launch flag, there is none except on the server's local display, where
-    // Home temporarily returns to the main interface.
+    final meters = styles.contains(chosen) ? chosen : null;
+    final urls = ref.watch(urlResolverProvider);
+    final cover = track?.largeImage;
+    final thumbnail = track?.smallImage;
     final lock = ref.watch(kioskProvider.select((s) => s.lock));
-    final showHome = lock == KioskLock.server;
+    final canExit = lock == KioskLock.none;
     final blank =
-        !showHome &&
+        lock != KioskLock.server &&
         ref.watch(nowPlayingIdleProvider.select((idle) => idle.appearance)) ==
             IdleAppearance.blank;
-    final canExit = lock == KioskLock.none;
-    final volume = ref.watch(volumeAvailableProvider);
-    // Somewhere else the music could go, for the panel to offer.
+    final volume = ref.watch(kioskVolumeProvider);
+    final durationMs = ref.watch(nowPlayingDurationMsProvider);
     final outputs = ref.watch(
       rendererListProvider.select(
         (s) => s.switcherVisible && s.renderers.any((r) => !r.active),
       ),
     );
     final splash = ref.watch(kioskSplashPendingProvider);
-    // Dimmed and without its controls while the server is away, as the
-    // app's mini-player is.
     final away = ref.watch(
       connectionStateProvider.select((s) => s.isInterrupted),
     );
+    final showVolume = !standby && ref.watch(playbackHoldsVolumeProvider);
+    final _HeaderLinks links = (
+      layer: _pillLink,
+      focus: _outputFocus,
+      open: !away && (outputs || (standby && volume != null))
+          ? _openOutputs
+          : null,
+    );
+    Widget layout(BuildContext context, BoxConstraints box) {
+      final size = box.biggest;
+      final wide = size.aspectRatio >= 1.28;
+      final scale =
+          (wide
+                  ? math.min(size.width / 1024, size.height / 600)
+                  : math.min(size.width / 430, size.height / 740))
+              .clamp(0.48, 4.0);
+      final margin = math.min(36 * scale, size.width * 0.045);
+      final header = math.max(48.0, 64 * scale);
+      final exit = lock == KioskLock.launch
+          ? null
+          : _ExitButton(
+              scale: scale,
+              onTap: _exit,
+              home: lock == KioskLock.server,
+            );
+      final fullPanel = size.width < 360 || size.height < 420;
+      final panelScale = scale.clamp(0.8, 2.4);
+      final panel = _outputsOpen
+          ? KioskOutputPanel(
+              scale: panelScale,
+              fullScreen: fullPanel,
+              showVolume: standby,
+              onClose: _closeOutputs,
+              onActivity: _recordActivity,
+            )
+          : null;
+      return Stack(
+        fit: StackFit.expand,
+        children: [
+          IgnorePointer(
+            ignoring: _dimmed || _outputsOpen,
+            child: ExcludeFocus(
+              excluding: _dimmed || _outputsOpen,
+              child: Transform.translate(
+                offset: _shifts[_shift] * scale,
+                child: Padding(
+                  padding: EdgeInsets.symmetric(horizontal: margin),
+                  child: Column(
+                    children: [
+                      SizedBox(
+                        height: header,
+                        child: _Header(
+                          scale: scale,
+                          links: links,
+                          end: standby
+                              ? exit
+                              : RepaintBoundary(
+                                  child: _TimeAndDate(scale: scale * 0.84),
+                                ),
+                        ),
+                      ),
+                      if (standby)
+                        Expanded(child: _StandbyView(scale: scale))
+                      else ...[
+                        Expanded(
+                          child: DecoratedBox(
+                            position: DecorationPosition.foreground,
+                            decoration: BoxDecoration(
+                              color: away ? const Color(0x88000000) : null,
+                            ),
+                            child: _Centre(
+                              track: track,
+                              coverUrl: cover == null ? null : urls.abs(cover),
+                              direction: _direction,
+                              wide: wide,
+                              scale: scale,
+                              meters: meters,
+                              live:
+                                  !away && playback == PlayerStateType.playing,
+                              onTap: styles.isEmpty ? null : _nextView,
+                            ),
+                          ),
+                        ),
+                        KioskProgressBar(durationMs: durationMs, scale: scale),
+                        _Footer(
+                          scale: scale,
+                          away: away,
+                          volume: showVolume ? volume : null,
+                          exit: exit,
+                          selector: styles.isEmpty
+                              ? null
+                              : _MetersButton(
+                                  scale: scale,
+                                  showing: meters,
+                                  next: nextMeterStyle(meters, styles),
+                                  onTap: _nextView,
+                                ),
+                          onSkip: _skip,
+                        ),
+                      ],
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+          if (panel != null)
+            if (fullPanel)
+              Positioned.fill(child: panel)
+            else ...[
+              GestureDetector(
+                behavior: HitTestBehavior.opaque,
+                onTap: _closeOutputs,
+                child: const ColoredBox(color: Color(0x80000000)),
+              ),
+              Positioned(
+                left: 0,
+                top: 0,
+                child: CompositedTransformFollower(
+                  link: _pillLink,
+                  showWhenUnlinked: false,
+                  targetAnchor: Alignment.bottomCenter,
+                  followerAnchor: Alignment.topCenter,
+                  offset: Offset(0, 8 * scale),
+                  child: ConstrainedBox(
+                    constraints: BoxConstraints(
+                      maxWidth: size.width - 2 * margin,
+                      maxHeight: size.height - header - 24 * scale,
+                    ),
+                    child: panel,
+                  ),
+                ),
+              ),
+            ],
+        ],
+      );
+    }
 
     return PopScope(
       canPop: false,
@@ -518,627 +513,301 @@ class _KioskScreenState extends ConsumerState<KioskScreen> {
           onPointerPanZoomEnd: _pointerUp,
           child: Material(
             color: KalinkaColors.background,
-            child: LayoutBuilder(
-              builder: (context, constraints) {
-                final layout = _layoutFor(constraints.biggest);
-                final scale = _scaleFor(layout, constraints.biggest);
-                final fill =
-                    layout == _Layout.fill && !standby && meters == null;
-                final small = _isSmall(constraints.biggest);
-                final header = _headerScale(layout, scale);
-                // On a small screen the controls come and go; elsewhere they
-                // stay.
-                final controlsUp = !(fill && small && _resting);
-                // The output panel floats by the pill — under it in a
-                // header, over it at a phone's foot — and takes the whole
-                // screen only where there is no room to float it.
-                final panelFullScreen =
-                    (layout == _Layout.fill && small) ||
-                    constraints.maxHeight < 420;
-                final panelAbove = layout == _Layout.stack;
-                final insets = MediaQuery.paddingOf(context);
-                final panelScale = layout == _Layout.fill
-                    ? scale.clamp(0.8, 1.2)
-                    : scale;
-                final panel = _outputsOpen
-                    ? KioskOutputPanel(
-                        scale: panelScale,
-                        fullScreen: panelFullScreen,
-                        onClose: _closeOutputs,
-                        onActivity: _recordActivity,
-                      )
-                    : null;
-                final Widget background;
-                if (standby) {
-                  background = const KioskStandbyBackdrop();
-                } else if (fill) {
-                  background = KeyedSubtree(
-                    key: const ValueKey('fill'),
-                    child: AwayDim(
-                      away: away,
-                      child: GestureDetector(
-                        behavior: HitTestBehavior.opaque,
-                        // Under the content's IgnorePointer's reach: the
-                        // touch that wakes the display only wakes it.
-                        onTap: _dimmed || !controlsUp ? null : onArtTap,
-                        child: _FillArt(
-                          trackId: track.id,
-                          imageUrl: coverUrl,
-                          infoHeight: _infoHeight,
-                          bottomInset:
-                              _fillPadding(scale).bottom + insets.bottom,
-                          screenHeight: constraints.maxHeight,
-                        ),
-                      ),
+            child: FocusScope(
+              autofocus: true,
+              onKeyEvent: (_, event) => _onKeyEvent(event, canExit: canExit),
+              child: Stack(
+                fit: StackFit.expand,
+                children: [
+                  RepaintBoundary(
+                    child: KioskBackdrop(
+                      imageUrl: thumbnail == null ? null : urls.abs(thumbnail),
+                      retain: standby || track == null,
                     ),
-                  );
-                } else {
-                  final path = track.smallImage;
-                  background = KioskBackdrop(
-                    imageUrl: path == null ? null : urls.abs(path),
-                  );
-                }
-                final display = Stack(
-                  fit: StackFit.expand,
-                  children: [
-                    if (showHome)
-                      background
-                    else
-                      AnimatedSwitcher(
-                        duration: const Duration(milliseconds: 900),
-                        child: background,
-                      ),
-                    // Dimmed or resting, the touch that wakes the display
-                    // acts on nothing else.
-                    IgnorePointer(
-                      ignoring: _dimmed || !controlsUp,
-                      child: ExcludeFocus(
-                        excluding: _dimmed || !controlsUp || _outputsOpen,
-                        child: SafeArea(
-                          child: _content(
-                            track: standby ? null : track,
-                            largeImage: coverUrl,
-                            layout: layout,
-                            scale: scale,
-                            showExit: canExit || showHome,
-                            showHome: showHome,
-                            controlsUp: controlsUp,
-                            away: away,
-                            meters: meters,
-                            metersOffered: metersOffered && !standby,
-                            onArtTap: onArtTap,
-                            onOutputTap: volume || outputs
-                                ? _openOutputs
-                                : null,
-                          ),
-                        ),
-                      ),
-                    ),
-                    // The volume hangs from the output pill: under it in a
-                    // header, over it at a phone's foot.
-                    Positioned(
-                      left: 0,
-                      top: 0,
-                      child: CompositedTransformFollower(
-                        link: _pillLink,
-                        showWhenUnlinked: false,
-                        targetAnchor: layout == _Layout.stack
-                            ? Alignment.topCenter
-                            : Alignment.bottomCenter,
-                        followerAnchor: layout == _Layout.stack
-                            ? Alignment.bottomCenter
-                            : Alignment.topCenter,
-                        offset: Offset(
-                          0,
-                          (layout == _Layout.stack ? -12 : 12) * header,
-                        ),
-                        // Dimmed, the touch that wakes the display acts on
-                        // nothing else — the volume included.
-                        child: IgnorePointer(
-                          ignoring: _dimmed,
-                          child: KioskVolumePopup(
-                            scale: _pillScale(layout, scale),
-                            visible:
-                                _volumeVisible &&
-                                !_dimmed &&
-                                controlsUp &&
-                                !_outputsOpen,
-                            onActivity: _showVolume,
-                          ),
-                        ),
-                      ),
-                    ),
-                    if (panel != null)
-                      if (panelFullScreen)
-                        Positioned.fill(child: panel)
-                      else ...[
-                        // Over the display, dimming it; a tap on it closes
-                        // the panel.
-                        GestureDetector(
-                          behavior: HitTestBehavior.opaque,
-                          onTap: _closeOutputs,
-                          child: const ColoredBox(color: Color(0x80000000)),
-                        ),
-                        Positioned(
-                          left: 0,
-                          top: 0,
-                          child: CompositedTransformFollower(
-                            link: _pillLink,
-                            showWhenUnlinked: false,
-                            targetAnchor: panelAbove
-                                ? Alignment.topCenter
-                                : Alignment.bottomRight,
-                            followerAnchor: panelAbove
-                                ? Alignment.bottomCenter
-                                : Alignment.topRight,
-                            offset: Offset(0, (panelAbove ? -12 : 12) * header),
-                            child: ConstrainedBox(
-                              constraints: BoxConstraints(
-                                // Clear of the screen's sides, and of its
-                                // top over a phone's pill.
-                                maxWidth:
-                                    constraints.maxWidth -
-                                    2 * 16 * scale -
-                                    insets.horizontal,
-                                maxHeight:
-                                    constraints.maxHeight -
-                                    (panelAbove ? 120 : 100) * panelScale -
-                                    insets.vertical,
-                              ),
-                              child: panel,
-                            ),
-                          ),
-                        ),
-                      ],
-                    IgnorePointer(
-                      child: AnimatedOpacity(
-                        opacity: _dimmed ? 1 : 0,
-                        duration: const Duration(milliseconds: 1500),
-                        child: ColoredBox(
-                          color: blank ? Colors.black : const Color(0xB3000000),
-                        ),
-                      ),
-                    ),
-                    if (splash)
-                      KioskSplash(
-                        onDone: () => ref
-                            .read(kioskSplashPendingProvider.notifier)
-                            .shown(),
-                      ),
-                  ],
-                );
-                return FocusScope(
-                  autofocus: true,
-                  onKeyEvent: (_, event) => _onKeyEvent(
-                    event,
-                    controlsUp: controlsUp,
-                    canExit: canExit,
                   ),
-                  child: display,
-                );
-              },
+                  SafeArea(child: LayoutBuilder(builder: layout)),
+                  IgnorePointer(
+                    child: AnimatedOpacity(
+                      opacity: _dimmed ? 1 : 0,
+                      duration: const Duration(milliseconds: 1500),
+                      child: ColoredBox(
+                        color: blank ? Colors.black : const Color(0xB3000000),
+                      ),
+                    ),
+                  ),
+                  if (splash)
+                    KioskSplash(
+                      onDone: () =>
+                          ref.read(kioskSplashPendingProvider.notifier).shown(),
+                    ),
+                ],
+              ),
             ),
           ),
         ),
       ),
     );
-  }
-
-  Widget _content({
-    required _TrackView? track,
-    required String? largeImage,
-    required _Layout layout,
-    required double scale,
-    required bool showExit,
-    required bool showHome,
-    required bool controlsUp,
-    required bool away,
-    required MeterStyle? meters,
-    required bool metersOffered,
-    required VoidCallback? onArtTap,
-    required VoidCallback? onOutputTap,
-  }) {
-    double s(double v) => v * scale;
-    final fill = layout == _Layout.fill;
-    final header = _headerScale(layout, scale);
-    // Standby shows its own clock, large.
-    final clock = track == null
-        ? null
-        : _TimeAndDate(
-            scale: header,
-            compact: fill && scale < 0.8,
-            // Over a cover, as all text laid on one is.
-            shadowed: fill,
-          );
-    final exit = showExit
-        ? _ExitButton(
-            scale: layout == _Layout.stack
-                ? header * 1.2
-                : _pillScale(layout, scale),
-            onTap: _exit,
-            home: showHome,
-          )
-        : null;
-    // Over a cover that fills a large enough screen, the line under the
-    // wordmark has room again.
-    final logo = KioskLogo(
-      scale: fill ? math.max(scale * 0.75, 0.52) : header,
-      tagline: fill && scale >= 1.4,
-      shadowed: fill,
-    );
-    // Where it plays, and what the output panel hangs from.
-    final pill = CompositedTransformTarget(
-      link: _pillLink,
-      child: KioskOutputPill(
-        focusNode: _outputFocus,
-        scale: _pillScale(layout, scale),
-        onTap: onOutputTap,
-      ),
-    );
-    // Beside it, the way a remote steps from the cover through the meters.
-    final output = metersOffered
-        ? Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              _MetersButton(
-                scale: _pillScale(layout, scale),
-                showing: meters,
-                next: nextMeterStyle(meters, ref.watch(meterStylesProvider)),
-                onTap: _nextView,
-              ),
-              SizedBox(width: _pillScale(layout, scale) * 12),
-              Flexible(child: pill),
-            ],
-          )
-        : pill;
-    final content = track == null
-        ? _StandbyView(key: const ValueKey('standby'), scale: scale)
-        : meters != null
-        ? AwayDim(
-            key: const ValueKey('meters'),
-            away: away,
-            child: _MetersView(
-              track: track,
-              style: meters,
-              layout: layout,
-              scale: scale,
-              away: away,
-              onSkip: _skip,
-              onTap: _nextView,
-            ),
-          )
-        : AwayDim(
-            key: const ValueKey('playing'),
-            away: away,
-            child: _PlayingView(
-              track: track,
-              largeImage: largeImage,
-              direction: _direction,
-              layout: layout,
-              scale: scale,
-              controlsUp: controlsUp,
-              away: away,
-              onSkip: _skip,
-              onArtTap: onArtTap,
-              onInfoHeight: _onInfoHeight,
-            ),
-          );
-    final view = showHome
-        ? content
-        : AnimatedSwitcher(
-            duration: const Duration(milliseconds: 600),
-            child: content,
-          );
-
-    final Widget body = switch (layout) {
-      // The mark at the left, then where it plays and the time at the
-      // right; the cover and the track under them.
-      _Layout.side => Padding(
-        padding: EdgeInsets.fromLTRB(s(34), s(22), s(34), s(26)),
-        child: Column(
-          children: [
-            Row(
-              children: [
-                logo,
-                SizedBox(width: header * 24),
-                Expanded(
-                  child: Align(alignment: Alignment.centerRight, child: output),
-                ),
-                if (clock != null) ...[SizedBox(width: header * 36), clock],
-                if (exit != null) ...[SizedBox(width: header * 20), exit],
-              ],
-            ),
-            SizedBox(height: s(16)),
-            Expanded(child: view),
-          ],
-        ),
-      ),
-      // The mark and the time either side of the top, where it plays at the
-      // foot, everything else on the centre line.
-      _Layout.stack => Padding(
-        padding: EdgeInsets.fromLTRB(s(24), s(18), s(24), s(20)),
-        child: Column(
-          children: [
-            Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                // Gives way to the clock on a narrow screen.
-                Flexible(
-                  child: FittedBox(
-                    fit: BoxFit.scaleDown,
-                    alignment: Alignment.centerLeft,
-                    child: logo,
-                  ),
-                ),
-                SizedBox(width: s(16)),
-                ?clock,
-                if (exit != null) ...[SizedBox(width: s(14)), exit],
-              ],
-            ),
-            SizedBox(height: s(18)),
-            Expanded(child: view),
-            SizedBox(height: s(18)),
-            output,
-          ],
-        ),
-      ),
-      // The mark at the left, where it plays and the time at the right,
-      // along the top of the cover.
-      _Layout.fill => Padding(
-        padding: _fillPadding(scale),
-        child: Column(
-          children: [
-            // Where it plays and the time take the width they need; pressed
-            // for room, the mark shrinks before the output's name is cut
-            // short, and only a name that would take most of the row is.
-            LayoutBuilder(
-              builder: (context, row) => Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  Flexible(
-                    child: FittedBox(
-                      fit: BoxFit.scaleDown,
-                      alignment: Alignment.centerLeft,
-                      child: logo,
-                    ),
-                  ),
-                  SizedBox(width: header * 16),
-                  Flexible(
-                    flex: 4,
-                    child: ConstrainedBox(
-                      constraints: BoxConstraints(
-                        maxWidth: row.maxWidth * 0.85,
-                      ),
-                      child: FittedBox(
-                        fit: BoxFit.scaleDown,
-                        alignment: Alignment.centerRight,
-                        child: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            ConstrainedBox(
-                              constraints: BoxConstraints(
-                                maxWidth: row.maxWidth * 0.55,
-                              ),
-                              child: output,
-                            ),
-                            SizedBox(width: header * 28),
-                            ?clock,
-                          ],
-                        ),
-                      ),
-                    ),
-                  ),
-                  if (exit != null) ...[SizedBox(width: header * 16), exit],
-                ],
-              ),
-            ),
-            Expanded(child: view),
-          ],
-        ),
-      ),
-    };
-
-    // A few pixels once per minute protect the panel without animating
-    // the entire foreground between positions.
-    return Transform.translate(offset: _shifts[_shift] * scale, child: body);
   }
 }
 
-class _PlayingView extends ConsumerWidget {
-  final _TrackView track;
-  final String? largeImage;
-  final int direction;
-  final _Layout layout;
+typedef _HeaderLinks = ({LayerLink layer, FocusNode focus, VoidCallback? open});
+
+class _Header extends StatelessWidget {
+  const _Header({required this.scale, required this.links, required this.end});
   final double scale;
-
-  /// False while the controls rest out of sight over the cover.
-  final bool controlsUp;
-
-  /// The server is away: the controls take no input.
-  final bool away;
-
-  /// Skips a track, +1 next or -1 previous.
-  final ValueChanged<int> onSkip;
-
-  /// The cover was tapped: the meters take its place.
-  final VoidCallback? onArtTap;
-
-  /// Over a cover that fills the screen: how tall the track and its
-  /// controls stand, each time that changes.
-  final ValueChanged<double>? onInfoHeight;
-
-  const _PlayingView({
-    required this.track,
-    required this.largeImage,
-    required this.direction,
-    required this.layout,
-    required this.scale,
-    required this.controlsUp,
-    required this.away,
-    required this.onSkip,
-    this.onArtTap,
-    this.onInfoHeight,
-  });
+  final _HeaderLinks links;
+  final Widget? end;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    double s(double v) => v * scale;
-    final lines = _trackLines(ref, track);
-    final durationMs = ref.watch(nowPlayingDurationMsProvider);
-    // On Pi 4 the 3D turn's median frame interval was 17 ms at 1080p and
-    // 33 ms at 1440p. Rotation and UI scaling don't change the pixel budget.
-    final pixels =
-        MediaQuery.sizeOf(context) * MediaQuery.devicePixelRatioOf(context);
-    final useWipe =
-        ref.watch(localDisplayKioskProvider) &&
-        pixels.width.round() * pixels.height.round() > 1920 * 1080;
-    final fill = layout == _Layout.fill;
-    // Over a cover that fills the screen, sized as drawn for a 600-wide
-    // square, but never too small to read or press.
-    final barScale = fill ? math.max(scale * 0.8, 0.62) : scale;
-    final progress = KioskProgressBar(durationMs: durationMs, scale: barScale);
-    // Never wider than the space it is given.
-    Widget controls({double? width}) => AwayLock(
-      away: away,
-      child: FittedBox(
-        fit: BoxFit.scaleDown,
-        child: KioskTransport(
-          scale: fill ? math.max(scale * 0.9, 0.6) : scale,
-          width: width,
-          onSkip: onSkip,
-        ),
-      ),
-    );
-    Widget cover(double size) => GestureDetector(
-      onTap: onArtTap,
-      child: KioskCoverFlow(
-        trackId: track.id,
-        imageUrl: largeImage,
-        size: size,
-        direction: direction,
-        confined: useWipe,
-      ),
-    );
-
-    switch (layout) {
-      // The cover clear above; the track, the controls and the progress
-      // gathered at its foot. The controls give their room back while they
-      // rest.
-      case _Layout.fill:
-        // The ring's glow already spaces it from the lines around it.
-        final gap = math.max(s(4), 2.0);
-        return LayoutBuilder(
-          builder: (context, box) => Align(
-            alignment: Alignment.bottomCenter,
-            child: MeasureSize(
-              onChange: (size) => onInfoHeight?.call(size.height),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  KioskTrackText(
-                    lines: lines,
-                    scale: s(1.77),
-                    compact: true,
-                    slideTogether: useWipe,
-                  ),
-                  AnimatedSwitcher(
-                    duration: const Duration(milliseconds: 500),
-                    transitionBuilder: (child, animation) => SizeTransition(
-                      sizeFactor: animation,
-                      child: FadeTransition(opacity: animation, child: child),
-                    ),
-                    child: controlsUp
-                        ? Padding(
-                            key: const ValueKey('controls'),
-                            padding: EdgeInsets.only(top: gap),
-                            child: Center(
-                              child: controls(width: box.maxWidth * 0.9),
-                            ),
-                          )
-                        : const SizedBox(
-                            key: ValueKey('resting'),
-                            width: double.infinity,
-                          ),
-                  ),
-                  progress,
-                ],
+  Widget build(BuildContext context) => LayoutBuilder(
+    builder: (context, box) {
+      final pillWidth = box.maxWidth * 0.48;
+      final pillScale = math.min(scale.clamp(0.72, 4.0), pillWidth / 190);
+      return Row(
+        children: [
+          Expanded(
+            child: FittedBox(
+              fit: BoxFit.scaleDown,
+              alignment: Alignment.centerLeft,
+              child: KioskLogo(scale: scale * 0.8),
+            ),
+          ),
+          SizedBox(
+            width: pillWidth,
+            child: Center(
+              child: CompositedTransformTarget(
+                link: links.layer,
+                child: KioskOutputPill(
+                  scale: pillScale,
+                  onTap: links.open,
+                  focusNode: links.focus,
+                ),
               ),
             ),
           ),
-        );
+          Expanded(
+            child: FittedBox(
+              fit: BoxFit.scaleDown,
+              alignment: Alignment.centerRight,
+              child: end,
+            ),
+          ),
+        ],
+      );
+    },
+  );
+}
 
-      case _Layout.stack:
+class _Footer extends StatelessWidget {
+  const _Footer({
+    required this.scale,
+    required this.away,
+    required this.volume,
+    required this.selector,
+    required this.exit,
+    required this.onSkip,
+  });
+  final double scale;
+  final bool away;
+  final KioskVolume? volume;
+  final Widget? selector;
+  final Widget? exit;
+  final ValueChanged<int> onSkip;
+
+  @override
+  Widget build(BuildContext context) {
+    final left = Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        ?selector,
+        if (selector != null && exit != null) SizedBox(width: 8 * scale),
+        ?exit,
+      ],
+    );
+    final right = volume != null && !away
+        ? RepaintBoundary(
+            child: SizedBox(
+              width: 226 * scale,
+              child: KioskVolumeSlider(key: ObjectKey(volume), scale: scale),
+            ),
+          )
+        : const SizedBox.shrink();
+    final controls = AwayLock(
+      away: away,
+      child: AwayDim(
+        away: away,
+        child: KioskTransport(scale: scale, onSkip: onSkip),
+      ),
+    );
+    return LayoutBuilder(
+      builder: (context, box) {
+        final stacked = box.maxWidth < math.max(846 * scale, 590);
+        if (stacked) {
+          return Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              FittedBox(fit: BoxFit.scaleDown, child: controls),
+              SizedBox(
+                height: math.max(48.0, 54 * scale),
+                child: Row(
+                  children: [
+                    left,
+                    const SizedBox(width: 6),
+                    Expanded(
+                      child: Align(
+                        alignment: Alignment.centerRight,
+                        child: right,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          );
+        }
+        return SizedBox(
+          height: 108 * scale,
+          child: Padding(
+            padding: EdgeInsets.only(bottom: 10 * scale),
+            child: Row(
+              children: [
+                Expanded(
+                  child: Align(alignment: Alignment.centerLeft, child: left),
+                ),
+                controls,
+                Expanded(
+                  child: Align(alignment: Alignment.centerRight, child: right),
+                ),
+              ],
+            ),
+          ),
+        );
+      },
+    );
+  }
+}
+
+class _Centre extends ConsumerWidget {
+  const _Centre({
+    required this.track,
+    required this.coverUrl,
+    required this.direction,
+    required this.scale,
+    required this.wide,
+    required this.meters,
+    required this.live,
+    required this.onTap,
+  });
+
+  final _TrackView? track;
+  final String? coverUrl;
+  final int direction;
+  final double scale;
+  final bool wide;
+  final MeterStyle? meters;
+  final bool live;
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final current = track;
+    final lines = current == null ? null : _trackLines(ref, current);
+    final physical =
+        MediaQuery.sizeOf(context) * MediaQuery.devicePixelRatioOf(context);
+    final local = ref.watch(localDisplayKioskProvider);
+    final large =
+        local && physical.width.round() * physical.height.round() > 1920 * 1080;
+    final slow = View.of(context).display.refreshRate;
+    final style = meters;
+    return LayoutBuilder(
+      builder: (context, box) {
+        final beside = wide && style == null;
+        final text = lines == null
+            ? const SizedBox.shrink()
+            : KioskTrackText(
+                lines: lines,
+                scale: scale,
+                centred: !beside,
+                compact: style != null,
+              );
+        if (style != null) {
+          return Column(
+            children: [
+              Expanded(
+                child: GestureDetector(
+                  behavior: HitTestBehavior.opaque,
+                  onTap: onTap,
+                  child: Center(
+                    child: FractionallySizedBox(
+                      widthFactor: !wide
+                          ? 1
+                          : style.wantsSpectrum
+                          ? 0.76
+                          : 0.85,
+                      heightFactor: 1,
+                      child: LevelMeters(
+                        style: style,
+                        active: live,
+                        maxFrameRate: large || (slow > 0 && slow <= 31)
+                            ? 15
+                            : 60,
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+              ConstrainedBox(
+                constraints: BoxConstraints(
+                  maxHeight: box.maxHeight * (wide ? 0.56 : 0.46),
+                ),
+                child: text,
+              ),
+            ],
+          );
+        }
+        if (current == null) {
+          return const Center(child: CircularProgressIndicator());
+        }
+        Widget cover(double side) => GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: onTap,
+          child: KioskCoverFlow(
+            trackId: current.id,
+            imageUrl: coverUrl,
+            size: math.max(1, side),
+            direction: direction,
+            confined: large,
+          ),
+        );
+        if (beside) {
+          final side = math.min(
+            box.maxHeight - 10 * scale,
+            box.maxWidth * 0.43,
+          );
+          return Row(
+            children: [
+              cover(side),
+              SizedBox(width: 36 * scale),
+              Expanded(child: text),
+            ],
+          );
+        }
         return Column(
           children: [
             Expanded(
               child: LayoutBuilder(
-                builder: (context, box) => Center(
-                  child: cover(
-                    math.max(0.0, math.min(box.maxWidth, box.maxHeight)),
-                  ),
-                ),
+                builder: (context, space) =>
+                    Center(child: cover(space.biggest.shortestSide)),
               ),
             ),
-            SizedBox(height: s(24)),
-            KioskEyebrow(scale: scale),
-            SizedBox(height: s(12)),
-            KioskTrackText(
-              lines: lines,
-              scale: scale * 0.86,
-              centred: true,
-              slideTogether: useWipe,
+            ConstrainedBox(
+              constraints: BoxConstraints(maxHeight: box.maxHeight * 0.48),
+              child: text,
             ),
-            SizedBox(height: s(22)),
-            progress,
-            SizedBox(height: s(6)),
-            controls(),
           ],
         );
-
-      case _Layout.side:
-        return LayoutBuilder(
-          builder: (context, constraints) {
-            final gap = s(48);
-            final art = math.max(
-              0.0,
-              math.min(constraints.maxHeight, constraints.maxWidth * 0.46),
-            );
-            final column = math.max(0.0, constraints.maxWidth - art - gap);
-            return Center(
-              child: SizedBox(
-                height: art,
-                child: Row(
-                  children: [
-                    cover(art),
-                    SizedBox(width: gap),
-                    SizedBox(
-                      width: column,
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: [
-                          KioskEyebrow(scale: scale),
-                          Expanded(
-                            child: KioskTrackText(
-                              lines: lines,
-                              scale: scale,
-                              landscapeWidth: column,
-                              slideTogether: useWipe,
-                            ),
-                          ),
-                          progress,
-                          SizedBox(height: s(6)),
-                          controls(),
-                        ],
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            );
-          },
-        );
-    }
+      },
+    );
   }
 }
 
@@ -1148,15 +817,22 @@ KioskTrackLines _trackLines(WidgetRef ref, _TrackView track) {
   final album = track.album?.trim();
   final artist = track.artist?.trim();
   return KioskTrackLines(
-    trackId: track.id,
     title: track.title,
     artist: artist == null || artist.isEmpty ? null : artist,
     album: album == null || album.isEmpty
         ? null
         : (track.year != null ? '$album · ${track.year}' : album),
     stream: _stream(ref, sourceId),
-    // The tile shows where the player's badge would.
-    source: sourceBadgeVisible(ref, track.id) ? sourceId : null,
+    source:
+        sourceId != null &&
+            ref.watch(
+              sourceDisplayInfoProvider.select((sources) {
+                final info = sources[sourceId];
+                return info?.icon != null || info?.icons != null;
+              }),
+            )
+        ? sourceId
+        : null,
   );
 }
 
@@ -1177,179 +853,15 @@ String? _stream(WidgetRef ref, String? sourceId) {
   return line.isEmpty ? null : line;
 }
 
-/// The meters in place of the cover, across the screen, with the track,
-/// the progress and the controls at their foot. A tap on the meters moves to
-/// the next style, and past the last back to the cover.
-class _MetersView extends ConsumerWidget {
-  final _TrackView track;
-  final MeterStyle style;
-  final _Layout layout;
-  final double scale;
-
-  /// The server is away: the controls take no input.
-  final bool away;
-
-  /// Skips a track, +1 next or -1 previous.
-  final ValueChanged<int> onSkip;
-  final VoidCallback onTap;
-
-  const _MetersView({
-    required this.track,
-    required this.style,
-    required this.layout,
-    required this.scale,
-    required this.away,
-    required this.onSkip,
-    required this.onTap,
-  });
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    double s(double v) => v * scale;
-    final fill = layout == _Layout.fill;
-    // A Pi 4 draws a 4K screen at about 30 frames a second: past 1080p on
-    // its own display the needles step at most 30 times a second.
-    final pixels =
-        MediaQuery.sizeOf(context) * MediaQuery.devicePixelRatioOf(context);
-    final local = ref.watch(localDisplayKioskProvider);
-    final count = pixels.width.round() * pixels.height.round();
-    return Column(
-      children: [
-        Expanded(
-          child: GestureDetector(
-            behavior: HitTestBehavior.opaque,
-            onTap: onTap,
-            child: LevelMeters(
-              style: style,
-              maxFrameRate: local && count > 1920 * 1080 ? 30 : 60,
-            ),
-          ),
-        ),
-        SizedBox(height: s(14)),
-        KioskTrackText(
-          lines: _trackLines(ref, track),
-          scale: switch (layout) {
-            _Layout.fill => s(1.5),
-            _Layout.stack => s(1.1),
-            _Layout.side => s(1.3),
-          },
-          centred: true,
-          compact: true,
-          slideTogether: local && count > 1920 * 1080,
-        ),
-        SizedBox(height: s(12)),
-        KioskProgressBar(
-          durationMs: ref.watch(nowPlayingDurationMsProvider),
-          scale: fill ? math.max(scale * 0.8, 0.62) : scale,
-        ),
-        SizedBox(height: s(4)),
-        AwayLock(
-          away: away,
-          child: FittedBox(
-            fit: BoxFit.scaleDown,
-            child: KioskTransport(
-              scale: fill ? math.max(scale * 0.9, 0.6) : scale,
-              onSkip: onSkip,
-            ),
-          ),
-        ),
-      ],
-    );
-  }
-}
-
-/// The cover over the whole screen in three zones: shaded behind the header,
-/// left alone through the middle, then darkening steadily from just above
-/// the track down over the controls to the foot. Fixed, not
-/// fitted to the cover: black over a dark cover changes little, and a pale
-/// one gets the contrast it needs.
-class _FillArt extends StatelessWidget {
-  final String trackId;
-  final String? imageUrl;
-
-  final ValueNotifier<double?> infoHeight;
-  final double bottomInset;
-  final double screenHeight;
-
-  const _FillArt({
-    required this.trackId,
-    required this.imageUrl,
-    required this.infoHeight,
-    required this.bottomInset,
-    required this.screenHeight,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return Stack(
-      fit: StackFit.expand,
-      children: [
-        KioskCoverFill(trackId: trackId, imageUrl: imageUrl),
-        // SizeTransition already moves the controls over several frames.
-        // Only the shade follows those measurements.
-        ValueListenableBuilder<double?>(
-          valueListenable: infoHeight,
-          builder: (context, height, _) {
-            final top =
-                (height == null
-                        ? 0.42
-                        : 1 - (height + bottomInset) / screenHeight)
-                    .clamp(0.24, 0.9);
-            final start = top - 0.08;
-            final headerEnd = math.min(0.26, start - 0.02);
-            return DecoratedBox(
-              decoration: BoxDecoration(
-                gradient: LinearGradient(
-                  begin: Alignment.topCenter,
-                  end: Alignment.bottomCenter,
-                  colors: const [
-                    Color(0xBB080808),
-                    Color(0xAA080808),
-                    Color(0x00080808),
-                    Color(0x00080808),
-                    Color(0xBB080808),
-                    Color(0xBF080808),
-                    Color(0xE6080808),
-                  ],
-                  stops: [
-                    0.0,
-                    0.11,
-                    headerEnd,
-                    start,
-                    top,
-                    top + (1 - top) * 0.45,
-                    1.0,
-                  ],
-                ),
-              ),
-            );
-          },
-        ),
-      ],
-    );
-  }
-}
-
 /// The time over the date, at the header's far end.
 class _TimeAndDate extends ConsumerWidget {
   final double scale;
 
-  /// On a small screen: the date nearer the time's size, so it still reads.
-  final bool compact;
-
-  /// A hairline of shade under the figures, as polish over a cover.
-  final bool shadowed;
-
-  const _TimeAndDate({
-    required this.scale,
-    this.compact = false,
-    this.shadowed = false,
-  });
+  const _TimeAndDate({required this.scale});
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     double s(double v) => v * scale;
-    final shadows = shadowed ? kioskTextPolish : null;
     final date = ref.watch(displayDateFormatProvider);
     return KioskClock(
       builder: (context, now) => Column(
@@ -1358,25 +870,21 @@ class _TimeAndDate extends ConsumerWidget {
         children: [
           Text(
             KioskClock.time(context, now),
-            style:
-                KalinkaFonts.sans(
-                  fontSize: s(30),
-                  fontWeight: FontWeight.w500,
-                  color: KalinkaColors.textPrimary,
-                  height: 1.1,
-                ).copyWith(
-                  fontFeatures: const [FontFeature.tabularFigures()],
-                  shadows: shadows,
-                ),
+            style: KalinkaFonts.sans(
+              fontSize: s(30),
+              fontWeight: FontWeight.w500,
+              color: KalinkaColors.textPrimary,
+              height: 1.1,
+            ).copyWith(fontFeatures: const [FontFeature.tabularFigures()]),
           ),
           SizedBox(height: s(3)),
           Text(
             date.format(now, compact: true),
             style: KalinkaFonts.sans(
-              fontSize: s(compact ? 17 : 14),
+              fontSize: s(14),
               color: KalinkaColors.textPrimary.withValues(alpha: 0.76),
               height: 1.2,
-            ).copyWith(shadows: shadows),
+            ),
           ),
         ],
       ),
@@ -1384,134 +892,17 @@ class _TimeAndDate extends ConsumerWidget {
   }
 }
 
-/// Nothing playing: a clock, and what the display is waiting for.
 class _StandbyView extends ConsumerWidget {
+  const _StandbyView({required this.scale});
   final double scale;
-
-  const _StandbyView({super.key, required this.scale});
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     double s(double v) => v * scale;
     final connected =
         ref.watch(connectionStateProvider) == ConnectionStatus.connected;
-    final serverName = ref.watch(
-      connectionSettingsProvider.select((s) => s.name),
-    );
-
+    final error = connected ? ref.watch(playbackErrorMessageProvider) : null;
     final date = ref.watch(displayDateFormatProvider);
-    final error = ref.watch(playbackErrorMessageProvider);
-    final failed = connected && error != null;
-    final String headline;
-    final String hint;
-    if (failed) {
-      headline = 'Playback error';
-      hint = error;
-    } else if (connected) {
-      headline = 'Ready to play';
-      hint = 'Choose music in the Kalinka app to play here.';
-    } else {
-      // Usually the server is still starting, so this must not read as a fault.
-      headline = 'Preparing…';
-      hint = 'Waiting for $serverName. This screen picks up by itself.';
-    }
-
-    return Center(
-      child: KioskClock(
-        builder: (context, now) => Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            // Keep even a 12-hour clock on one line on small displays,
-            // leaving room for the reason and Resume below it.
-            FittedBox(
-              fit: BoxFit.scaleDown,
-              child: Text(
-                KioskClock.time(context, now),
-                style: KalinkaFonts.display(
-                  fontSize: s(104),
-                  color: KalinkaColors.frost,
-                  height: 1,
-                ),
-              ),
-            ),
-            SizedBox(height: s(14)),
-            Text(
-              date.format(now, compact: false),
-              style: KalinkaFonts.sans(
-                fontSize: s(19),
-                color: KalinkaColors.textPrimary.withValues(alpha: 0.78),
-              ),
-            ),
-            SizedBox(height: s(44)),
-            if (failed)
-              Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Icon(
-                    Icons.warning_rounded,
-                    size: math.max(22, s(26)),
-                    color: KalinkaColors.statusError,
-                  ),
-                  SizedBox(width: math.max(8, s(10))),
-                  Flexible(
-                    child: Text(
-                      headline,
-                      style: KalinkaFonts.sans(
-                        fontSize: math.max(18, s(22)),
-                        fontWeight: FontWeight.w600,
-                        color: KalinkaColors.statusError,
-                      ),
-                    ),
-                  ),
-                ],
-              )
-            else
-              Text(
-                headline,
-                style: KalinkaFonts.sans(
-                  fontSize: s(19),
-                  fontWeight: FontWeight.w500,
-                  color: KalinkaColors.textPrimary,
-                ),
-              ),
-            SizedBox(height: failed ? math.max(6, s(8)) : s(6)),
-            Flexible(
-              child: SingleChildScrollView(
-                primary: false,
-                child: ConstrainedBox(
-                  constraints: BoxConstraints(maxWidth: s(540)),
-                  child: Text(
-                    hint,
-                    textAlign: TextAlign.center,
-                    style: KalinkaFonts.sans(
-                      fontSize: failed ? math.max(15, s(18)) : s(15),
-                      color: failed
-                          ? KalinkaColors.textPrimary
-                          : KalinkaColors.textSecondary,
-                    ),
-                  ),
-                ),
-              ),
-            ),
-            if (connected) _ResumeButton(scale: scale, failed: failed),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-/// Stopped with the queue still there: start it over once it has run out,
-/// otherwise carry on from where it stopped.
-class _ResumeButton extends ConsumerWidget {
-  final double scale;
-  final bool failed;
-
-  const _ResumeButton({required this.scale, required this.failed});
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    double s(double v) => v * scale;
     final queue = ref.watch(
       playQueueStateStoreProvider.select(
         (s) => (
@@ -1521,67 +912,137 @@ class _ResumeButton extends ConsumerWidget {
         ),
       ),
     );
-    if (queue.exclusive || queue.length == 0) return const SizedBox.shrink();
-    final finished = !failed && queue.index >= queue.length - 1;
-    final api = ref.read(kalinkaWsApiProvider);
-
-    return Padding(
-      padding: EdgeInsets.only(top: s(28)),
-      child: Material(
-        color: Colors.white.withValues(alpha: 0.08),
-        shape: StadiumBorder(
-          side: BorderSide(color: Colors.white.withValues(alpha: 0.28)),
-        ),
-        clipBehavior: Clip.antiAlias,
-        child: InkWell(
-          mouseCursor: WidgetStateMouseCursor.clickable,
-          onTap: () => api.sendQueueCommand(
-            finished
-                ? const QueueCommand.play(index: 0)
-                : const QueueCommand.play(),
-          ),
-          child: Padding(
-            padding: EdgeInsets.symmetric(horizontal: s(26), vertical: s(14)),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Icon(
-                  finished ? Icons.replay_rounded : Icons.play_arrow_rounded,
-                  size: s(24),
-                  color: KalinkaColors.textPrimary,
-                ),
-                SizedBox(width: s(10)),
-                Text(
-                  finished ? 'Play again' : 'Resume',
-                  style: KalinkaFonts.sans(
-                    fontSize: s(17),
-                    fontWeight: FontWeight.w500,
-                    color: KalinkaColors.textPrimary,
+    final resume = connected && !queue.exclusive && queue.length > 0;
+    final finished = error == null && queue.index >= queue.length - 1;
+    final hint = !connected
+        ? 'Waiting for ${ref.watch(connectionSettingsProvider.select((s) => s.name))}. This screen picks up by itself.'
+        : error ??
+              (resume
+                  ? 'Or choose music in the Kalinka app'
+                  : 'Choose music in the Kalinka app');
+    return LayoutBuilder(
+      builder: (context, box) {
+        final width = box.maxWidth;
+        return Center(
+          child: FittedBox(
+            fit: BoxFit.scaleDown,
+            child: SizedBox(
+              width: width,
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  RepaintBoundary(
+                    child: KioskClock(
+                      builder: (context, now) => Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          FittedBox(
+                            fit: BoxFit.scaleDown,
+                            child: Text(
+                              KioskClock.time(context, now),
+                              style: KalinkaFonts.display(
+                                fontSize: s(178),
+                                height: 1.08,
+                                color: KalinkaColors.frost,
+                              ),
+                            ),
+                          ),
+                          SizedBox(height: s(20)),
+                          FittedBox(
+                            fit: BoxFit.scaleDown,
+                            child: Text(
+                              date.format(now, compact: false),
+                              style: KalinkaFonts.sans(
+                                fontSize: s(28),
+                                color: KalinkaColors.textPrimary.withValues(
+                                  alpha: 0.82,
+                                ),
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
                   ),
-                ),
-              ],
+                  SizedBox(height: s(error == null ? 54 : 24)),
+                  if (!connected || error != null) ...[
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        if (error != null) ...[
+                          Icon(
+                            Icons.warning_rounded,
+                            size: s(24),
+                            color: KalinkaColors.statusError,
+                          ),
+                          SizedBox(width: s(8)),
+                        ],
+                        Flexible(
+                          child: Text(
+                            connected ? 'Playback error' : 'Preparing…',
+                            style: KalinkaFonts.sans(
+                              fontSize: s(22),
+                              fontWeight: FontWeight.w600,
+                              color: error == null
+                                  ? KalinkaColors.textPrimary
+                                  : KalinkaColors.statusError,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                    SizedBox(height: s(10)),
+                  ],
+                  if (resume)
+                    Padding(
+                      padding: EdgeInsets.only(bottom: s(16)),
+                      child: OutlinedButton.icon(
+                        style: OutlinedButton.styleFrom(
+                          minimumSize: Size(s(236), math.max(48.0, s(68))),
+                          foregroundColor: KalinkaColors.textPrimary,
+                          side: BorderSide(
+                            color: KalinkaColors.accentTint,
+                            width: math.max(1.0, scale),
+                          ),
+                          textStyle: KalinkaFonts.sans(
+                            fontSize: s(24),
+                            fontWeight: FontWeight.w500,
+                          ),
+                        ),
+                        onPressed: () => ref
+                            .read(kalinkaWsApiProvider)
+                            .sendQueueCommand(
+                              finished
+                                  ? const QueueCommand.play(index: 0)
+                                  : const QueueCommand.play(),
+                            ),
+                        icon: Icon(Icons.play_arrow_rounded, size: s(32)),
+                        label: const Text('Resume'),
+                      ),
+                    ),
+                  ConstrainedBox(
+                    constraints: BoxConstraints(maxWidth: s(620)),
+                    child: Text(
+                      hint,
+                      textAlign: TextAlign.center,
+                      style: KalinkaFonts.sans(
+                        fontSize: math.max(14.0, s(19)),
+                        color: KalinkaColors.textPrimary.withValues(alpha: 0.8),
+                      ),
+                    ),
+                  ),
+                  SizedBox(height: s(38)),
+                ],
+              ),
             ),
           ),
-        ),
-      ),
+        );
+      },
     );
   }
 }
 
-/// Steps Now Playing from the cover through each meter style the server can
-/// feed and back to the cover, as a tap on the cover or the meters does,
-/// where a remote's arrows and OK reach it. On screen all session, so
-/// neutral: while meters show, its ring is lit rather than tinted.
 class _MetersButton extends StatelessWidget {
-  final double scale;
-
-  /// The meters showing, or null over the cover.
-  final MeterStyle? showing;
-
-  /// What a press shows next, null being the cover.
-  final MeterStyle? next;
-  final VoidCallback onTap;
-
   const _MetersButton({
     required this.scale,
     required this.showing,
@@ -1589,90 +1050,60 @@ class _MetersButton extends StatelessWidget {
     required this.onTap,
   });
 
+  final double scale;
+  final MeterStyle? showing;
+  final MeterStyle? next;
+  final VoidCallback onTap;
+
   @override
-  Widget build(BuildContext context) {
-    final showing = this.showing;
-    final next = this.next;
-    final textGrowth = MediaQuery.textScalerOf(context).scale(16) / 16;
-    final diameter = math.max(48 * scale, 44.0) * textGrowth;
-    return Semantics(
-      container: true,
-      label: showing == null ? 'Meters' : 'Meters: ${showing.label}',
-      hint: next == null ? 'Shows the cover' : 'Shows ${next.label}',
-      button: true,
+  Widget build(BuildContext context) => Semantics(
+    container: true,
+    button: true,
+    excludeSemantics: true,
+    onTap: onTap,
+    label: showing == null ? 'Meters' : 'Meters: ${showing!.label}',
+    hint: next == null ? 'Shows the cover' : 'Shows ${next!.label}',
+    child: TransportButton(
+      key: const ValueKey('kiosk-meters'),
+      hitDiameter: math.max(48, 48 * scale),
       onTap: onTap,
-      excludeSemantics: true,
-      child: DecoratedBox(
-        key: const ValueKey('kiosk-meters'),
-        position: DecorationPosition.foreground,
-        decoration: BoxDecoration(
-          shape: BoxShape.circle,
-          border: Border.all(
-            color: KalinkaColors.textPrimary.withValues(
-              alpha: showing == null ? 0.14 : 0.7,
-            ),
-          ),
-        ),
-        child: TransportButton(
-          hitDiameter: diameter,
-          background: Colors.black.withValues(alpha: 0.36),
-          onTap: onTap,
-          child: Icon(
-            Icons.speed_rounded,
-            size: diameter * 0.54,
-            color: KalinkaColors.textPrimary,
-          ),
-        ),
+      child: Icon(
+        Icons.graphic_eq_rounded,
+        size: math.max(22, 30 * scale),
+        color: KalinkaColors.textPrimary,
       ),
-    );
-  }
+    ),
+  );
 }
 
-/// The way back to the full app, for a display opened from it: a round
-/// button the height of the output pill beside it, and never smaller than a
-/// fingertip however far the layout scales down. Grows with the system's
-/// text size, as the clock beside it does.
 class _ExitButton extends StatelessWidget {
-  final double scale;
-  final VoidCallback onTap;
-  final bool home;
-
   const _ExitButton({
     required this.scale,
     required this.onTap,
     required this.home,
   });
-
-  /// The smallest a touch target should be, in logical pixels.
-  static const _minTarget = 44.0;
+  final double scale;
+  final VoidCallback onTap;
+  final bool home;
 
   @override
   Widget build(BuildContext context) {
-    final textGrowth = MediaQuery.textScalerOf(context).scale(16) / 16;
-    final diameter = math.max(48 * scale, home ? 48 : _minTarget) * textGrowth;
+    final diameter =
+        math.max(48.0, 48 * scale) *
+        (MediaQuery.textScalerOf(context).scale(16) / 16).clamp(1.0, 1.5);
     return Semantics(
       container: true,
       label: home ? 'Home' : 'Leave the now-playing display',
       button: true,
       onTap: onTap,
       excludeSemantics: true,
-      child: DecoratedBox(
-        position: DecorationPosition.foreground,
-        decoration: BoxDecoration(
-          shape: BoxShape.circle,
-          border: Border.all(
-            color: KalinkaColors.textPrimary.withValues(alpha: 0.14),
-          ),
-        ),
-        child: TransportButton(
-          hitDiameter: diameter,
-          background: Colors.black.withValues(alpha: 0.36),
-          onTap: onTap,
-          child: Icon(
-            home ? Icons.home_outlined : Icons.fullscreen_exit_rounded,
-            size: diameter * 0.58,
-            color: KalinkaColors.textPrimary,
-          ),
+      child: TransportButton(
+        hitDiameter: diameter,
+        onTap: onTap,
+        child: Icon(
+          home ? Icons.home_outlined : Icons.fullscreen_exit_rounded,
+          size: diameter * 0.62,
+          color: KalinkaColors.textPrimary,
         ),
       ),
     );
