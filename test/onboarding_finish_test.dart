@@ -88,10 +88,13 @@ class _Server extends FakeProxy {
 }
 
 class _Restart extends RestartNotifier {
-  _Restart(this.calls, {this.fails = false});
+  _Restart(this.calls, {this.fails = false, this.waits = false});
 
   final List<String> calls;
   final bool fails;
+
+  /// Still waiting for the server when the user dismisses.
+  final bool waits;
 
   @override
   RestartState build() => const RestartState();
@@ -99,7 +102,9 @@ class _Restart extends RestartNotifier {
   @override
   Future<void> executeRestart() async {
     calls.add('restart');
-    state = fails
+    state = waits
+        ? const RestartState(isRestarting: true)
+        : fails
         ? const RestartState(
             isRestarting: true,
             error: 'Server did not come back after restart.',
@@ -116,6 +121,7 @@ Future<void> _start(
   required _Server server,
   String? ownId,
   bool restartFails = false,
+  bool restartWaits = false,
 }) async {
   final prefs = await boxPrefs({
     OobeResumeNotifier.sharedPref: jsonEncode({
@@ -145,7 +151,7 @@ Future<void> _start(
               ),
       ),
       restartProvider.overrideWith(
-        () => _Restart(server.calls, fails: restartFails),
+        () => _Restart(server.calls, fails: restartFails, waits: restartWaits),
       ),
     ],
   );
@@ -350,6 +356,80 @@ void main() {
 
     expect(calls, ['pin r-local', 'restart', 'unpin', 'restart', 'unpin']);
     expect(server.renderers.where((r) => r.selected), isEmpty);
+  });
+
+  testWidgets('keeps the pin when the user leaves while the server '
+      'restarts', (tester) async {
+    final calls = <String>[];
+    final server = _Server([_local, _other], calls);
+
+    await _start(
+      tester,
+      shown: const RendererListState(renderers: [_local, _other], loaded: true),
+      server: server,
+      restartWaits: true,
+    );
+    await tester.tap(find.text('Dismiss'));
+    await tester.pumpAndSettle();
+
+    expect(calls, ['pin r-local', 'restart']);
+    expect(server.renderers.where((r) => r.selected).map((r) => r.rendererId), [
+      'r-local',
+    ]);
+  });
+
+  testWidgets('sends no unpin for a pin the server refused when the restart '
+      'fails', (tester) async {
+    final calls = <String>[];
+    final server = _Server([_local, _other], calls)
+      ..refusal = const RendererSwitchException('Couldn’t switch output')
+      ..afterRefusal = [_local, _other];
+
+    await _failSetup(
+      tester,
+      shown: const RendererListState(renderers: [_local, _other], loaded: true),
+      server: server,
+    );
+
+    expect(calls, ['pin r-local', 'restart']);
+  });
+
+  testWidgets('keeps the output the user picked after an unpin failed', (
+    tester,
+  ) async {
+    final calls = <String>[];
+    final server = _Server([_local, _other], calls);
+
+    await _start(
+      tester,
+      shown: const RendererListState(renderers: [_local, _other], loaded: true),
+      server: server,
+      restartFails: true,
+    );
+    server
+      ..refusal = TimeoutException('unpin')
+      ..afterRefusal = server.renderers;
+    await tester.tap(find.text('Dismiss'));
+    await tester.pumpAndSettle();
+
+    // What a tap on Audio output does.
+    final container = ProviderScope.containerOf(
+      tester.element(find.byType(OnboardingScreen)),
+    );
+    await container.read(rendererListProvider.notifier).select('r-rpi4');
+    await tester.pumpAndSettle();
+
+    await tester.ensureVisible(find.text('Start listening'));
+    await tester.tap(find.text('Start listening'));
+    await tester.pump();
+    await tester.pump();
+    await tester.tap(find.text('Dismiss'));
+    await tester.pumpAndSettle();
+
+    expect(calls, ['pin r-local', 'restart', 'unpin', 'pin r-rpi4', 'restart']);
+    expect(server.renderers.where((r) => r.selected).map((r) => r.rendererId), [
+      'r-rpi4',
+    ]);
   });
 
   testWidgets('keeps a pin the user made when the restart fails', (

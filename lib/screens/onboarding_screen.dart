@@ -171,6 +171,10 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
   // The output Start pinned, unpinned again if setup does not finish.
   String? _startPin;
 
+  // The last restart reported an error. Dismiss clears the restart's state,
+  // so this is what tells a failure from leaving while the server restarts.
+  bool _restartFailed = false;
+
   int _setupRead = 0;
 
   bool get _editingSetup =>
@@ -461,6 +465,7 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
     _attachModuleTitle = chosen?.title ?? '';
     _attachRendererId = shown?.rendererId;
 
+    _restartFailed = false;
     setState(() => _restartOverlayOpen = true);
     ref.read(restartProvider.notifier).executeRestart();
   }
@@ -511,8 +516,9 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
     setState(() => _restartOverlayOpen = false);
     final commit = _commitFuture;
     if (commit == null) {
-      // Restart failed — stay in the wizard.
-      await _releaseStartPin();
+      // Stay in the wizard. Dismissed mid-restart, the server still comes
+      // back with the pin, so only a failed restart gives it up.
+      if (_restartFailed) await _releaseStartPin();
       return;
     }
     // The overlay's auto-dismiss can fire while the prefs writes are still
@@ -526,7 +532,16 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
   /// Unpins the output Start pinned. Holds Start meanwhile, so another Start
   /// cannot pin before the unpin lands.
   Future<void> _releaseStartPin() async {
-    if (_startPin == null) return;
+    final pin = _startPin;
+    if (pin == null) return;
+    // Not ours any more: the server refused it, or the user has since picked
+    // an output. An empty list says nothing, so the unpin is still sent.
+    final listed = ref.read(rendererListProvider).renderers;
+    if (listed.isNotEmpty &&
+        !listed.any((r) => r.rendererId == pin && r.selected)) {
+      _startPin = null;
+      return;
+    }
     setState(() => _starting = true);
     try {
       await ref.read(rendererListProvider.notifier).unpin();
@@ -548,6 +563,7 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
         ref.watch(soundcardChangeProvider(run.box)) != SoundcardStep.idle &&
         ref.read(soundcardChangeProvider(run.box).notifier).restarted;
     ref.listen(restartProvider, (prev, next) {
+      if (next.error != null) _restartFailed = true;
       if (next.isDone && prev?.isDone != true && _commitFuture == null) {
         // A failed write is benign — the wizard would simply run again on
         // the next launch — so log and still let the user into the app.
