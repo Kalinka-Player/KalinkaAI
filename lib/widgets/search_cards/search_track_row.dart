@@ -546,7 +546,9 @@ class _SearchTrackRowState extends ConsumerState<SearchTrackRow>
     );
     void activate() {
       if (selectionMode) {
-        ref.read(selectionStateProvider.notifier).toggle(widget.item.id);
+        ref
+            .read(selectionStateProvider.notifier)
+            .toggle(widget.item.id, track: widget.item.track);
       } else {
         _playTrack();
       }
@@ -561,7 +563,7 @@ class _SearchTrackRowState extends ConsumerState<SearchTrackRow>
             ? null
             : () => ref
                   .read(selectionStateProvider.notifier)
-                  .enterSelectionMode(widget.item.id),
+                  .enterSelectionMode(widget.item.id, track: widget.item.track),
         child: GestureDetector(
           onTap: activate,
           onLongPressStart: selectionMode
@@ -569,7 +571,10 @@ class _SearchTrackRowState extends ConsumerState<SearchTrackRow>
               : (_) => startLongPressRing(
                   () => ref
                       .read(selectionStateProvider.notifier)
-                      .enterSelectionMode(widget.item.id),
+                      .enterSelectionMode(
+                        widget.item.id,
+                        track: widget.item.track,
+                      ),
                 ),
           onLongPressEnd: selectionMode ? null : (_) => cancelLongPressRing(),
           onLongPressCancel: selectionMode ? null : cancelLongPressRing,
@@ -666,7 +671,7 @@ class _SearchTrackRowState extends ConsumerState<SearchTrackRow>
           ? null
           : () => ref
                 .read(selectionStateProvider.notifier)
-                .enterSelectionMode(widget.item.id),
+                .enterSelectionMode(widget.item.id, track: widget.item.track),
       onHoldChanged: remoteHoldRing,
       child: highlighted,
     );

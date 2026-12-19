@@ -489,6 +489,13 @@ class Track {
   /// servers and sources that do not tell them apart omit it.
   final AlbumImage? image;
 
+  /// Where the server keeps the track's file, as its source names it: a path
+  /// on the server or a share's URL. Null for a track that is not a file.
+  final String? filePath;
+
+  /// The folder page that lists the file, where its source has one.
+  final String? folderId;
+
   /// The cover to show for this track: its own, with its album's filling
   /// any size it lacks.
   AlbumImage? get artwork {
@@ -520,6 +527,8 @@ class Track {
     this.sampleRate,
     this.bitsPerSample,
     this.image,
+    this.filePath,
+    this.folderId,
   });
 
   factory Track.fromJson(Map<String, dynamic> json) => Track(
@@ -539,6 +548,8 @@ class Track {
     sampleRate: _positiveInt(json["sample_rate"]),
     bitsPerSample: _positiveInt(json["bits_per_sample"]),
     image: json["image"] == null ? null : AlbumImage.fromJson(json["image"]),
+    filePath: _nonEmpty(json["file_path"]),
+    folderId: _nonEmpty(json["folder_id"]),
   );
 
   Map<String, dynamic> toJson() => {
@@ -556,6 +567,8 @@ class Track {
     if (sampleRate != null) "sample_rate": sampleRate,
     if (bitsPerSample != null) "bits_per_sample": bitsPerSample,
     if (image != null) "image": image!.toJson(),
+    if (filePath != null) "file_path": filePath,
+    if (folderId != null) "folder_id": folderId,
   };
 
   /// Changing [unavailable] also replaces [unavailableReason], so a track
@@ -578,7 +591,12 @@ class Track {
     sampleRate: sampleRate,
     bitsPerSample: bitsPerSample,
     image: image,
+    filePath: filePath,
+    folderId: folderId,
   );
+
+  static String? _nonEmpty(Object? value) =>
+      value is String && value.isNotEmpty ? value : null;
 
   /// A count or position a source sends: null where it is absent, not a
   /// number, or not above zero.

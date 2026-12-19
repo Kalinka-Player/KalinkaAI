@@ -13,13 +13,18 @@ import '../utils/play_next.dart';
 import 'scroll_edge_fade.dart';
 import 'search/add_to_collection_sheet.dart';
 import 'search_cards/action_pill_button.dart';
+import 'search_cards/browse_navigation_scope.dart';
+import 'track_file_sheet.dart';
 
 /// What the batch bar offers, in its order.
 enum _Action {
   playAll('Play all', Icons.play_arrow_rounded),
   enqueue('Enqueue', Icons.playlist_add_rounded),
   playNext('Play next', Icons.playlist_play_rounded),
-  collect('Add to collection', Icons.library_add_rounded);
+  collect('Add to collection', Icons.library_add_rounded),
+
+  /// Only for one track, kept as a file on the server.
+  file('Show file', Icons.insert_drive_file_outlined);
 
   const _Action(this.label, this.icon);
   final String label;
@@ -28,7 +33,7 @@ enum _Action {
 
 /// Short of room on a floating bar, these give way behind the chevron, first
 /// to last.
-const _setAside = [_Action.playNext, _Action.collect];
+const _setAside = [_Action.file, _Action.playNext, _Action.collect];
 
 /// Bottom batch bar shown during multi-select mode: what the selection comes
 /// to, with the cross that drops it, beside or over what can be done with it.
@@ -85,6 +90,11 @@ class _MultiSelectBottomBarState extends ConsumerState<MultiSelectBottomBar>
   Widget build(BuildContext context) {
     final selection = ref.watch(selectionStateProvider);
     final ready = selection.count > 0;
+    final file = selection.soleTrack;
+    final available = [
+      for (final action in _Action.values)
+        if (action != _Action.file || file?.filePath != null) action,
+    ];
     final summary = TextSpan(
       style: KalinkaFonts.sans(
         fontSize: KalinkaTypography.baseSize + 1,
@@ -115,6 +125,7 @@ class _MultiSelectBottomBarState extends ConsumerState<MultiSelectBottomBar>
         _Action.enqueue => () => _appendToQueue(selection),
         _Action.playNext => () => _playNext(selection),
         _Action.collect => _saveToCollection,
+        _Action.file => () => _showFile(file!),
       },
     );
 
@@ -137,7 +148,7 @@ class _MultiSelectBottomBarState extends ConsumerState<MultiSelectBottomBar>
         final room = full - _actionsEnd;
 
         final pillWidths = {
-          for (final action in _Action.values)
+          for (final action in available)
             action: ActionPillButton.widthOf(context, action.label),
         };
         double rowWidth(List<_Action> actions, {required bool chevron}) {
@@ -161,26 +172,27 @@ class _MultiSelectBottomBarState extends ConsumerState<MultiSelectBottomBar>
               actions: Row(
                 mainAxisSize: MainAxisSize.min,
                 spacing: _gap,
-                children: [for (final action in _Action.values) button(action)],
+                children: [for (final action in available) button(action)],
               ),
               inline:
                   _widthOf(context, summary) +
                       2 * _gap +
-                      rowWidth(_Action.values, chevron: false) +
+                      rowWidth(available, chevron: false) +
                       _iconWidth <=
                   full,
             ),
           );
         }
 
-        final shown = [..._Action.values];
+        final shown = [...available];
         for (final action in _setAside) {
-          final chevron = shown.length < _Action.values.length;
+          if (!shown.contains(action)) continue;
+          final chevron = shown.length < available.length;
           if (rowWidth(shown, chevron: chevron) <= room) break;
           shown.remove(action);
         }
         final aside = [
-          for (final action in _Action.values)
+          for (final action in available)
             if (!shown.contains(action)) action,
         ];
         final more = _more && aside.isNotEmpty;
@@ -484,6 +496,17 @@ class _MultiSelectBottomBarState extends ConsumerState<MultiSelectBottomBar>
     } catch (e) {
       toast.endQueueActivity('Failed to add: $e', isError: true);
     }
+  }
+
+  /// Shows where the one selected track's file is. The selection has done
+  /// its work once the file is up, as after a queue action.
+  void _showFile(Track track) {
+    final open = browsableOpener(context, ref);
+    final chosen = showTrackFile(context, track);
+    ref.read(selectionStateProvider.notifier).exitSelectionMode();
+    chosen.then((folder) {
+      if (folder != null) open(folder);
+    });
   }
 
   /// Hands the selection to the destination sheet, which is where the

@@ -11,6 +11,7 @@ import 'package:kalinka/providers/connection_settings_provider.dart';
 import 'package:kalinka/providers/kalinka_player_api_provider.dart';
 import 'package:kalinka/providers/selection_state_provider.dart';
 import 'package:kalinka/providers/toast_provider.dart';
+import 'package:kalinka/widgets/search_cards/browse_navigation_scope.dart';
 import 'package:kalinka/widgets/selection_overlay.dart';
 
 import 'support/queue_api.dart';
@@ -20,6 +21,17 @@ const _t1 = 'kalinka:localfiles:track:t1';
 const _t2 = 'kalinka:localfiles:track:t2';
 
 /// A queue standing at [index], so what plays next has a place to go.
+/// Answers for the one folder a track's file is in.
+class _FolderApi extends QueueApi {
+  @override
+  Future<BrowseItem> getMetadata(String id) async => BrowseItem.fromJson({
+    'id': id,
+    'name': 'The Wall',
+    'can_browse': true,
+    'can_add': true,
+  });
+}
+
 class _StillQueue extends PlayQueueStateStore {
   _StillQueue(this.index);
 
@@ -46,11 +58,14 @@ void main() {
     prefs = await SharedPreferences.getInstance();
   });
 
-  /// The bar over a selection of two tracks, as a listing would raise it.
+  /// The bar over a selection of two tracks, as a listing would raise it, or
+  /// over what [select] picks. Pages it opens land in [opened].
   Future<ProviderContainer> openBar(
     WidgetTester tester,
     KalinkaPlayerProxy api, {
     double width = 1000,
+    void Function(SelectionStateNotifier)? select,
+    List<BrowseItem>? opened,
   }) async {
     tester.view.physicalSize = Size(width, 800);
     tester.view.devicePixelRatio = 1.0;
@@ -67,16 +82,20 @@ void main() {
       ],
     );
     addTearDown(container.dispose);
-    container.read(selectionStateProvider.notifier).selectTracks([_t1, _t2]);
+    final selection = container.read(selectionStateProvider.notifier);
+    (select ?? (s) => s.selectTracks([_t1, _t2]))(selection);
 
     await tester.pumpWidget(
       UncontrolledProviderScope(
         container: container,
-        child: const MaterialApp(
+        child: MaterialApp(
           home: Scaffold(
-            body: Align(
-              alignment: Alignment.bottomCenter,
-              child: MultiSelectBottomBar(),
+            body: BrowseNavigationScope(
+              onOpen: (item) => opened?.add(item),
+              child: const Align(
+                alignment: Alignment.bottomCenter,
+                child: MultiSelectBottomBar(),
+              ),
             ),
           ),
         ),
@@ -107,7 +126,70 @@ void main() {
     for (final action in actions) {
       expect(find.text(action), findsOneWidget, reason: action);
     }
+    expect(find.text('Show file'), findsNothing);
     expect(find.byTooltip('More actions'), findsNothing);
+  });
+
+  Track file(String id) => Track(
+    id: id,
+    title: 'In the Flesh?',
+    duration: 200,
+    filePath: '/music/The Wall/01 In the Flesh.flac',
+    folderId: 'kalinka:localfiles:catalog:folder.L211c2lj',
+  );
+
+  testWidgets('one track kept as a file shows the file and opens its folder', (
+    tester,
+  ) async {
+    final opened = <BrowseItem>[];
+    final container = await openBar(
+      tester,
+      _FolderApi(),
+      select: (s) => s.enterSelectionMode(_t1, track: file(_t1)),
+      opened: opened,
+    );
+
+    // Short of room it is the first to go behind the chevron.
+    expect(find.text('Show file'), findsNothing);
+    await tester.tap(find.byTooltip('More actions'));
+    await tester.pumpAndSettle();
+    await tap(tester, 'Show file');
+
+    expect(
+      find.text('/music/The Wall/01 In the Flesh.flac', findRichText: true),
+      findsOneWidget,
+    );
+    expect(container.read(selectionStateProvider).isActive, isFalse);
+
+    await tap(tester, 'Open folder');
+
+    expect(opened.single.name, 'The Wall');
+  });
+
+  testWidgets('Show file is only for one track that is a file', (tester) async {
+    final container = await openBar(
+      tester,
+      QueueApi(),
+      width: 1400,
+      select: (s) => s.enterSelectionMode(
+        _t1,
+        track: Track(id: _t1, title: 'Streamed', duration: 200),
+      ),
+    );
+    expect(find.text('Show file'), findsNothing);
+
+    final selection = container.read(selectionStateProvider.notifier);
+    selection.enterSelectionMode(_t1, track: file(_t1));
+    await tester.pumpAndSettle();
+    expect(find.text('Show file'), findsOneWidget);
+
+    selection.toggle(_t2, track: file(_t2));
+    await tester.pumpAndSettle();
+    expect(find.text('Show file'), findsNothing);
+
+    selection.toggle(_t1);
+    await tester.pumpAndSettle();
+    expect(find.text('Show file'), findsOneWidget);
   });
 
   testWidgets('short of room, a floating bar sets Play next and then Add to '

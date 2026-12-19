@@ -1,4 +1,6 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../data_model/data_model.dart';
 import 'browse_detail_provider.dart';
 
 /// State for multi-select mode in search results.
@@ -8,14 +10,25 @@ class SelectionState {
   final Set<String> selectedContainerIds;
   final Map<String, Set<String>> containerExclusions;
 
+  /// What the rows that took a track said it is, by id. A track taken by
+  /// Select all is known by its id alone.
+  final Map<String, Track> tracks;
+
   const SelectionState({
     this.isActive = false,
     this.selectedIds = const {},
     this.selectedContainerIds = const {},
     this.containerExclusions = const {},
+    this.tracks = const {},
   });
 
   int get count => selectedIds.length + selectedContainerIds.length;
+
+  /// The track, where it is all that is selected and its row said what it is.
+  Track? get soleTrack =>
+      selectedContainerIds.isEmpty && selectedIds.length == 1
+      ? tracks[selectedIds.single]
+      : null;
 
   bool isContainerSelected(String id) => selectedContainerIds.contains(id);
 
@@ -44,12 +57,14 @@ class SelectionState {
     Set<String>? selectedIds,
     Set<String>? selectedContainerIds,
     Map<String, Set<String>>? containerExclusions,
+    Map<String, Track>? tracks,
   }) {
     return SelectionState(
       isActive: isActive ?? this.isActive,
       selectedIds: selectedIds ?? this.selectedIds,
       selectedContainerIds: selectedContainerIds ?? this.selectedContainerIds,
       containerExclusions: containerExclusions ?? this.containerExclusions,
+      tracks: tracks ?? this.tracks,
     );
   }
 }
@@ -60,26 +75,35 @@ class SelectionStateNotifier extends Notifier<SelectionState> {
     return const SelectionState();
   }
 
-  void enterSelectionMode(String id) {
-    state = SelectionState(isActive: true, selectedIds: {id});
+  /// Starts a selection of the track [id], which [track] is where its row
+  /// knows.
+  void enterSelectionMode(String id, {Track? track}) {
+    state = SelectionState(
+      isActive: true,
+      selectedIds: {id},
+      tracks: {id: ?track},
+    );
   }
 
-  void toggle(String id) {
+  void toggle(String id, {Track? track}) {
     if (!state.isActive) {
-      enterSelectionMode(id);
+      enterSelectionMode(id, track: track);
       return;
     }
     final ids = {...state.selectedIds};
+    final tracks = {...state.tracks};
     if (ids.contains(id)) {
       ids.remove(id);
+      tracks.remove(id);
       if (ids.isEmpty && state.selectedContainerIds.isEmpty) {
         state = const SelectionState();
         return;
       }
     } else {
       ids.add(id);
+      if (track != null) tracks[id] = track;
     }
-    state = state.copyWith(selectedIds: ids);
+    state = state.copyWith(selectedIds: ids, tracks: tracks);
   }
 
   void toggleContainer(String containerId) {
