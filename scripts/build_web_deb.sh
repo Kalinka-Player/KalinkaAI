@@ -62,7 +62,12 @@ cp -r build/web/. "$WEB/"
   fi
   # If an old page asks for the app itself, revalidate the page first.
   echo 'if (performance.getEntriesByType("navigation")[0]?.type !== "reload") location.reload();' > main.dart.js
-  cp main.dart.js main.dart.mjs
+  # The old Wasm loader awaits import() and then calls compileStreaming.
+  # Keep the import pending until navigation discards the old document.
+  {
+    cat main.dart.js
+    echo 'await new Promise(() => {});'
+  } > main.dart.mjs
 )
 sed "s/@VERSION@/${VERSION}/" packaging/web/debian/control > "$STAGE/DEBIAN/control"
 
