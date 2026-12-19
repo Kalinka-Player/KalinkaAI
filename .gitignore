@@ -37,3 +37,6 @@ screenshots/
 
 # Internal, local-only planning doc — not for the public repo
 docs/publishing/launch-plan.md
+
+# Python bytecode left by running the kiosk launcher tests
+__pycache__/
