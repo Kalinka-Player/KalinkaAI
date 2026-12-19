@@ -660,6 +660,7 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
         persistConnection: false,
         currentServerHost: null,
         onConnected: _onConnected,
+        scanFirst: true,
         // Re-entering after "Back": preselect nothing, fresh scan.
         key: ValueKey('oobe_discovery_${connection.host}'),
       );

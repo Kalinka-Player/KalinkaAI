@@ -19,12 +19,25 @@ class SwipeToDeleteRow extends StatefulWidget {
   final FutureOr<void> Function()? onPlayNext;
   final bool enabled;
 
+  /// Asked before the row slides away, which it does only on true; until
+  /// then it stays where the swipe left it.
+  final Future<bool> Function()? confirmDelete;
+
+  /// What a screen reader offers for [onDelete].
+  final String deleteLabel;
+
+  /// The surface the row sits on, which slides with it.
+  final Color color;
+
   const SwipeToDeleteRow({
     super.key,
     required this.child,
     required this.onDelete,
     this.onPlayNext,
     this.enabled = true,
+    this.confirmDelete,
+    this.deleteLabel = 'Remove from queue',
+    this.color = KalinkaColors.background,
   });
 
   @override
@@ -226,6 +239,16 @@ class _SwipeToDeleteRowState extends State<SwipeToDeleteRow>
   Future<void> _animateDeleteExit() async {
     if (!widget.enabled || _actionPending) return;
     setState(() => _actionPending = true);
+    final confirm = widget.confirmDelete;
+    if (confirm != null) {
+      final confirmed = await confirm();
+      if (!mounted) return;
+      if (!confirmed) {
+        setState(() => _actionPending = false);
+        _animateSpringSnap(0.0);
+        return;
+      }
+    }
     final reducedMotion = MediaQuery.disableAnimationsOf(context);
     // Phase 1: slide the ENTIRE row (background + icon + content) off-screen
     // to the left using _exitController so no ghost icons linger during collapse.
@@ -307,7 +330,7 @@ class _SwipeToDeleteRowState extends State<SwipeToDeleteRow>
             Transform.translate(
               offset: Offset(_dragOffset, 0),
               child: ColoredBox(
-                color: KalinkaColors.background,
+                color: widget.color,
                 child: IgnorePointer(
                   ignoring: _actionPending,
                   child: widget.child,
@@ -327,7 +350,7 @@ class _SwipeToDeleteRowState extends State<SwipeToDeleteRow>
       child: Semantics(
         customSemanticsActions: canSwipe
             ? {
-                const CustomSemanticsAction(label: 'Remove from queue'):
+                CustomSemanticsAction(label: widget.deleteLabel):
                     _animateDeleteExit,
                 if (widget.onPlayNext != null)
                   const CustomSemanticsAction(label: 'Play next'): _playNext,

@@ -1,9 +1,11 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:kalinka/providers/connection_settings_provider.dart';
 import 'package:kalinka/providers/discovery_provider.dart';
 import 'package:kalinka/providers/discovery_types.dart';
 import 'package:kalinka/widgets/discovery_screen.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 /// Discovery that never scans and finds nothing.
 class NothingFound extends DiscoveryNotifier {
@@ -20,11 +22,17 @@ class NothingFound extends DiscoveryNotifier {
   Future<void> rescan() async {}
 }
 
-/// The server list, faded in, with nothing found on the network.
+/// The servers page, faded in, with nothing saved and nothing found on the
+/// network.
 Future<void> pumpEmptyDiscovery(WidgetTester tester) async {
+  SharedPreferences.setMockInitialValues({});
+  final prefs = await SharedPreferences.getInstance();
   await tester.pumpWidget(
     ProviderScope(
-      overrides: [discoveryProvider.overrideWith(NothingFound.new)],
+      overrides: [
+        sharedPrefsProvider.overrideWithValue(prefs),
+        discoveryProvider.overrideWith(NothingFound.new),
+      ],
       child: MaterialApp(
         home: Scaffold(body: DiscoveryScreen(onClose: () {})),
       ),

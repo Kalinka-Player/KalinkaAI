@@ -33,6 +33,25 @@ void main() {
     ));
   });
 
+  test('an address reads as it would be typed', () {
+    expect(
+      displayServerAddress((scheme: 'http', host: '10.0.0.5', port: 8000)),
+      '10.0.0.5:8000',
+    );
+    expect(
+      displayServerAddress((
+        scheme: 'https',
+        host: 'demo.kalinkaplayer.com',
+        port: 443,
+      )),
+      'demo.kalinkaplayer.com',
+    );
+    expect(
+      displayServerAddress((scheme: 'https', host: 'demo.test', port: 8443)),
+      'demo.test:8443',
+    );
+  });
+
   test('anything else is no server', () {
     for (final value in [
       '',
