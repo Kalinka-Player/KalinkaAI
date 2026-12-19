@@ -3,7 +3,7 @@ import 'wasm_renderer_preference_io.dart'
     as impl;
 
 /// Whether the web app is set to try the WebAssembly (skwasm) renderer.
-/// web/index.html reads the same storage key before the Flutter engine
+/// web/flutter_bootstrap.js reads the same storage key before the Flutter engine
 /// starts, since the renderer is fixed for the lifetime of a page load —
 /// this only reports what was chosen for the load in progress. Always
 /// false off web.

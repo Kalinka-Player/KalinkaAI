@@ -1,6 +1,6 @@
 import 'package:web/web.dart' as web;
 
-/// Read by web/index.html's bootstrap script before `_flutter.loader.load`
+/// Read by web/flutter_bootstrap.js before `_flutter.loader.load`
 /// — keep the key in sync with the one there.
 const _storageKey = 'kalinka.useWasm';
 

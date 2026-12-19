@@ -77,31 +77,17 @@
   <div id="loading" role="progressbar" aria-label="Loading Kalinka">
     <img src="assets/assets/images/kalinka_icon.svg" alt="" width="56" height="56">
   </div>
-  <!-- {{...}} tokens are substituted by `flutter build web`. -->
   <script>
     window.addEventListener(
       "flutter-first-frame",
       () => document.getElementById("loading")?.remove(),
       { once: true },
     );
-    {{flutter_js}}
-    {{flutter_build_config}}
-    // "Use WebAssembly" in Settings → Streamer → Support writes this same
-    // key and reloads — on (the default) lets the loader auto-select WASM +
-    // skwasm where the browser's own WasmGC support probe passes (Chromium
-    // always; Firefox 147+/Safari 26.2+ only because of the allowlist below
-    // — older versions fall back to CanvasKit automatically either way),
-    // "0" pins the classic JS + CanvasKit build below.
-    const useWasm = localStorage.getItem("kalinka.useWasm") !== "0";
-    _flutter.loader.load({
-      config: {
-        // Bundled CanvasKit/skwasm (no CDN — works on LANs without
-        // internet).
-        canvasKitBaseUrl: "canvaskit/",
-        wasmAllowList: { blink: true, webkit: true, gecko: true },
-        ...(useWasm ? {} : { renderer: "canvaskit" }),
-      },
-    });
+    // Older servers let browsers cache this page for hours. Ask for the
+    // current loader even when the browser reuses the page.
+    const bootstrap = document.createElement("script");
+    bootstrap.src = "flutter_bootstrap.js?v=" + Date.now();
+    document.head.appendChild(bootstrap);
   </script>
 </body>
 
