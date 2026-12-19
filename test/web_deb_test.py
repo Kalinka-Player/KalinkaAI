@@ -81,6 +81,8 @@ class WebDebTest(unittest.TestCase):
 
         for name in ("main.dart.js", "main.dart.mjs"):
             self.assertIn("location.reload()", (web / name).read_text())
+        self.assertIn("await new Promise", (web / "main.dart.mjs").read_text())
+        self.assertNotIn("await", (web / "main.dart.js").read_text())
         self.assertEqual((web / "main.dart.wasm").read_text(), "main.dart.wasm")
         self.assertTrue((web / "canvaskit/skwasm.wasm").is_file())
         self.assertTrue((web / "activate.html").is_file())
