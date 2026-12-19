@@ -25,15 +25,14 @@ final serverExpertFieldsProvider = Provider.autoDispose<List<FieldSpec>>((ref) {
 /// Shown from the Expert settings destination. All the rendering lives in
 /// [ExpertFieldList]; this only points it at `/server/config`.
 class ExpertSettingsScreen extends ConsumerWidget {
-  /// Built as a sliver inside the settings scroll view.
-  final bool sliver;
-  const ExpertSettingsScreen({super.key, this.sliver = false});
+  final ScrollController? controller;
+  const ExpertSettingsScreen({super.key, this.controller});
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final state = ref.watch(settingsProvider);
     return ExpertFieldList(
-      sliver: sliver,
+      controller: controller,
       fields: ref.watch(serverExpertFieldsProvider),
       binding: ServerSettingsBinding(
         state,

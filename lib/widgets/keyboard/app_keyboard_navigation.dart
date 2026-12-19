@@ -474,6 +474,28 @@ class _KeyboardHost extends InheritedWidget {
   bool updateShouldNotify(_KeyboardHost oldWidget) => state != oldWidget.state;
 }
 
+/// Reveal a control together with its label when moving focus by keyboard.
+/// A tall row or a nested scroll view still needs the control itself in view.
+class KeyboardScrollTarget extends InheritedWidget {
+  const KeyboardScrollTarget({super.key, required super.child});
+
+  static BuildContext _forFocus(BuildContext focused) {
+    final row = focused
+        .getElementForInheritedWidgetOfExactType<KeyboardScrollTarget>();
+    if (row == null) return focused;
+    final scroll = Scrollable.maybeOf(focused);
+    if (scroll == null ||
+        scroll != Scrollable.maybeOf(row, axis: Axis.vertical) ||
+        row.size!.height > scroll.position.viewportDimension) {
+      return focused;
+    }
+    return row;
+  }
+
+  @override
+  bool updateShouldNotify(KeyboardScrollTarget oldWidget) => false;
+}
+
 /// Marks a shell area without changing its layout or focus decoration. It is
 /// transparent outside [AppKeyboardNavigation], including standalone dialogs.
 class AppKeyboardRegion extends StatelessWidget {
@@ -592,12 +614,13 @@ class _KeyboardRegionState extends State<_KeyboardRegion> {
     // Reveal both edges, including when returning to an area after pointer
     // scrolling. Zero duration keeps held arrows responsive and respects
     // reduced motion. Flutter accounts for pinned slivers in this reveal.
+    final target = KeyboardScrollTarget._forFocus(node.context!);
     Scrollable.ensureVisible(
-      node.context!,
+      target,
       alignmentPolicy: ScrollPositionAlignmentPolicy.keepVisibleAtStart,
     );
     Scrollable.ensureVisible(
-      node.context!,
+      target,
       alignmentPolicy: ScrollPositionAlignmentPolicy.keepVisibleAtEnd,
     );
     if (widget.bottomInset > 0) {

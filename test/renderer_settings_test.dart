@@ -2047,12 +2047,12 @@ void main() {
       await tester.scrollUntilVisible(
         find.text('output.latency_ms'),
         200,
-        scrollable: find
-            .descendant(
-              of: find.byType(ExpertFieldList),
-              matching: find.byType(Scrollable),
-            )
-            .first,
+        scrollable: find.descendant(
+          of: find.byType(ExpertFieldList),
+          matching: find.byWidgetPredicate(
+            (widget) => widget is Scrollable && widget.axis == Axis.vertical,
+          ),
+        ),
       );
       expect(find.text('output.latency_ms'), findsOneWidget);
     });
