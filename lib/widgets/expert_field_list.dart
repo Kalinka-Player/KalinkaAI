@@ -2,7 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 // Not re-exported through material.dart as of Flutter 3.44.
-import 'package:flutter/rendering.dart' show ScrollCacheExtent, SelectedContent;
+import 'package:flutter/rendering.dart' show ScrollCacheExtent;
 
 import '../data_model/presentation_schema.dart';
 import '../theme/app_theme.dart';
@@ -13,37 +13,20 @@ import 'configuration_appearance.dart';
 import 'settings_controls/settings_row.dart' show SettingsRow;
 import 'keyboard/app_keyboard_navigation.dart';
 
-/// Keep paths copyable without turning the entire list into an invisible
-/// arrow-key stop in front of the filter and editors.
-class ExpertSelectionArea extends StatefulWidget {
-  const ExpertSelectionArea({
-    super.key,
-    required this.child,
-    this.onSelectionChanged,
-  });
-
-  final Widget child;
-  final ValueChanged<SelectedContent?>? onSelectionChanged;
+// SelectionArea handles the platform's caret intents even when a switch or
+// button has focus. Give controls the shell's arrows before those shortcuts
+// run, while leaving the caret and selection alone during text entry.
+class _ExpertShortcuts extends ShortcutManager {
+  _ExpertShortcuts() : super(shortcuts: directionalFocusShortcuts);
 
   @override
-  State<ExpertSelectionArea> createState() => _ExpertSelectionAreaState();
-}
-
-class _ExpertSelectionAreaState extends State<ExpertSelectionArea> {
-  final _focus = FocusNode(skipTraversal: true);
-
-  @override
-  void dispose() {
-    _focus.dispose();
-    super.dispose();
+  KeyEventResult handleKeypress(BuildContext context, KeyEvent event) {
+    if (primaryFocus?.context?.findAncestorWidgetOfExactType<EditableText>() !=
+        null) {
+      return KeyEventResult.ignored;
+    }
+    return super.handleKeypress(context, event);
   }
-
-  @override
-  Widget build(BuildContext context) => SelectionArea(
-    focusNode: _focus,
-    onSelectionChanged: widget.onSelectionChanged,
-    child: widget.child,
-  );
 }
 
 /// About:config-style flat search across every settable field of one store.
@@ -58,10 +41,6 @@ class _ExpertSelectionAreaState extends State<ExpertSelectionArea> {
 /// mono under its name, which is what this view is for. Editing semantics are
 /// identical to simple settings: same control widgets, same staging flow.
 class ExpertFieldList extends StatefulWidget {
-  // Keep nearby editors alive when scrolling back and forth, both here
-  // and when embedded in the main Settings scroll view.
-  static const cacheExtent = ScrollCacheExtent.pixels(600);
-
   /// Every settable field, both tiers, in the order they should be listed.
   final List<FieldSpec> fields;
 
@@ -69,16 +48,14 @@ class ExpertFieldList extends StatefulWidget {
   /// below should rebuild.
   final SettingsBinding binding;
 
-  /// Built as a sliver, for a scroll view of the host's own (its search bar
-  /// pinned under whatever the host pins). The host supplies [ExpertSelectionArea].
-  final bool sliver;
+  final ScrollController? controller;
   final String initialQuery;
 
   const ExpertFieldList({
     super.key,
     required this.fields,
     required this.binding,
-    this.sliver = false,
+    this.controller,
     this.initialQuery = '',
   });
 
@@ -92,6 +69,12 @@ class _ExpertFieldListState extends State<ExpertFieldList> {
   final _searchScroll = ScrollController(keepScrollOffset: false);
   final _searchController = TextEditingController();
   final _searchFocusNode = SettingsEditingFocusNode();
+  // Keep the same editor when the filter moves in or out of the list.
+  final _filterKey = GlobalKey();
+
+  // Copy paths without adding a separate stop before the editors.
+  final _selectionFocus = FocusNode(skipTraversal: true);
+  final _arrows = _ExpertShortcuts();
   String _query = '';
   Timer? _debounce;
 
@@ -110,6 +93,8 @@ class _ExpertFieldListState extends State<ExpertFieldList> {
     _searchController.dispose();
     _searchScroll.dispose();
     _searchFocusNode.dispose();
+    _arrows.dispose();
+    _selectionFocus.dispose();
     super.dispose();
   }
 
@@ -159,35 +144,28 @@ class _ExpertFieldListState extends State<ExpertFieldList> {
         ? ConfigurationAppearance.gutter(context)
         : 16.0;
 
-    final list = SliverMainAxisGroup(
-      slivers: [
-        PinnedHeaderSliver(
-          child: SelectionContainer.disabled(
-            child: _SearchBar(
-              controller: _searchController,
-              scrollController: _searchScroll,
-              focusNode: _searchFocusNode,
-              gutter: gutter,
-              // Tiny match counter inside the search field only when the
-              // query is actually narrowing things — avoids permanent
-              // chrome that adds visual noise the rest of the time.
-              matchCount: _query.trim().isEmpty
-                  ? null
-                  : '${filtered.length} / ${all.length}',
-            ),
-          ),
-        ),
-        if (filtered.isEmpty)
-          SliverToBoxAdapter(
+    final filter = SelectionContainer.disabled(
+      key: _filterKey,
+      child: _SearchBar(
+        controller: _searchController,
+        scrollController: _searchScroll,
+        focusNode: _searchFocusNode,
+        gutter: gutter,
+        matchCount: _query.trim().isEmpty
+            ? null
+            : '${filtered.length} / ${all.length}',
+      ),
+    );
+    final rows = filtered.isEmpty
+        ? SliverToBoxAdapter(
             child: Padding(
               padding: const EdgeInsets.only(top: 48),
               child: _EmptyState(query: _query),
             ),
           )
-        else
-          // One card, as the simple page groups its rows, drawn around
-          // however much of the list is laid out.
-          SliverPadding(
+        // One card, as the simple page groups its rows, drawn around
+        // however much of the list is laid out.
+        : SliverPadding(
             padding: EdgeInsets.fromLTRB(gutter, 4, gutter, 32),
             sliver: DecoratedSliver(
               decoration: BoxDecoration(
@@ -201,10 +179,9 @@ class _ExpertFieldListState extends State<ExpertFieldList> {
                   final first = i == 0;
                   final last = i == filtered.length - 1;
                   final field = filtered[i];
-                  final row = _ExpertRow(
+                  final row = KeyboardScrollTarget(
                     key: ValueKey(field.path),
-                    field: field,
-                    binding: widget.binding,
+                    child: _ExpertRow(field: field, binding: widget.binding),
                   );
                   // Keep the divider in the row's repaint boundary. Only the
                   // two rounded ends need to clip a staged row's background.
@@ -232,15 +209,34 @@ class _ExpertFieldListState extends State<ExpertFieldList> {
                 },
               ),
             ),
-          ),
-      ],
-    );
-    if (widget.sliver) return list;
-    return ExpertSelectionArea(
-      child: CustomScrollView(
-        scrollCacheExtent: ExpertFieldList.cacheExtent,
-        slivers: [list],
-      ),
+          );
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        // A pinned sliver can cover focused controls and take Up before
+        // earlier rows are reached. Keep the filter outside the viewport
+        // unless the keyboard leaves too little room for a row beneath it.
+        final scrollFilter = constraints.maxHeight < 140;
+        final list = CustomScrollView(
+          controller: widget.controller,
+          physics: const AlwaysScrollableScrollPhysics(),
+          scrollCacheExtent: const ScrollCacheExtent.pixels(600),
+          slivers: [
+            if (scrollFilter) SliverToBoxAdapter(child: filter),
+            rows,
+          ],
+        );
+        return Column(
+          children: [
+            if (!scrollFilter) filter,
+            Expanded(
+              child: SelectionArea(
+                focusNode: _selectionFocus,
+                child: Shortcuts.manager(manager: _arrows, child: list),
+              ),
+            ),
+          ],
+        );
+      },
     );
   }
 
@@ -267,7 +263,6 @@ class _SearchBar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    // The page's own ground, opaque so rows scroll under it unseen.
     return Container(
       color: KalinkaColors.background,
       padding: EdgeInsets.symmetric(vertical: 12, horizontal: gutter),
@@ -387,7 +382,7 @@ class _EmptyState extends StatelessWidget {
 class _ExpertRow extends StatelessWidget {
   final FieldSpec field;
   final SettingsBinding binding;
-  const _ExpertRow({super.key, required this.field, required this.binding});
+  const _ExpertRow({required this.field, required this.binding});
 
   @override
   Widget build(BuildContext context) {

@@ -29,7 +29,6 @@ import '../widgets/kalinka_dialog.dart';
 import '../widgets/configuration_appearance.dart';
 import '../widgets/pending_changes.dart';
 import '../widgets/configuration_page.dart';
-import '../widgets/expert_field_list.dart';
 import '../widgets/expert_settings_screen.dart';
 import '../widgets/network/network_settings.dart';
 import 'drives_and_shares_screen.dart';
@@ -624,9 +623,6 @@ class PluginCatalogScreenState extends ConsumerState<PluginCatalogScreen> {
                                         child: SettingsOverview(),
                                       )
                                     else if (_destination ==
-                                        SettingsDestination.expert)
-                                      const ExpertSettingsScreen(sliver: true)
-                                    else if (_destination ==
                                         SettingsDestination.display)
                                       const SliverToBoxAdapter(
                                         child: DisplaySettingsSection(),
@@ -710,16 +706,15 @@ class PluginCatalogScreenState extends ConsumerState<PluginCatalogScreen> {
   }
 
   Widget _settingsList(List<Widget> slivers) {
-    final expert = _destination == SettingsDestination.expert;
-    final list = CustomScrollView(
+    if (_destination == SettingsDestination.expert) {
+      return ExpertSettingsScreen(controller: _scroll);
+    }
+    return CustomScrollView(
       key: const ValueKey('catalog-scroll'),
-      scrollCacheExtent: expert ? ExpertFieldList.cacheExtent : null,
       controller: _scroll,
       physics: const AlwaysScrollableScrollPhysics(),
       slivers: slivers,
     );
-    // Selecting and copying a path needs only one handler for the whole list.
-    return expert ? ExpertSelectionArea(child: list) : list;
   }
 
   /// Called while building.

@@ -17,6 +17,8 @@ import 'package:kalinka/providers/display_settings_provider.dart';
 import 'package:kalinka/data_model/browse_filters.dart';
 import 'package:kalinka/data_model/plugin_catalog.dart';
 import 'package:kalinka/data_model/log_export.dart';
+import 'package:kalinka/data_model/presentation_schema.dart';
+import 'package:kalinka/widgets/expert_settings_screen.dart';
 import 'package:kalinka/providers/log_export_provider.dart';
 import 'package:kalinka/providers/app_update_provider.dart';
 import 'package:kalinka/providers/app_version_provider.dart';
@@ -59,6 +61,7 @@ import 'package:kalinka/utils/local_platform.dart';
 import 'package:kalinka/theme/kalinka_icons.dart';
 import 'package:kalinka/widgets/home/home_source_list.dart';
 import 'package:kalinka/widgets/mini_player.dart';
+import 'package:kalinka/widgets/keyboard/app_keyboard_navigation.dart';
 import 'package:kalinka/widgets/keyboard/on_screen_keyboard_host.dart';
 import 'package:kalinka/widgets/now_playing_content.dart';
 import 'package:kalinka/widgets/renderer_switcher.dart';
@@ -1030,6 +1033,117 @@ void main() {
         );
       }
     });
+  }
+
+  for (final (size, wide) in [
+    (const Size(1024, 600), false),
+    (const Size(1368, 769.5), true),
+  ]) {
+    testWidgets(
+      'remote arrows traverse Expert settings and return to the rail at $size',
+      (tester) async {
+        final key = GlobalKey();
+        final container = await _pump(
+          tester,
+          size: size,
+          captureKey: key,
+          extra: [
+            localDisplayKioskProvider.overrideWithValue(true),
+            serverExpertFieldsProvider.overrideWithValue([
+              for (var i = 0; i < 20; i++)
+                FieldSpec(
+                  path: 'server.enabled_$i',
+                  label: 'Enabled $i',
+                  widget: WidgetKind.toggle,
+                  type: 'bool',
+                  importance: Importance.expert,
+                ),
+              const FieldSpec(
+                path: 'server.mode',
+                label: 'Output mode',
+                widget: WidgetKind.enumPills,
+                enumValues: ['Mono', 'Stereo'],
+                type: 'str',
+                importance: Importance.expert,
+              ),
+            ]),
+          ],
+        );
+        container.read(settingsOverviewRequestProvider.notifier).open();
+        await tester.pumpAndSettle();
+        Future<void> press(LogicalKeyboardKey key) async {
+          await tester.sendKeyEvent(key);
+          await tester.pumpAndSettle();
+        }
+
+        final row = find.byKey(
+          ValueKey(wide ? 'settings-nav-expert' : 'settings-tile-expert'),
+        );
+        traversableFocusNodesIn(row).single.requestFocus();
+        await tester.pump();
+        await press(LogicalKeyboardKey.select);
+        if (wide) await press(LogicalKeyboardKey.arrowRight);
+        final filter = find.descendant(
+          of: find.byType(ExpertSettingsScreen),
+          matching: find.byType(AppKeyboardTextEntry),
+        );
+        expect(focusIsOn(filter), isTrue);
+        final filterBottom = tester.getBottomLeft(filter).dy;
+        final list = find.ancestor(
+          of: find.byKey(const ValueKey('server.enabled_0')),
+          matching: find.byType(CustomScrollView),
+        );
+        final viewport = tester.getRect(list.first);
+        void expectToggle(int index) {
+          final field = find.byKey(ValueKey('server.enabled_$index'));
+          final toggle = find.descendant(
+            of: field,
+            matching: find.byType(SettingsToggle),
+          );
+          expect(focusIsOn(toggle), isTrue, reason: 'Focus on switch $index');
+          expect(toggle.hitTestable(), findsOneWidget);
+          final bounds = tester.getRect(field);
+          expect(tester.getBottomLeft(filter).dy, filterBottom);
+          expect(bounds.top, greaterThanOrEqualTo(filterBottom));
+          expect(bounds.top, greaterThanOrEqualTo(viewport.top));
+          expect(bounds.bottom, lessThanOrEqualTo(viewport.bottom));
+        }
+
+        // Move far enough in each direction to scroll under the fixed filter.
+        for (var i = 0; i < 20; i++) {
+          await press(LogicalKeyboardKey.arrowDown);
+          expectToggle(i);
+        }
+        await press(LogicalKeyboardKey.arrowDown);
+        await capture(tester, key, 'expert-options-${size.width.toInt()}');
+        final mode = find.byKey(const ValueKey('server.mode'));
+        final options = traversableFocusNodesIn(mode).toList();
+        expect(options, hasLength(2));
+        expect(options.last.hasPrimaryFocus, isTrue);
+        await press(LogicalKeyboardKey.arrowLeft);
+        expect(options.first.hasPrimaryFocus, isTrue);
+        await press(LogicalKeyboardKey.arrowRight);
+        expect(options.last.hasPrimaryFocus, isTrue);
+        for (var i = 19; i >= 0; i--) {
+          await press(LogicalKeyboardKey.arrowUp);
+          expectToggle(i);
+        }
+        await capture(tester, key, 'expert-switch-${size.width.toInt()}');
+        await press(LogicalKeyboardKey.arrowUp);
+        expect(focusIsOn(filter), isTrue);
+        await press(LogicalKeyboardKey.arrowDown);
+        expectToggle(0);
+        await press(LogicalKeyboardKey.arrowLeft);
+        if (wide) {
+          expect(
+            focusIsOn(find.byKey(const ValueKey('settings-sidebar'))),
+            isTrue,
+          );
+          await press(LogicalKeyboardKey.arrowLeft);
+        }
+        expect(focusIsOn(find.byType(ShellNavigation)), isTrue);
+      },
+    );
   }
 
   testWidgets('compact Settings keeps the direct path to the app rail', (

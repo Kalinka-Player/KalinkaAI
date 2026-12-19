@@ -455,6 +455,36 @@ void main() {
     );
   }
 
+  testWidgets('a row taller than the viewport reveals its focused control', (
+    tester,
+  ) async {
+    await pump(
+      tester,
+      region(
+        AppKeyboardArea.content,
+        SizedBox(
+          height: 180,
+          child: ListView(
+            children: [
+              button('Above'),
+              KeyboardScrollTarget(
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 200),
+                  child: button('Adjust'),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+    await key(tester, LogicalKeyboardKey.tab);
+    await key(tester, LogicalKeyboardKey.arrowDown);
+    final adjust = find.widgetWithText(TextButton, 'Adjust');
+    expect(focusIsOn(adjust), isTrue);
+    expect(adjust.hitTestable(), findsOneWidget);
+  });
+
   testWidgets('a text field retains caret keys and Tab leaves its area', (
     tester,
   ) async {

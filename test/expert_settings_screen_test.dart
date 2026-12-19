@@ -1,4 +1,5 @@
-import 'package:flutter/gestures.dart' show PointerScrollEvent;
+import 'package:flutter/gestures.dart'
+    show PointerDeviceKind, PointerScrollEvent;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -6,7 +7,6 @@ import 'package:flutter_test/flutter_test.dart';
 
 import 'package:kalinka/data_model/presentation_schema.dart';
 import 'package:kalinka/providers/settings_provider.dart';
-import 'package:kalinka/widgets/expert_field_list.dart';
 import 'package:kalinka/widgets/expert_settings_screen.dart';
 import 'package:kalinka/widgets/settings_controls/settings_enum_dropdown.dart';
 import 'package:kalinka/widgets/settings_controls/settings_numeric_input.dart';
@@ -98,7 +98,6 @@ Future<void> _open(
   Size size = const Size(900, 800),
   ScrollController? scroll,
   double scale = 1,
-  ValueChanged<String?>? onSelectionChanged,
 }) async {
   await tester.binding.setSurfaceSize(size);
   addTearDown(() => tester.binding.setSurfaceSize(null));
@@ -114,20 +113,10 @@ Future<void> _open(
             textScaler: TextScaler.linear(scale),
           ),
           child: Scaffold(
-            body: scroll == null
-                ? const ExpertSettingsScreen()
-                : Material(
-                    key: const PageStorageKey('expert'),
-                    child: ExpertSelectionArea(
-                      onSelectionChanged: (content) =>
-                          onSelectionChanged?.call(content?.plainText),
-                      child: CustomScrollView(
-                        controller: scroll,
-                        scrollCacheExtent: ExpertFieldList.cacheExtent,
-                        slivers: const [ExpertSettingsScreen(sliver: true)],
-                      ),
-                    ),
-                  ),
+            body: ExpertSettingsScreen(
+              key: const PageStorageKey('expert'),
+              controller: scroll,
+            ),
           ),
         ),
       ),
@@ -168,13 +157,16 @@ void main() {
         final scroll = ScrollController();
         addTearDown(scroll.dispose);
         String? selection;
-        await _open(
-          tester,
-          state,
-          size: Size(width, 800),
-          scroll: scroll,
-          onSelectionChanged: (value) => selection = value,
+        tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+          SystemChannels.platform,
+          (call) async {
+            if (call.method == 'Clipboard.setData') {
+              selection = (call.arguments as Map)['text'] as String;
+            }
+            return null;
+          },
         );
+        await _open(tester, state, size: Size(width, 800), scroll: scroll);
         // Each wheel event saves the outer offset. The next one builds a new
         // set of editors beyond the cache, before any animation could settle.
         for (var i = 0; i < 2; i++) {
@@ -209,9 +201,12 @@ void main() {
 
         // Selecting the list should copy the paths without bringing along
         // labels, input values or the pinned search box.
-        tester
-            .state<SelectableRegionState>(find.byType(SelectableRegion))
-            .selectAll();
+        await tester.tap(path, kind: PointerDeviceKind.mouse);
+        await tester.pump();
+        await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+        await tester.sendKeyEvent(LogicalKeyboardKey.keyA);
+        await tester.sendKeyEvent(LogicalKeyboardKey.keyC);
+        await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
         await tester.pump();
         expect(selection, contains('server.field_'));
         expect(selection, isNot(contains('Field ')));
@@ -247,6 +242,28 @@ void main() {
     await tester.tap(find.byIcon(Icons.close));
     await tester.pump(const Duration(milliseconds: 200));
     expect(find.text('ALSA device'), findsOneWidget);
+  }, variant: TargetPlatformVariant.only(TargetPlatform.linux));
+
+  testWidgets('arrow keys move the caret while editing an Expert value', (
+    tester,
+  ) async {
+    await _open(tester, _sample());
+    final name = find.descendant(
+      of: find.byType(SettingsTextInput).first,
+      matching: find.byType(TextField),
+    );
+    await tester.tap(name);
+    await tester.pumpAndSettle();
+    final field = tester.widget<TextField>(name);
+    final controller = field.controller!;
+    controller.selection = const TextSelection.collapsed(offset: 2);
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowLeft);
+    await tester.pump();
+    expect(controller.selection.extentOffset, 1);
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
+    await tester.pump();
+    expect(controller.selection.extentOffset, 2);
+    expect(field.focusNode!.hasFocus, isTrue);
   }, variant: TargetPlatformVariant.only(TargetPlatform.linux));
 
   testWidgets('wide expert fields share the right column and switches end it', (
@@ -305,7 +322,9 @@ void main() {
     await tester.scrollUntilVisible(
       find.byType(SettingsToggle),
       350,
-      scrollable: find.byType(Scrollable).first,
+      scrollable: find.byWidgetPredicate(
+        (widget) => widget is Scrollable && widget.axis == Axis.vertical,
+      ),
     );
     await tester.pumpAndSettle();
     expect(tester.takeException(), isNull);

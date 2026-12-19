@@ -2829,6 +2829,45 @@ void main() {
     },
   );
 
+  testWidgets('Expert filter and fields fit above a landscape keyboard', (
+    tester,
+  ) async {
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final container = await _container(
+      _Proxy({'enabled': true}),
+      _CatalogApi(_catalog()),
+      overrides: [
+        serverExpertFieldsProvider.overrideWithValue(
+          configurationFields(_serverSettings().schema).toList(),
+        ),
+      ],
+    );
+    await _screen(
+      tester,
+      container,
+      size: const Size(375, 812),
+      initial: SettingsDestination.expert,
+    );
+    if (captures != null) {
+      await _captureWindow(tester, '$captures/expert-phone.png');
+    }
+    final filter = _onPage<ExpertSettingsScreen>(find.byType(TextField)).first;
+    await tester.enterText(filter, 'auto power');
+    await tester.pumpAndSettle(const Duration(milliseconds: 200));
+    await tester.binding.setSurfaceSize(const Size(640, 320));
+    tester.view.viewInsets = const FakeViewPadding(bottom: 216);
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+    final field = tester.widget<TextField>(filter);
+    expect(field.focusNode!.hasFocus, isTrue);
+    expect(field.controller!.text, 'auto power');
+    final list = _onPage<ExpertSettingsScreen>(find.byType(CustomScrollView));
+    await tester.drag(list, const Offset(0, -90));
+    await tester.pumpAndSettle();
+    expect(find.byType(SettingsToggle).hitTestable(), findsWidgets);
+  });
+
   testWidgets('device automation is editable only in expert settings', (
     tester,
   ) async {
