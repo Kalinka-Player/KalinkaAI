@@ -1,0 +1,1 @@
+- Fixed a blank page in the browser player after an update. The Android app is unchanged.

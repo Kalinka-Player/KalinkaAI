@@ -8,6 +8,13 @@ Do not hard-wrap the notes: GitHub renders a newline inside a release body as
 a line break, so a wrapped sentence arrives broken. One line per bullet or
 paragraph, however long; blank lines separate paragraphs.
 
+## 0.33.1
+
+This patch fixes the browser player. It works with server 5.19.0 or later.
+
+### Fixed
+- The player could open to a blank grey page after an update when the browser mixed cached files with new ones. Each build now loads its own files together. If you already have a blank page, reload the tab once.
+
 ## 0.33.0
 
 Settings are rebuilt around search and a sidebar, tracks show their format before they play, catalogs preview their shelves, and the browser player plays DSD. Works with server 5.19.0 or later. The format badges need server 5.26.0; a fixed IP address and renaming the streamer need supervisor 0.11.0.
