@@ -1345,11 +1345,18 @@ void main() {
             localDisplay: true,
           );
           await tester.pumpAndSettle();
+          final home = find.byIcon(Icons.home_outlined);
+          final selector = find.byKey(const ValueKey('kiosk-meters'));
+          expect(
+            tester.getRect(home).right,
+            lessThan(tester.getRect(selector).left),
+          );
           final controls = [
             find.byType(KioskLogo),
             find.byType(KioskOutputPill),
             find.byType(KioskProgressBar),
-            find.byKey(const ValueKey('kiosk-meters')),
+            home,
+            selector,
             find.byType(KioskTransport),
             find.byType(KioskVolumeSlider),
           ];
@@ -1780,6 +1787,11 @@ void main() {
 
         final button = find.byKey(const ValueKey('kiosk-meters'));
         expect(button, findsOneWidget);
+        final exit = find.byIcon(Icons.fullscreen_exit_rounded);
+        expect(
+          tester.getRect(exit).right,
+          lessThan(tester.getRect(button).left),
+        );
         expect(await tabTo(tester, button), isTrue);
         expect(focusIsOn(button), isTrue);
         for (final next in [...MeterStyle.values, null]) {

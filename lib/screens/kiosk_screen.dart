@@ -619,9 +619,9 @@ class _Footer extends StatelessWidget {
     final left = Row(
       mainAxisSize: MainAxisSize.min,
       children: [
-        ?selector,
-        if (selector != null && exit != null) SizedBox(width: 8 * scale),
         ?exit,
+        if (selector != null && exit != null) SizedBox(width: 8 * scale),
+        ?selector,
       ],
     );
     final right = volume != null && !away
