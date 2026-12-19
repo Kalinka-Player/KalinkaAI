@@ -84,3 +84,4 @@ jobs:
       - run: flutter pub get
       - run: flutter test
       - run: python3 test/kiosk_launcher_test.py
+      - run: python3 test/web_deb_test.py
