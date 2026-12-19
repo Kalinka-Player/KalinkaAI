@@ -9,6 +9,7 @@ import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
 RUNTIME = (
+    "version.json",
     "main.dart.js",
     "main.dart.mjs",
     "main.dart.wasm",
@@ -62,6 +63,7 @@ class WebDebTest(unittest.TestCase):
     def test_file_changes_invalidate_the_whole_bundle(self):
         _, previous = self.package()
         for name in (
+            "version.json",
             "main.dart.wasm",
             "canvaskit/canvaskit.js",
             "assets/fonts/player.ttf",
