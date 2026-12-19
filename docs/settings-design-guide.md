@@ -39,10 +39,13 @@ sections. Give each control one owner so plugin enable switches and status views
   At the left edge of a row, Left moves to the nearest visible sidebar item, then to
   the app rail. Right moves back through the same panes. Keep the selected item's
   curved crimson marker visible independently of the keyboard focus outline.
-  Back exits the workspace after any pending edits are resolved.
-- Compact layouts put the parent menu above the title. Open the same navigation in a bottom
-  sheet. Back returns to the parent, then Overview for menu entry. Preserve the return path
-  when a caller opens a destination directly.
+  Back exits the workspace after any pending edits are resolved. When plugin information
+  is open, Back or the Close button returns focus to the editor's information button
+  or the catalog row. Keep drafts intact and mask any revealed password.
+- Compact layouts put the parent menu above a small sans-serif title. Use the plugin name
+  alone for its editor. Open the same navigation in a bottom sheet. Back returns to the
+  parent, then Overview for menu entry. Preserve the return path when a caller opens a
+  destination directly.
 - Overview uses pairs of tiles where space permits. For an odd count, make the first tile
   full width. Stack tiles on narrow panes. Give the whole tile a pointer cursor and keyboard focus.
 - Use [shared controls](../lib/widgets/settings_controls/) and the [palette](../PALETTE.md).
@@ -61,7 +64,9 @@ sections. Give each control one owner so plugin enable switches and status views
    can dim or go black while full-screen Now Playing is idle. Offer meters only when supported.
 2. Preserve drafts, focus and validation across navigation and resizing. Mark pending rows with
    an amber edge and tint without moving the content. Keep Revert, Apply and conflict review
-   reachable. On exit, allow the user to resolve changes or stay. Retain rejected edits.
+   reachable. If they cannot fit beside the title, align the change count and actions
+   with the content below the toolbar. Keep About and Search in their usual positions.
+   On exit, allow the user to resolve changes or stay. Retain rejected edits.
 3. Use [keyboard navigation](../lib/widgets/keyboard/app_keyboard_navigation.dart) for text
    entry and sliders. Verify focus returns to the initiating control after dismissal.
 4. Keep [expert fields](../lib/widgets/expert_field_list.dart) lazy. On wide rows reserve about
@@ -73,6 +78,9 @@ sections. Give each control one owner so plugin enable switches and status views
 - Add the visible title, parent context and useful aliases in the
   [search provider](../lib/providers/settings_search_provider.dart). Include section headings.
   Index **Expert settings** once. Keep raw paths in Expert's own filter and values out of search.
+- Size the [search sheet](../lib/widgets/settings_search.dart) within the space left
+  by the system bars and keyboard. Keep the field above the results when space permits.
+  If the keyboard leaves too little room for one result, scroll both together.
 - Bind a stable anchor to the exact [rendered target](../lib/widgets/settings_search_anchor.dart).
   For example, each **IP configuration** result uses `iface.addressAnchor` and the interface
   label. Searching for `DHCP` must reveal the selected interface even when two are connected.
@@ -92,8 +100,10 @@ sections. Give each control one owner so plugin enable switches and status views
   Distinguish live adjustments from unsaved presets. Check that
   [speaker routing](../lib/widgets/speaker_routing.dart) respects the available output channels.
 - **Plugins.** Keep status and actions right-aligned in the
-  [catalog row](../lib/widgets/plugin_catalog_entry.dart). Preserve compatibility checks and
-  restart requirements when changing [plugin settings](../lib/screens/plugin_settings_screen.dart).
+  [catalog row](../lib/widgets/plugin_catalog_entry.dart). Show publisher and maturity
+  badges beside the name only in wide layouts. Keep these details in About on all
+  screen sizes. Preserve compatibility checks and restart requirements when changing
+  [plugin settings](../lib/screens/plugin_settings_screen.dart).
 - **Network and storage.** Rename the streamer inside its [details card](../lib/screens/server_configuration_screen.dart).
   The [network host name](../lib/widgets/network/network_settings.dart) is separate. Keep
   [IP edits](../lib/widgets/network/address_editor.dart) scoped to one interface. Leave manual

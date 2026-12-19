@@ -4,6 +4,7 @@ import 'dart:io';
 import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart' show LogicalKeyboardKey;
 import 'package:kalinka/widgets/settings_navigation.dart';
 import 'package:flutter/rendering.dart' show OffsetLayer, RenderRepaintBoundary;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -1025,6 +1026,122 @@ void main() {
     },
   );
 
+  for (final (size, top, keyboard, scale) in [
+    (const Size(375, 812), 56.0, 320.0, 1.0),
+    (const Size(812, 375), 24.0, 180.0, 1.0),
+    (const Size(320, 640), 44.0, 280.0, 2.0),
+  ]) {
+    testWidgets('Search fits between system bars and keyboard at $size', (
+      tester,
+    ) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.padding = FakeViewPadding(top: top);
+      addTearDown(tester.view.reset);
+      final container = await _container(
+        _Proxy({'enabled': true, 'catalog_browsing': true}),
+        _CatalogApi(_catalog()),
+        settings: _serverSettings(queue: true),
+      );
+      await _screen(tester, container, size: size, scale: scale);
+      await tester.tap(find.byKey(const ValueKey('settings-search')));
+      await tester.pumpAndSettle();
+      final sheet = find.byType(BottomSheet);
+      final input = find.byKey(const ValueKey('settings-search-query'));
+      final field = tester.widget<TextField>(input);
+      expect(field.style, KalinkaTextStyles.textFieldInput);
+      expect(field.decoration!.fillColor, KalinkaColors.surfaceInput);
+      expect(field.decoration!.focusedBorder, isA<OutlineInputBorder>());
+      expect(tester.getSize(sheet).height, lessThanOrEqualTo(424));
+      tester.view.viewInsets = FakeViewPadding(bottom: keyboard);
+      await tester.pumpAndSettle();
+      final bounds = tester.getRect(sheet);
+      expect(bounds.bottom, size.height - keyboard);
+      expect(bounds.top, greaterThanOrEqualTo(top));
+      if (size.height > 500) expect(bounds.top, greaterThan(top + 32));
+      expect(tester.getRect(input).top - bounds.top, lessThanOrEqualTo(28));
+      final first = find.widgetWithText(ListTile, 'Overview');
+      expect(first.hitTestable(), findsOneWidget);
+      expect(
+        tester.getRect(first).top - tester.getRect(input).bottom,
+        inInclusiveRange(0, 20),
+      );
+      if (captures != null) {
+        await _captureWindow(
+          tester,
+          '$captures/settings-search-${size.width.toInt()}.png',
+        );
+      }
+      await tester.enterText(input, 'queue');
+      await tester.pumpAndSettle();
+      expect(
+        find.widgetWithText(ListTile, 'Playback queue').hitTestable(),
+        findsOneWidget,
+      );
+      await tester.tap(find.byTooltip('Close search'));
+      await tester.pumpAndSettle();
+      expect(sheet, findsNothing);
+      expect(find.byType(PluginCatalogScreen), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+  }
+
+  testWidgets('Search can scroll past the field above a tall keyboard', (
+    tester,
+  ) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.padding = const FakeViewPadding(top: 24);
+    addTearDown(tester.view.reset);
+    final container = await _container(
+      _Proxy({'enabled': true}),
+      _CatalogApi(_catalog()),
+      settings: _serverSettings(queue: true),
+    );
+    await _screen(tester, container, size: const Size(640, 320));
+    await tester.tap(find.byKey(const ValueKey('settings-search')));
+    await tester.pumpAndSettle();
+    final input = find.byKey(const ValueKey('settings-search-query'));
+    await tester.enterText(input, 'queue');
+    tester.view.viewInsets = const FakeViewPadding(bottom: 216);
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+    expect(
+      tester.getTopLeft(find.byType(BottomSheet)).dy,
+      greaterThanOrEqualTo(24),
+    );
+    final field = tester.widget<EditableText>(find.byType(EditableText));
+    expect(field.controller.text, 'queue');
+    expect(field.focusNode.hasFocus, isTrue);
+    final result = find.widgetWithText(ListTile, 'Playback queue');
+    final list = find.descendant(
+      of: find.byType(BottomSheet),
+      matching: find.byType(CustomScrollView),
+    );
+    await tester.drag(list, const Offset(0, -80));
+    await tester.pumpAndSettle();
+    await tester.tap(result);
+    await tester.pumpAndSettle();
+    expect(find.byType(BottomSheet), findsNothing);
+    expect(find.text('Playback queue'), findsOneWidget);
+  });
+
+  testWidgets('Submitting a new query before repaint opens its first match', (
+    tester,
+  ) async {
+    final container = await _container(
+      _Proxy({'enabled': true}),
+      _CatalogApi(_catalog()),
+      settings: _serverSettings(queue: true),
+    );
+    await _screen(tester, container);
+    await tester.tap(find.byKey(const ValueKey('settings-search')));
+    await tester.pumpAndSettle();
+    tester.testTextInput.enterText('queue');
+    await tester.testTextInput.receiveAction(TextInputAction.search);
+    await tester.pumpAndSettle();
+    expect(find.byType(BottomSheet), findsNothing);
+    expect(find.text('Playback queue'), findsOneWidget);
+  });
+
   testWidgets('Search opens the installed plugin that owns the setting', (
     tester,
   ) async {
@@ -1875,7 +1992,7 @@ void main() {
           expect(find.byKey(const ValueKey('plugin-drives')), findsNothing);
           expect(find.text('Unofficial'), findsNothing);
           await _open(tester, 'bluetooth');
-          expect(find.text('bluetooth settings'), findsOneWidget);
+          expect(find.text('bluetooth'), findsOneWidget);
           expect(find.text('Store region'), findsOneWidget);
           expect(
             find.byKey(const ValueKey('plugin-about-bluetooth')),
@@ -2389,7 +2506,7 @@ void main() {
                   of: _onPage<PluginSettingsScreen>(
                     find.byType(SettingsTopBar),
                   ),
-                  matching: find.text('Folders & NAS settings'),
+                  matching: find.text('Folders & NAS'),
                 ),
               )
               .bottom,
@@ -2617,7 +2734,7 @@ void main() {
     expect(container.read(settingsProvider).hasPendingChanges, isFalse);
   });
 
-  for (final (width, named) in [(900.0, true), (320.0, false)]) {
+  for (final (width, named) in [(900.0, true), (390.0, false), (320.0, true)]) {
     testWidgets('Revert and Apply lead the top bar, named: $named at $width', (
       tester,
     ) async {
@@ -2643,6 +2760,14 @@ void main() {
       expect(find.byKey(const ValueKey('expert-mode-toggle')), findsNothing);
       expect(revert.right, lessThanOrEqualTo(apply.left));
       expect(revert.top, greaterThanOrEqualTo(tester.getTopLeft(bar).dy));
+      expect(revert.center.dy, apply.center.dy);
+      if (width == 320) {
+        expect(revert.top, greaterThanOrEqualTo(search.bottom));
+        expect(apply.right, width - settingsFrameInset);
+        expect(rectOf(find.text('1 change')).left, settingsFrameInset);
+      } else {
+        expect(apply.center.dy, search.center.dy);
+      }
       final labels = [find.text('Revert'), find.text('Apply')];
       for (final label in labels) {
         expect(
@@ -3032,7 +3157,7 @@ void main() {
     );
     await _screen(tester, container);
     final tabStyle = tester.widget<Text>(find.text('Music sources')).style!;
-    expect(tabStyle.fontFamily, KalinkaFonts.displayFamily);
+    expect(tabStyle, KalinkaTextStyles.settingsPageTitle);
     expect(
       _headingSpans(tester, 'More sources').first.style,
       KalinkaTextStyles.settingsHeading,
@@ -3270,7 +3395,6 @@ void main() {
       ),
       name: 'Living room',
     );
-    // Wide enough for the test font to set a status and pill on one line.
     await _screen(tester, container, size: const Size(900, 1400));
     Finder inRow(String id, Finder matching) => find.descendant(
       of: find.byKey(ValueKey('plugin-$id')),
@@ -3325,6 +3449,87 @@ void main() {
     );
     expect(tester.takeException(), isNull);
   });
+
+  testWidgets(
+    'only wide catalog rows show publisher and maturity by the name',
+    (tester) async {
+      final api = _CatalogApi(_catalog());
+      final container = await _container(
+        _Proxy({
+          'enabled': true,
+          'catalog_browsing': true,
+          'installation': true,
+        }),
+        api,
+        live: _Live(
+          ModulesAndDevices(inputModules: [_module('upnp')], devices: []),
+        ),
+      );
+      await _screen(tester, container, size: const Size(1024, 600));
+      final row = find.byKey(const ValueKey('plugin-qobuz'));
+      final name = find.descendant(of: row, matching: find.text('Qobuz'));
+      final install = find.byKey(const ValueKey('plugin-install-qobuz'));
+      for (final (size, wide) in const [
+        (Size(1024, 600), true),
+        (Size(425, 944), false),
+        (Size(375, 812), false),
+        (Size(812, 375), false),
+        (Size(1180, 830), true),
+      ]) {
+        await tester.binding.setSurfaceSize(size);
+        await tester.pumpAndSettle();
+        expect(_badgeOf(tester, 'upnp')!.label, 'READY');
+        await Scrollable.ensureVisible(tester.element(row), alignment: .6);
+        await tester.pumpAndSettle();
+        expect(install.hitTestable(), findsOneWidget);
+        expect(tester.getCenter(install).dy, tester.getCenter(row).dy);
+        if (!wide) {
+          expect(find.text('Unofficial'), findsNothing);
+          expect(find.text('Experimental'), findsNothing);
+          expect(tester.getSemantics(row).label, 'Qobuz');
+        } else {
+          for (final label in ['Unofficial', 'Experimental']) {
+            final tag = find.descendant(of: row, matching: find.text(label));
+            expect(
+              tester.getCenter(tag).dy,
+              closeTo(tester.getCenter(name).dy, 1),
+            );
+            expect(
+              tester.getRect(tag).left,
+              greaterThan(tester.getRect(name).right),
+            );
+            expect(
+              tester.getRect(tag).right,
+              lessThan(tester.getRect(install).left),
+            );
+          }
+        }
+        if (captures != null) {
+          await _captureWindow(
+            tester,
+            '$captures/plugin-rows-${size.width.toInt()}.png',
+          );
+        }
+      }
+      await tester.tap(
+        find.descendant(of: row, matching: find.text('Experimental')),
+        kind: ui.PointerDeviceKind.mouse,
+      );
+      await tester.pumpAndSettle();
+      expect(find.byType(PluginAboutScreen), findsOneWidget);
+      await tester.binding.setSurfaceSize(const Size(375, 812));
+      await tester.pumpAndSettle();
+      expect(find.text('Unofficial · Experimental'), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('settings-back')));
+      await tester.pumpAndSettle();
+      expect(Focus.of(tester.element(name)).hasFocus, isTrue);
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.pumpAndSettle();
+      expect(find.byType(PluginAboutScreen), findsOneWidget);
+      expect(api.runs, isEmpty);
+      expect(tester.takeException(), isNull);
+    },
+  );
 
   testWidgets('a row not yet installed is one target, Install apart', (
     tester,
@@ -3432,7 +3637,8 @@ void main() {
         find.descendant(of: bar, matching: find.text('Settings')),
       );
       expect(title.style!.fontFamily, KalinkaFonts.sansFamily);
-      expect(title.style!.fontSize, greaterThan(13));
+      expect(title.style!.fontSize, KalinkaTextStyles.trayRowSublabel.fontSize);
+      expect(tester.getSize(bar).height, kKalinkaTopBarHeight);
       expect(find.byType(BreadcrumbCrumb), findsNothing);
       expect(
         find.descendant(of: bar, matching: find.text('Living room')),
@@ -4396,7 +4602,7 @@ void main() {
         _onPage<PluginSettingsScreen>(
           find.descendant(
             of: find.byType(SettingsTopBar),
-            matching: find.text('Spotify Connect settings'),
+            matching: find.text('Spotify Connect'),
           ),
         ),
       );
@@ -4867,6 +5073,13 @@ void main() {
     expect(plugin, findsNothing);
     await _navigate(tester, 'sources');
     expect(plugin, findsOneWidget);
+    // A catalog-only plugin has no editor to return to.
+    await _open(tester, 'qobuz');
+    await tester.tap(find.byTooltip('Close plugin information'));
+    await tester.pumpAndSettle();
+    expect(find.byType(PluginAboutScreen), findsNothing);
+    expect(find.byKey(const ValueKey('catalog-scroll')), findsOneWidget);
+    expect(closed, isFalse);
     expect(
       find.byKey(const ValueKey('settings-nav-plugin-upnp')),
       findsNothing,
@@ -4907,25 +5120,22 @@ void main() {
               find.descendant(of: page, matching: find.byType(SettingsTopBar)),
             )
             .title,
-        'Folders & NAS settings',
+        'Folders & NAS',
       );
       final title = find.descendant(
         of: find.descendant(of: page, matching: find.byType(SettingsTopBar)),
-        matching: find.text('Folders & NAS settings'),
+        matching: find.text('Folders & NAS'),
       );
       expect(
-        tester.widget<Text>(title).style!.fontFamily,
-        KalinkaFonts.displayFamily,
+        tester.widget<Text>(title).style,
+        KalinkaTextStyles.settingsPageTitle,
       );
       expect(
         find.descendant(of: page, matching: find.byType(PageBanner)),
         findsNothing,
       );
       expect(
-        find.descendant(
-          of: page,
-          matching: find.text('Folders & NAS settings'),
-        ),
+        find.descendant(of: page, matching: find.text('Folders & NAS')),
         findsOneWidget,
       );
       // The badge its row shows, under the title.
@@ -4985,6 +5195,106 @@ void main() {
       expect(tester.takeException(), isNull);
     },
   );
+
+  for (final size in [
+    const Size(375, 812),
+    const Size(1024, 600),
+    const Size(1180, 830),
+  ]) {
+    testWidgets(
+      'Plugin information keeps the editor and header in place at $size',
+      (tester) async {
+        final container = await _container(
+          _Proxy({'enabled': true, 'catalog_browsing': true}),
+          _CatalogApi(_catalog()),
+          live: _Live(
+            ModulesAndDevices(
+              inputModules: [_module('localfiles')],
+              devices: [],
+            ),
+          ),
+          settings: _settingsWith({'localfiles': true}),
+        );
+        await _screen(tester, container, size: size, disableAnimations: true);
+        await _open(tester, 'localfiles');
+        final about = find.byTooltip('About Folders & NAS');
+        final search = find.byKey(const ValueKey('settings-search'));
+        final start = tester.getRect(about);
+        expect(start.center.dy, tester.getCenter(search).dy);
+        final bar = find.byType(SettingsTopBar);
+        expect(tester.getSize(bar).height, kKalinkaTopBarHeight);
+        final editor = _onPage<PluginSettingsScreen>(find.byType(TextField));
+        final state = tester.state(editor);
+        await tester.enterText(editor, 'nl');
+        await tester.pumpAndSettle();
+        expect(tester.getRect(about), start);
+        expect(tester.getCenter(search).dy, start.center.dy);
+        final wide = find
+            .byKey(const ValueKey('settings-sidebar'))
+            .evaluate()
+            .isNotEmpty;
+        if (wide) {
+          expect(tester.getCenter(_apply).dy, start.center.dy);
+        } else {
+          expect(
+            tester.getSize(bar).height,
+            kKalinkaTopBarHeight + kKalinkaPillTarget,
+          );
+          expect(tester.getRect(_apply).right, size.width - settingsFrameInset);
+          expect(
+            tester.getRect(_apply).top,
+            greaterThanOrEqualTo(start.bottom),
+          );
+        }
+        if (captures != null) {
+          await _captureWindow(
+            tester,
+            '$captures/plugin-pending-${size.width.toInt()}.png',
+          );
+        }
+        final kind = wide
+            ? ui.PointerDeviceKind.mouse
+            : ui.PointerDeviceKind.touch;
+        await tester.tap(about, kind: kind);
+        await tester.pumpAndSettle();
+        expect(editor, findsNothing);
+        expect(find.byType(PluginAboutScreen), findsOneWidget);
+        final close = wide
+            ? find.byTooltip('Close plugin information')
+            : find.byKey(const ValueKey('settings-back'));
+        if (wide) expect(tester.getCenter(close), start.center);
+        if (captures != null) {
+          await _captureWindow(
+            tester,
+            '$captures/plugin-info-${size.width.toInt()}.png',
+          );
+        }
+        await tester.tap(close, kind: kind);
+        await tester.pumpAndSettle();
+        expect(tester.state(editor), same(state));
+        expect(tester.widget<TextField>(editor).controller!.text, 'nl');
+        expect(
+          tester
+              .widget<IconButton>(
+                find.byKey(const ValueKey('plugin-about-localfiles')),
+              )
+              .focusNode!
+              .hasFocus,
+          isTrue,
+        );
+        await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+        await tester.pumpAndSettle();
+        expect(find.byType(PluginAboutScreen), findsOneWidget);
+        await tester.binding.handlePopRoute();
+        await tester.pumpAndSettle();
+        expect(tester.state(editor), same(state));
+        await tester.tap(_revert);
+        await tester.pumpAndSettle();
+        expect(tester.widget<TextField>(editor).controller!.text, isEmpty);
+        expect(tester.takeException(), isNull);
+      },
+    );
+  }
 
   testWidgets(
     'About returns to the plugin settings with both system and button Back',

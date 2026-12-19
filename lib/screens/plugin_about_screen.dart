@@ -1,8 +1,11 @@
 import 'package:flutter/material.dart';
 
 import '../data_model/plugin_catalog.dart';
+import '../widgets/overlay_card.dart';
 import '../widgets/plugin_catalog_entry.dart';
 import '../widgets/plugin_page.dart';
+import '../widgets/settings_navigation.dart';
+import '../widgets/slide_in_panel.dart';
 
 /// Everything the catalog says about one plugin, opened from its row or from
 /// its configuration page: what it does, who made it, what it needs, with
@@ -23,6 +26,13 @@ class PluginAboutScreen extends StatelessWidget {
     title: 'About ${plugin.name}',
     description: plugin.description,
     id: 'about',
+    headerAction: SettingsNavigation.maybeOf(context)?.wide == true
+        ? OverlayCloseButton(
+            key: const ValueKey('plugin-about-close'),
+            label: 'Close plugin information',
+            onTap: () => SlideInPanel.closeOf(context),
+          )
+        : null,
     trailing: (state) => pluginAboutAction(plugin, state, actions),
     builder: (state, gutter) => [
       Padding(

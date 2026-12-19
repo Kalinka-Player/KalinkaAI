@@ -7,6 +7,7 @@ import '../theme/app_theme.dart';
 import '../widgets/plugin_catalog_entry.dart';
 import '../widgets/plugin_page.dart';
 import '../widgets/settings_controls/settings_binding.dart';
+import '../widgets/settings_navigation.dart';
 import '../widgets/settings_renderer.dart';
 
 /// One installed plugin's configuration, opened from its row: its switch and
@@ -15,11 +16,13 @@ import '../widgets/settings_renderer.dart';
 class PluginSettingsScreen extends ConsumerWidget {
   final CatalogPlugin plugin;
   final PluginEntryActions actions;
+  final FocusNode? aboutFocus;
 
   const PluginSettingsScreen({
     super.key,
     required this.plugin,
     required this.actions,
+    this.aboutFocus,
   });
 
   @override
@@ -28,13 +31,16 @@ class PluginSettingsScreen extends ConsumerWidget {
     final notifier = ref.read(settingsProvider.notifier);
     return PluginPage(
       plugin: plugin,
-      title: '${plugin.name} settings',
+      title: SettingsNavigation.maybeOf(context)?.wide == false
+          ? plugin.name
+          : '${plugin.name} settings',
       description: plugin.description,
       id: 'settings',
       headerAction: !plugin.listed
           ? null
           : IconButton(
               key: ValueKey('plugin-about-${plugin.id}'),
+              focusNode: aboutFocus,
               tooltip: 'About ${plugin.name}',
               onPressed: actions.onOpenAbout,
               constraints: const BoxConstraints(minWidth: 48, minHeight: 48),

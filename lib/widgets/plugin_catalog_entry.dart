@@ -17,35 +17,12 @@ import 'failure_note.dart';
 import 'module_artwork.dart';
 import 'settings_controls/module_status_badge.dart';
 import 'kalinka_button.dart';
+import 'settings_controls/settings_text_input.dart'
+    show settingsSearchDecoration;
 import 'settings_controls/settings_toggle.dart';
 import 'settings_controls/inline_markdown.dart';
+import 'settings_navigation.dart' show SettingsNavigation;
 import 'keyboard/app_keyboard_navigation.dart';
-
-// Share settings typography; the catalog owns layout, not a separate type scale.
-InputDecoration catalogSearchDecoration(String hint) => InputDecoration(
-  hintText: hint,
-  hintStyle: KalinkaTextStyles.searchPlaceholder.copyWith(
-    fontSize: KalinkaTypography.baseSize + 2,
-    color: KalinkaColors.textSecondary,
-  ),
-  prefixIcon: const Icon(
-    Icons.search,
-    size: 20,
-    color: KalinkaColors.textMuted,
-  ),
-  isDense: true,
-  contentPadding: const EdgeInsets.symmetric(horizontal: 13, vertical: 13),
-  filled: true,
-  fillColor: KalinkaColors.surfaceInput,
-  enabledBorder: OutlineInputBorder(
-    borderRadius: BorderRadius.circular(10),
-    borderSide: const BorderSide(color: KalinkaColors.borderDefault),
-  ),
-  focusedBorder: OutlineInputBorder(
-    borderRadius: BorderRadius.circular(10),
-    borderSide: const BorderSide(color: KalinkaColors.accent),
-  ),
-);
 
 /// What the overview and a plugin's pages do for it: open its pages, switch
 /// it on or off, and the server's install, uninstall and update.
@@ -135,6 +112,7 @@ class PluginRow extends StatelessWidget {
   final CatalogPlugin plugin;
   final PluginState state;
   final String? summary;
+  final FocusNode? focusNode;
 
   final PluginEntryActions actions;
 
@@ -144,6 +122,7 @@ class PluginRow extends StatelessWidget {
     required this.state,
     required this.actions,
     this.summary,
+    this.focusNode,
   });
 
   @override
@@ -159,12 +138,14 @@ class PluginRow extends StatelessWidget {
         : actions.canManage
         ? primary?.reason
         : null;
+    final wide = SettingsNavigation.maybeOf(context)?.wide == true;
     final badges = [
-      if (plugin.unofficial) const _Badge('Unofficial'),
-      if (plugin.maturity == 'experimental')
+      if (wide && plugin.unofficial) const _Badge('Unofficial'),
+      if (wide && plugin.maturity == 'experimental')
         const _Badge('Experimental', warm: true),
-      if (plugin.maturity == 'deprecated') const _Badge('Deprecated'),
+      if (wide && plugin.maturity == 'deprecated') const _Badge('Deprecated'),
     ];
+    final name = Text(plugin.name, style: KalinkaTextStyles.trayRowLabel);
     final open = installed ? actions.onOpenSettings : actions.onOpenAbout;
     final body = ExcludeSemantics(
       child: Row(
@@ -188,7 +169,15 @@ class PluginRow extends StatelessWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(plugin.name, style: KalinkaTextStyles.trayRowLabel),
+                if (badges.isEmpty)
+                  name
+                else
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 4,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    children: [name, ...badges],
+                  ),
                 if (summary != null && summary!.isNotEmpty) ...[
                   const SizedBox(height: 4),
                   Text(
@@ -219,7 +208,7 @@ class PluginRow extends StatelessWidget {
     );
     final install = primary?.operation == PluginOperation.install;
     final showChevron = !install || primary?.reason != null;
-    // Keep the status and arrow together if publisher tags wrap.
+    // Keep the live status and arrow together when the row wraps.
     final statusArrow = badge != null && primary == null;
     const arrow = ExcludeSemantics(
       child: Padding(
@@ -246,7 +235,6 @@ class PluginRow extends StatelessWidget {
         spacing: 10,
         runSpacing: 6,
         children: [
-          for (final tag in badges) ExcludeSemantics(child: tag),
           if (statusArrow)
             Row(
               mainAxisSize: MainAxisSize.min,
@@ -279,7 +267,7 @@ class PluginRow extends StatelessWidget {
             ),
         ],
       );
-      final hasTrailing = primary != null || badge != null || badges.isNotEmpty;
+      final hasTrailing = primary != null || badge != null;
       return Row(
         children: [
           Expanded(
@@ -316,7 +304,7 @@ class PluginRow extends StatelessWidget {
             button: true,
             label: [
               plugin.name,
-              for (final badge in badges) badge.label,
+              for (final tag in badges) tag.label,
               if (badge != null) _spoken(badge.label),
               ?detail,
             ].map(_unstopped).join('. '),
@@ -324,6 +312,7 @@ class PluginRow extends StatelessWidget {
             value: summary,
             onTap: open,
             child: InkWell(
+              focusNode: focusNode,
               hoverDuration: Duration.zero,
               mouseCursor: WidgetStateMouseCursor.clickable,
               onTap: open,
@@ -489,7 +478,7 @@ class PluginStatusSummary extends StatelessWidget {
   }
 }
 
-/// Publisher and maturity information in the status column.
+/// Publisher and maturity information beside the name on wide layouts.
 class _Badge extends StatelessWidget {
   final String label;
 
@@ -499,7 +488,7 @@ class _Badge extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Container(
-    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+    padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
     decoration: BoxDecoration(
       color: warm ? KalinkaColors.statusPendingSurface : null,
       border: Border.all(
@@ -511,9 +500,7 @@ class _Badge extends StatelessWidget {
     ),
     child: Text(
       label,
-      style: KalinkaFonts.sans(
-        fontSize: KalinkaTypography.baseSize,
-        fontWeight: FontWeight.w500,
+      style: KalinkaTextStyles.trackRowSubtitle.copyWith(
         color: warm
             ? KalinkaColors.statusPendingLight
             : KalinkaColors.textSecondary,
@@ -1253,7 +1240,7 @@ class _ModelCoverageState extends State<_ModelCoverage> {
             child: TextField(
               key: ValueKey('model-search-${widget.plugin.id}'),
               style: KalinkaTextStyles.textFieldInput,
-              decoration: catalogSearchDecoration('Search a model or family'),
+              decoration: settingsSearchDecoration('Search a model or family'),
               onChanged: (value) => setState(() => _query = value),
             ),
           ),

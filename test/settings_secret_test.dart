@@ -198,6 +198,31 @@ void main() {
       expect(_textField(tester).obscureText, isFalse);
     });
 
+    testWidgets('returning from plugin information masks the draft again', (
+      tester,
+    ) async {
+      final editor = _Field(hidden: false, committed: []);
+      Future<void> showPage(int index) => tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: IndexedStack(
+              index: index,
+              children: [editor, const Text('About')],
+            ),
+          ),
+        ),
+      );
+      await showPage(0);
+      await _type(tester, 'new-pass');
+      await tester.tap(find.byIcon(Icons.visibility_off));
+      await tester.pump();
+      expect(_textField(tester).obscureText, isFalse);
+      await showPage(1);
+      await showPage(0);
+      expect(_shown(tester), 'new-pass');
+      expect(_textField(tester).obscureText, isTrue);
+    });
+
     testWidgets('deleting from the mask clears the credential', (tester) async {
       final committed = await _pump(tester, hidden: true);
 

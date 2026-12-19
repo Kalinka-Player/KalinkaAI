@@ -636,10 +636,7 @@ void main() {
         lessThanOrEqualTo(t.getTopLeft(title).dy),
       );
       expect(t.getTopLeft(parent).dx, t.getTopLeft(title).dx);
-      expect(
-        t.widget<Text>(title).style!.fontFamily,
-        KalinkaFonts.displayFamily,
-      );
+      expect(t.widget<Text>(title).style, KalinkaTextStyles.settingsPageTitle);
       expect(find.text('Room EQ'), findsOneWidget);
       expect(find.text('Audio output'), findsOneWidget);
       await t.tap(find.byTooltip('Add band'));

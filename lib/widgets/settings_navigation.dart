@@ -233,6 +233,7 @@ class SettingsNavigation extends InheritedWidget {
     final dest = await showKalinkaBottomSheet<SettingsSearchResult>(
       context: context,
       dialogMaxWidth: 480,
+      mayFillScreen: true,
       contentBuilder: (context) =>
           SettingsSearch(entries: entries, rendererId: rendererId),
     );

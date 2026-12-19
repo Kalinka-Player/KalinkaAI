@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -16,8 +18,8 @@ import 'search/browse_toolbar_metrics.dart';
 /// Back to the previous page, the current page title and a connection dot.
 /// Owns the top safe inset so the header background reaches the screen edge.
 ///
-/// Under a [PendingChangesScope] with changes staged, Revert and Apply come
-/// ahead of the [action], named where the title leaves them room.
+/// Revert and Apply share the title row when they fit. On narrow panes
+/// they have a row of their own, leaving navigation in place.
 class SettingsTopBar extends ConsumerWidget {
   final String title;
 
@@ -156,7 +158,11 @@ class SettingsTopBar extends ConsumerWidget {
                                   : _PendingRoom(
                                       pending: pending,
                                       title: heading,
-                                      titleWidth: _titleWidth(context),
+                                      titleWidth: _textWidth(
+                                        context,
+                                        title,
+                                        KalinkaTextStyles.settingsPageTitle,
+                                      ),
                                     ),
                             ),
                           ],
@@ -187,28 +193,24 @@ class SettingsTopBar extends ConsumerWidget {
       ),
     );
   }
-
-  /// How wide the title sets on one line, for telling whether Revert and
-  /// Apply have room for their names beside it.
-  double _titleWidth(BuildContext context) {
-    final painter = TextPainter(
-      text: TextSpan(
-        text: title,
-        style: DefaultTextStyle.of(context).style
-            .merge(KalinkaTextStyles.settingsPageTitle),
-      ),
-      textDirection: Directionality.of(context),
-      textScaler: MediaQuery.textScalerOf(context),
-      maxLines: 1,
-    )..layout();
-    final width = painter.width.ceilToDouble();
-    painter.dispose();
-    return width;
-  }
 }
 
-/// The title's line, shared with Revert and Apply: named while the title still
-/// fits beside them, else the title keeps the room and they show glyphs only.
+double _textWidth(BuildContext context, String text, TextStyle style) {
+  final painter = TextPainter(
+    text: TextSpan(
+      text: text,
+      style: DefaultTextStyle.of(context).style.merge(style),
+    ),
+    textDirection: Directionality.of(context),
+    textScaler: MediaQuery.textScalerOf(context),
+    maxLines: 1,
+  )..layout();
+  final width = painter.width.ceilToDouble();
+  painter.dispose();
+  return width;
+}
+
+/// Give Revert and Apply labels when they fit alongside the title or count.
 class _PendingRoom extends StatelessWidget {
   final PendingChanges pending;
 
@@ -221,6 +223,17 @@ class _PendingRoom extends StatelessWidget {
     required this.titleWidth,
     this.title,
   });
+
+  factory _PendingRoom.summary(BuildContext context, PendingChanges pending) {
+    final style = KalinkaTextStyles.trayRowSublabel.copyWith(
+      color: KalinkaColors.statusPending,
+    );
+    return _PendingRoom(
+      pending: pending,
+      title: Text(pending.summary, style: style),
+      titleWidth: _textWidth(context, pending.summary, style),
+    );
+  }
 
   static const _gap = 8.0;
 
@@ -287,11 +300,38 @@ class _WorkspaceBar extends StatelessWidget {
   final Widget connectionIndicator;
   final VoidCallback onBack;
 
+  static const _backGap = 12.0;
+  static const _actionGap = 12.0;
+
+  // Only the change actions may move. Keep About, Search and the status dot
+  // in place as edits are made and reverted.
+  double _inlineActionSpace(BuildContext context, double width, bool nested) {
+    final trailing =
+        kKalinkaPillTarget +
+        browseToolbarStatusWidth +
+        (action == null ? 0 : kKalinkaPillTarget);
+    final scale = MediaQuery.textScalerOf(context).scale(16) / 16;
+    if (nav.wide) {
+      final heading = (nested ? 260 : 150) * scale;
+      return width - trailing - _actionGap - heading;
+    }
+    final titleWidth = _textWidth(
+      context,
+      title,
+      KalinkaTextStyles.settingsPageTitle,
+    );
+    final menu = math.max(118 * scale, titleWidth + 12);
+    return width - kKalinkaPillTarget - _backGap - menu - trailing;
+  }
+
   @override
   Widget build(BuildContext context) {
     final pending = PendingChangesScope.of(context);
     final wide = nav.wide;
-    final scale = MediaQuery.textScalerOf(context).scale(16) / 16;
+    final inset = EdgeInsets.only(
+      left: wide ? 0 : settingsFrameInset - browseToolbarPadding.left,
+      right: settingsFrameInset - browseToolbarPadding.right,
+    );
     return Material(
       color: KalinkaColors.background,
       child: SafeArea(
@@ -305,19 +345,15 @@ class _WorkspaceBar extends StatelessWidget {
             data: IconButtonThemeData(style: settingsIconButtonStyle),
             child: LayoutBuilder(
               builder: (context, box) {
-                // Keep the breadcrumb tappable when pending actions need a row.
-                const backGap = 12.0;
-                final actionWidth = action == null ? 0.0 : 48.0;
-                final usable =
-                    box.maxWidth - (wide ? 0 : 48 + backGap) - actionWidth;
-                final buttons = pending == null ? 0.0 : 96.0;
                 final nested =
                     nav.activeSubpage != null && title != nav.current.title;
-                final titleSpace = !wide && nested ? 180 : 118;
-                final actionGap = wide ? 12.0 : 0.0;
-                final room = usable - 48 - browseToolbarStatusWidth - actionGap;
-                final twoLines =
-                    room - buttons < titleSpace * scale || scale > 1.5;
+                final actionRoom = pending == null
+                    ? 0.0
+                    : _inlineActionSpace(context, box.maxWidth, nested);
+                final inline = actionRoom >= 2 * kKalinkaPillTarget;
+                final labelled =
+                    inline &&
+                    PendingChangesActions.labelledWidth(context) <= actionRoom;
                 final renderer = nav.rendererName;
                 final heading = Semantics(
                   header: true,
@@ -337,17 +373,6 @@ class _WorkspaceBar extends StatelessWidget {
                   label: 'Search settings',
                   onPressed: () => nav.search(context),
                 );
-                final controls = <Widget>[
-                  if (pending != null)
-                    PendingChangesActions(
-                      changes: pending,
-                      labelled:
-                          PendingChangesActions.labelledWidth(context) +
-                              (twoLines ? 0 : 210 * scale) <
-                          room,
-                    ),
-                  ?action,
-                ];
                 // A long heading can increase the
                 // bar height. Keep both sets of buttons on the catalogue row.
                 final height = browseToolbarHeight(
@@ -370,7 +395,7 @@ class _WorkspaceBar extends StatelessWidget {
                               ),
                             ),
                           ),
-                          const SizedBox(width: backGap),
+                          const SizedBox(width: _backGap),
                         ],
                         Expanded(
                           child: ConstrainedBox(
@@ -386,10 +411,14 @@ class _WorkspaceBar extends StatelessWidget {
                           child: Row(
                             mainAxisSize: MainAxisSize.min,
                             children: [
-                              if (!twoLines && controls.isNotEmpty) ...[
-                                ...controls,
-                                SizedBox(width: actionGap),
+                              if (pending != null && inline) ...[
+                                PendingChangesActions(
+                                  changes: pending,
+                                  labelled: labelled,
+                                ),
+                                if (wide) const SizedBox(width: _actionGap),
                               ],
+                              ?action,
                               search,
                               connectionIndicator,
                             ],
@@ -397,21 +426,17 @@ class _WorkspaceBar extends StatelessWidget {
                         ),
                       ],
                     ),
-                    if (twoLines && controls.isNotEmpty)
-                      Wrap(alignment: WrapAlignment.end, children: controls),
+                    if (pending != null && !inline)
+                      Padding(
+                        padding: inset,
+                        child: _PendingRoom.summary(context, pending),
+                      ),
                     if (nav.current == SettingsDestination.output &&
                         nav.activeSubpage != null &&
                         nav.rendererId != null &&
                         renderer != null)
                       Padding(
-                        padding: EdgeInsets.fromLTRB(
-                          wide
-                              ? 0
-                              : settingsFrameInset - browseToolbarPadding.left,
-                          6,
-                          settingsFrameInset - browseToolbarPadding.right,
-                          8,
-                        ),
+                        padding: inset.copyWith(top: 6, bottom: 8),
                         child: RendererIndicator(
                           key: const ValueKey('settings-renderer-label'),
                           rendererId: nav.rendererId!,
@@ -464,10 +489,7 @@ class _SectionHeading extends StatelessWidget {
       parent,
       maxLines: 1,
       overflow: TextOverflow.ellipsis,
-      style: KalinkaFonts.sans(
-        fontSize: 17,
-        color: KalinkaColors.textSecondary,
-      ),
+      style: KalinkaTextStyles.settingsDescription,
     );
     return LayoutBuilder(
       builder: (context, box) => Row(
@@ -501,7 +523,14 @@ class _SectionHeading extends StatelessWidget {
               color: KalinkaColors.accentTint,
             ),
           ),
-          Expanded(child: _PageTitle(title)),
+          Expanded(
+            child: Text(
+              title,
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+              style: KalinkaTextStyles.settingsHeading,
+            ),
+          ),
         ],
       ),
     );
@@ -531,11 +560,7 @@ class _Breadcrumbs extends StatelessWidget {
         Flexible(
           child: Text(
             parent,
-            style: KalinkaFonts.sans(
-              fontSize: 16,
-              height: 1.25,
-              color: KalinkaColors.textSecondary,
-            ),
+            style: KalinkaTextStyles.trayRowSublabel.copyWith(height: 1.2),
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
           ),
@@ -543,7 +568,7 @@ class _Breadcrumbs extends StatelessWidget {
         const SizedBox(width: 4),
         const Icon(
           Icons.keyboard_arrow_down_rounded,
-          size: 20,
+          size: 16,
           color: KalinkaColors.accentTint,
         ),
       ],
@@ -562,27 +587,18 @@ class _Breadcrumbs extends StatelessWidget {
         child: ConstrainedBox(
           constraints: const BoxConstraints(minHeight: 48),
           child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
+            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
             child: Column(
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.start,
               mainAxisAlignment: MainAxisAlignment.center,
               children: [
                 menu,
-                const SizedBox(height: 2),
-                LayoutBuilder(
-                  builder: (context, box) => Text(
-                    title,
-                    style: KalinkaFonts.display(
-                      fontSize: (box.maxWidth / 10).clamp(20.0, 24.0),
-                      fontWeight: FontWeight.w500,
-                      letterSpacing: -.45,
-                      height: 1.25,
-                      color: KalinkaColors.frost,
-                    ),
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
-                  ),
+                Text(
+                  title,
+                  style: KalinkaTextStyles.settingsPageTitle,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
                 ),
               ],
             ),

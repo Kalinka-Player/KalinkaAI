@@ -96,6 +96,9 @@ class PluginCatalogScreenState extends ConsumerState<PluginCatalogScreen> {
       false;
   late bool _fromMenu = widget.fromMenu;
   final _paneKey = GlobalKey();
+  final _aboutFocus = FocusNode(debugLabel: 'Plugin information');
+  final _rowFocus = FocusNode(debugLabel: 'Returning to plugin row');
+  String? _returnRowId;
   late SettingsSearchResult? _searchResult = widget.initialSearch;
   void select(
     SettingsDestination destination, {
@@ -141,6 +144,10 @@ class PluginCatalogScreenState extends ConsumerState<PluginCatalogScreen> {
       _settingsFor = settings;
       _aboutFor = about;
     });
+    _focusContent();
+  }
+
+  void _focusContent() {
     final pane = _paneKey.currentContext;
     if (pane != null) {
       AppKeyboardNavigation.focusAfterBuild(pane, AppKeyboardArea.content);
@@ -148,8 +155,38 @@ class PluginCatalogScreenState extends ConsumerState<PluginCatalogScreen> {
   }
 
   Future<bool> _back() async {
-    if (!_wide && (_aboutFor != null || _settingsFor != null)) {
-      _showChild(settings: _aboutFor != null ? _settingsFor : null);
+    if (_aboutFor != null || (!_wide && _settingsFor != null)) {
+      final toEditor = _aboutFor != null && _settingsFor != null;
+      setState(() {
+        _searchResult = null;
+        if (!toEditor) {
+          _returnRowId = (_aboutFor ?? _settingsFor)?.id;
+          _settingsFor = null;
+        }
+        _aboutFor = null;
+      });
+      // The catalog row is rebuilt on return. It can disappear if the
+      // catalog changed while the plugin was open.
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        final target = toEditor ? _aboutFocus : _rowFocus;
+        final origin = target.context;
+        if (origin == null || !origin.mounted || !target.canRequestFocus) {
+          _focusContent();
+          return;
+        }
+        target.requestFocus();
+        if (!toEditor) {
+          Scrollable.ensureVisible(
+            origin,
+            alignmentPolicy: ScrollPositionAlignmentPolicy.keepVisibleAtEnd,
+          );
+          Scrollable.ensureVisible(
+            origin,
+            alignmentPolicy: ScrollPositionAlignmentPolicy.keepVisibleAtStart,
+          );
+        }
+      });
       return false;
     }
     if (!_wide && _fromMenu && _destination != SettingsDestination.overview) {
@@ -193,6 +230,8 @@ class PluginCatalogScreenState extends ConsumerState<PluginCatalogScreen> {
 
   @override
   void dispose() {
+    _aboutFocus.dispose();
+    _rowFocus.dispose();
     _scroll.dispose();
     super.dispose();
   }
@@ -302,6 +341,7 @@ class PluginCatalogScreenState extends ConsumerState<PluginCatalogScreen> {
   bool get atRailRoot =>
       !widget.slides &&
       !widget.showBack &&
+      _aboutFor == null &&
       (_wide || _destination == SettingsDestination.overview) &&
       _rootHandlesBack(ref.read(upgradeProvider).isUpgrading);
 
@@ -495,19 +535,28 @@ class PluginCatalogScreenState extends ConsumerState<PluginCatalogScreen> {
                 ),
               _ => null,
             };
-            final plugin = _aboutFor ?? _settingsFor;
-            final child = plugin == null
+            // Opening About from the editor keeps its scroll position, draft
+            // and controls mounted. About opened from the catalog stands alone.
+            final child = _aboutFor == null && _settingsFor == null
                 ? tool
-                : _aboutFor != null
-                ? PluginAboutScreen(
-                    key: ValueKey('plugin-about-${plugin.id}'),
-                    plugin: plugin,
-                    actions: _actionsFor(plugin),
-                  )
-                : PluginSettingsScreen(
-                    key: ValueKey('plugin-settings-${plugin.id}'),
-                    plugin: plugin,
-                    actions: _actionsFor(plugin),
+                : IndexedStack(
+                    sizing: StackFit.expand,
+                    index: _aboutFor != null && _settingsFor != null ? 1 : 0,
+                    children: [
+                      if (_settingsFor case final plugin?)
+                        PluginSettingsScreen(
+                          key: ValueKey('plugin-settings-${plugin.id}'),
+                          plugin: plugin,
+                          actions: _actionsFor(plugin),
+                          aboutFocus: _aboutFocus,
+                        ),
+                      if (_aboutFor case final plugin?)
+                        PluginAboutScreen(
+                          key: ValueKey('plugin-about-${plugin.id}'),
+                          plugin: plugin,
+                          actions: _actionsFor(plugin),
+                        ),
+                    ],
                   );
             // All server pages share pending edits, including the nested editors.
             return PendingChangesScope(
@@ -778,6 +827,7 @@ class PluginCatalogScreenState extends ConsumerState<PluginCatalogScreen> {
               child: PluginRow(
                 key: ValueKey('entry-${plugin.id}'),
                 plugin: plugin,
+                focusNode: plugin.id == _returnRowId ? _rowFocus : null,
                 state: states[plugin.id]!,
                 summary: plugin.blurb(player),
                 actions: _actionsFor(plugin),
