@@ -7,14 +7,17 @@ import '../providers/app_state_provider.dart';
 import '../providers/bit_perfect_provider.dart';
 import '../providers/playback_time_provider.dart';
 import '../providers/renderer_provider.dart';
+import '../providers/search_session_provider.dart';
 import '../providers/source_modules_provider.dart';
 import '../providers/toast_provider.dart';
 import '../theme/app_theme.dart';
+import '../utils/click_cursor.dart';
 import '../utils/playback_utils.dart';
 import 'audio_signal_path.dart';
 import 'dsp_readout.dart';
 import 'kalinka_button.dart';
 import 'kalinka_dialog.dart';
+import 'track_file_sheet.dart';
 
 /// One labelled line of the stream-info read-out.
 typedef StreamInfoField = ({String label, String value});
@@ -104,7 +107,11 @@ String _stream(int bitsPerSample, int sampleRate, int channels) {
 /// Technical read-out of the stream now playing, for when what comes out of
 /// the speakers needs explaining. Show via [showKalinkaDialog].
 class StreamInfoDialog extends ConsumerWidget {
-  const StreamInfoDialog({super.key});
+  /// Opens the folder of the playing track's file, once the dialog has
+  /// closed. Without it the folder opens in browsing.
+  final ValueChanged<BrowseItem>? onOpenItem;
+
+  const StreamInfoDialog({super.key, this.onOpenItem});
 
   /// Past this the fields scroll rather than growing the card.
   static const double _maxFieldsHeight = 440;
@@ -146,6 +153,8 @@ class StreamInfoDialog extends ConsumerWidget {
             ref.watch(playbackEventsProvider),
           );
 
+    final file = fields.isEmpty ? null : state.currentTrack?.filePath;
+
     return KalinkaDialog(
       side: KalinkaDialogSide.player,
       // Greyscale, not accent — this reports, it isn't a CTA.
@@ -158,7 +167,18 @@ class StreamInfoDialog extends ConsumerWidget {
           : state.currentTrack?.title,
       content: fields.isEmpty
           ? null
-          : _buildFields(context, fields, stages, readings),
+          : _buildFields(
+              context,
+              fields,
+              stages,
+              readings,
+              file: file == null
+                  ? null
+                  : _FileRow(
+                      path: file,
+                      onTap: () => _showFile(context, ref, state.currentTrack!),
+                    ),
+            ),
       actions: [
         if (fields.isNotEmpty)
           KalinkaButton(
@@ -177,6 +197,7 @@ class StreamInfoDialog extends ConsumerWidget {
                       '${reading.label}: ${reading.value}',
                     for (final field in fields)
                       '${field.label}: ${field.value}',
+                    if (file != null) 'File: $file',
                   ].join('\n'),
                 ),
               );
@@ -193,12 +214,27 @@ class StreamInfoDialog extends ConsumerWidget {
     );
   }
 
+  /// The file's popup over the dialog; a folder chosen there closes both.
+  Future<void> _showFile(
+    BuildContext context,
+    WidgetRef ref,
+    Track track,
+  ) async {
+    final open =
+        onOpenItem ?? ref.read(searchSessionProvider.notifier).openBrowseItem;
+    final folder = await showTrackFile(context, track, inPanel: true);
+    if (folder == null || !context.mounted) return;
+    Navigator.pop(context);
+    open(folder);
+  }
+
   Widget _buildFields(
     BuildContext context,
     List<StreamInfoField> fields,
     List<SignalStage> stages,
-    List<DspReading> readings,
-  ) {
+    List<DspReading> readings, {
+    Widget? file,
+  }) {
     // A share of the window as well as a fixed cap, or a phone held landscape
     // has no room left for the title and the actions.
     final height = MediaQuery.sizeOf(context).height * 0.52;
@@ -218,6 +254,7 @@ class StreamInfoDialog extends ConsumerWidget {
               DspReadout(readings),
               const SizedBox(height: 12),
             ],
+            if (file != null) ...[file, const SizedBox(height: 4)],
             Material(
               type: MaterialType.transparency,
               child: ExpansionTile(
@@ -270,6 +307,58 @@ class _FieldRow extends StatelessWidget {
             ),
           ),
         ],
+      ),
+    );
+  }
+}
+
+/// The playing track's file by name, opening its whole path.
+class _FileRow extends StatelessWidget {
+  final String path;
+  final VoidCallback onTap;
+
+  const _FileRow({required this.path, required this.onTap});
+
+  @override
+  Widget build(BuildContext context) {
+    final name = path.substring(path.lastIndexOf('/') + 1);
+    return Semantics(
+      button: true,
+      label: 'File $name',
+      onTapHint: 'show where it is',
+      excludeSemantics: true,
+      child: Material(
+        type: MaterialType.transparency,
+        child: InkWell(
+          borderRadius: BorderRadius.circular(6),
+          mouseCursor: clickCursor(interactive: true),
+          onTap: onTap,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(vertical: 6),
+            child: Row(
+              children: [
+                SizedBox(
+                  width: 62,
+                  child: Text('FILE', style: KalinkaTextStyles.streamInfoLabel),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Text(
+                    name,
+                    style: KalinkaTextStyles.streamInfoValue,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
+                const Icon(
+                  Icons.chevron_right_rounded,
+                  size: 18,
+                  color: KalinkaColors.textSecondary,
+                ),
+              ],
+            ),
+          ),
+        ),
       ),
     );
   }

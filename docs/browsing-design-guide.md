@@ -91,6 +91,8 @@ folders. Preserve the server's ordering and the offset below the sticky header.
 Gate hearts on `favorites`. A change must update the same item in listings, entity pages and
 Now Playing. Keep favourites and their pending state scoped to the source.
 
+Offer a track's file only where the track has a `filePath`. The [file popup](../lib/widgets/track_file_sheet.dart) opens from **Show file** in the selection bar when exactly one track is selected, and from the **File** line of Now Playing's Signal path. It copies the path and opens `folderId` as a visit, through the caller's own way of opening pages.
+
 On pull-to-refresh, retain visible content until the replacement succeeds. Restart paging at
 the first chunk. A failed refresh leaves the previous page usable. Exclude search results and
 collections being edited from the catalog refresh gesture.

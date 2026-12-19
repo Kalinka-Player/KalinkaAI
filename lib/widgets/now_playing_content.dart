@@ -1158,7 +1158,7 @@ class _NowPlayingContentState extends ConsumerState<NowPlayingContent> {
             onTap: () {
               showKalinkaDialog<void>(
                 context: triggerContext,
-                builder: (_) => const StreamInfoDialog(),
+                builder: (_) => StreamInfoDialog(onOpenItem: _openItem),
               );
             },
             child: Padding(

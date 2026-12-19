@@ -26,10 +26,16 @@ class BrowseNavigationScope extends InheritedWidget {
 /// Opens [item]'s own page — a source, catalog, folder, album, artist,
 /// playlist or collection — the same way from every row and card. Opening
 /// never touches playback.
-void openBrowsable(BuildContext context, WidgetRef ref, BrowseItem item) {
-  if (!item.canBrowse) return;
+void openBrowsable(BuildContext context, WidgetRef ref, BrowseItem item) =>
+    browsableOpener(context, ref)(item);
+
+/// What [openBrowsable] does from [context], for opening a page once
+/// [context] may be gone.
+ValueChanged<BrowseItem> browsableOpener(BuildContext context, WidgetRef ref) {
   final open =
       BrowseNavigationScope.maybeOf(context)?.onOpen ??
       ref.read(searchSessionProvider.notifier).openBrowseItem;
-  open(item);
+  return (item) {
+    if (item.canBrowse) open(item);
+  };
 }

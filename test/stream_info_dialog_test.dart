@@ -6,6 +6,7 @@ import 'package:kalinka/data_model/data_model.dart';
 import 'package:kalinka/data_model/playqueue_events.dart';
 import 'package:kalinka/providers/app_state_provider.dart';
 import 'package:kalinka/providers/bit_perfect_provider.dart';
+import 'package:kalinka/providers/kalinka_player_api_provider.dart';
 import 'package:kalinka/providers/playback_time_provider.dart';
 import 'package:kalinka/widgets/stream_info_dialog.dart';
 import 'package:kalinka/providers/renderer_provider.dart';
@@ -17,7 +18,10 @@ import 'package:kalinka/widgets/audio_signal_path.dart';
 // which fields it takes from the state and how it renders a value the server
 // did not send.
 
-Track _track() => Track(
+const _file = '/music/Chopin/Nocturnes/42 Sonata.flac';
+const _folder = 'kalinka:localfiles:catalog:folder.L211c2lj';
+
+Track _track({String? filePath}) => Track(
   id: 'kalinka:localfiles:track:42',
   title: 'Sonata',
   duration: 296,
@@ -26,11 +30,27 @@ Track _track() => Track(
     title: 'Nocturnes',
     year: 1899,
   ),
+  filePath: filePath,
+  folderId: filePath == null ? null : _folder,
 );
 
-PlaybackState _playing({String? streamUrl}) => PlaybackState(
+/// Answers for the folder the playing file is in.
+class _FolderApi implements KalinkaPlayerProxy {
+  @override
+  Future<BrowseItem> getMetadata(String id) async => BrowseItem.fromJson({
+    'id': id,
+    'name': 'Nocturnes',
+    'can_browse': true,
+    'can_add': true,
+  });
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => throw UnimplementedError();
+}
+
+PlaybackState _playing({String? streamUrl, String? filePath}) => PlaybackState(
   state: PlayerStateType.playing,
-  currentTrack: _track(),
+  currentTrack: _track(filePath: filePath),
   index: 3,
   position: 83000,
   mimeType: 'FLAC',
@@ -623,6 +643,59 @@ void main() {
       expect(find.text('Decoded stream'), findsOneWidget);
       expect(find.text('DSP LATENCY'), findsNothing);
       expect(find.text('CLIPPED'), findsNothing);
+    });
+
+    testWidgets('names the file, and opens its folder once the dialog closes', (
+      tester,
+    ) async {
+      final opened = <BrowseItem>[];
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            ..._overrides(_playing(filePath: _file)),
+            kalinkaProxyProvider.overrideWithValue(_FolderApi()),
+          ],
+          child: MaterialApp(
+            home: Scaffold(
+              body: Builder(
+                builder: (context) => TextButton(
+                  onPressed: () => showDialog<void>(
+                    context: context,
+                    builder: (_) => StreamInfoDialog(onOpenItem: opened.add),
+                  ),
+                  child: const Text('Open'),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.tap(find.text('Open'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('FILE'), findsOneWidget);
+      expect(find.text('42 Sonata.flac'), findsOneWidget);
+
+      await tester.tap(find.text('42 Sonata.flac'));
+      await tester.pumpAndSettle();
+      expect(find.text(_file, findRichText: true), findsOneWidget);
+
+      await tester.tap(find.text('Open folder'));
+      await tester.pumpAndSettle();
+      expect(opened.single.name, 'Nocturnes');
+      expect(find.text('Signal path'), findsNothing);
+    });
+
+    testWidgets('a track that is no file has no file line', (tester) async {
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: _overrides(_playing()),
+          child: const MaterialApp(home: Scaffold(body: StreamInfoDialog())),
+        ),
+      );
+      await tester.pump();
+
+      expect(find.text('FILE'), findsNothing);
     });
 
     testWidgets('says so when nothing is playing', (tester) async {
