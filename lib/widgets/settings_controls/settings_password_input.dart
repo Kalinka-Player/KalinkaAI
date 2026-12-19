@@ -54,6 +54,14 @@ class _SettingsPasswordInputState extends State<SettingsPasswordInput> {
   }
 
   @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    // An editor kept mounted behind plugin information retains its draft.
+    // A reveal should last only while the editor is visible.
+    if (!Visibility.of(context)) _obscured = true;
+  }
+
+  @override
   void didUpdateWidget(covariant SettingsPasswordInput oldWidget) {
     super.didUpdateWidget(oldWidget);
     // A held value coming back (saved, discarded, reloaded) ends the edit even

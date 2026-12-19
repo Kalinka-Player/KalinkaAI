@@ -4,6 +4,32 @@ import '../../theme/app_theme.dart';
 import '../keyboard/app_keyboard_navigation.dart';
 import '../keyboard/keyboard_presentation_scope.dart';
 
+/// Shared by Settings search and the model filter in plugin information.
+InputDecoration settingsSearchDecoration(String hint) => InputDecoration(
+  hintText: hint,
+  hintStyle: KalinkaTextStyles.searchPlaceholder.copyWith(
+    fontSize: KalinkaTypography.baseSize + 2,
+    color: KalinkaColors.textSecondary,
+  ),
+  prefixIcon: const Icon(
+    Icons.search,
+    size: 20,
+    color: KalinkaColors.textMuted,
+  ),
+  isDense: true,
+  contentPadding: const EdgeInsets.symmetric(horizontal: 13, vertical: 13),
+  filled: true,
+  fillColor: KalinkaColors.surfaceInput,
+  enabledBorder: OutlineInputBorder(
+    borderRadius: BorderRadius.circular(10),
+    borderSide: const BorderSide(color: KalinkaColors.borderDefault),
+  ),
+  focusedBorder: OutlineInputBorder(
+    borderRadius: BorderRadius.circular(10),
+    borderSide: const BorderSide(color: KalinkaColors.accent),
+  ),
+);
+
 /// Text input field for settings.
 ///
 /// Dark surface background, small font. Supports wide (145px) and full-width

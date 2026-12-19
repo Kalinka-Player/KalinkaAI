@@ -43,7 +43,7 @@ class PendingChanges {
   bool get blocked => blockedReason != null;
   bool get reviews => blocked && onReview != null;
 
-  String get _changes => '$count change${count == 1 ? '' : 's'}';
+  String get summary => '$count change${count == 1 ? '' : 's'}';
 
   @override
   bool operator ==(Object other) =>
@@ -130,10 +130,10 @@ class PendingChangesActions extends StatelessWidget {
   Widget build(BuildContext context) {
     final busy = changes.busy;
     final applyHint = changes.busy
-        ? 'Applying ${changes._changes}'
+        ? 'Applying ${changes.summary}'
         : changes.blocked
         ? 'Cannot apply yet, ${changes.blockedReason}'
-        : ['Apply ${changes._changes}', ?changes.consequence].join(', ');
+        : ['Apply ${changes.summary}', ?changes.consequence].join(', ');
     return Row(
       mainAxisSize: MainAxisSize.min,
       spacing: labelled ? gap : 0,
@@ -142,7 +142,7 @@ class PendingChangesActions extends StatelessWidget {
           key: const ValueKey('pending-changes-revert'),
           icon: Icons.undo_rounded,
           label: _revert,
-          hint: 'Revert ${changes._changes}',
+          hint: 'Revert ${changes.summary}',
           labelled: labelled,
           amber: false,
           onPressed: busy ? null : _leavingField(changes.onDiscard),
