@@ -34,14 +34,27 @@ Track _track({String? filePath}) => Track(
   folderId: filePath == null ? null : _folder,
 );
 
-/// Answers for the folder the playing file is in.
-class _FolderApi implements KalinkaPlayerProxy {
+/// Answers for the playing track as its source tells it now, with [file]
+/// for its path, and for the folder that file is in.
+class _Api implements KalinkaPlayerProxy {
+  _Api({this.file});
+
+  final String? file;
+
   @override
   Future<BrowseItem> getMetadata(String id) async => BrowseItem.fromJson({
     'id': id,
     'name': 'Nocturnes',
     'can_browse': true,
     'can_add': true,
+    if (id.contains(':track:'))
+      'track': {
+        'id': id,
+        'title': 'Sonata',
+        'duration': 296,
+        'file_path': ?file,
+        if (file != null) 'folder_id': _folder,
+      },
   });
 
   @override
@@ -122,7 +135,9 @@ PlaybackState _converted() => _playing()
 List<Override> _overrides(
   PlaybackState state, {
   Map<String, Map<String, Object?>> events = const {},
+  KalinkaPlayerProxy? api,
 }) => [
+  kalinkaProxyProvider.overrideWithValue(api ?? _Api()),
   playQueueStateStoreProvider.overrideWith(
     () => _SettableQueueNotifier(
       PlayQueueState(
@@ -645,23 +660,25 @@ void main() {
       expect(find.text('CLIPPED'), findsNothing);
     });
 
-    testWidgets('names the file, and opens its folder once the dialog closes', (
-      tester,
-    ) async {
-      final opened = <BrowseItem>[];
+    /// The dialog over a page, as Now Playing opens it; folders it opens
+    /// land in [opened].
+    Future<void> openDialog(
+      WidgetTester tester,
+      List<Override> overrides, {
+      List<BrowseItem>? opened,
+    }) async {
       await tester.pumpWidget(
         ProviderScope(
-          overrides: [
-            ..._overrides(_playing(filePath: _file)),
-            kalinkaProxyProvider.overrideWithValue(_FolderApi()),
-          ],
+          overrides: overrides,
           child: MaterialApp(
             home: Scaffold(
               body: Builder(
                 builder: (context) => TextButton(
                   onPressed: () => showDialog<void>(
                     context: context,
-                    builder: (_) => StreamInfoDialog(onOpenItem: opened.add),
+                    builder: (_) => StreamInfoDialog(
+                      onOpenItem: (item) => opened?.add(item),
+                    ),
                   ),
                   child: const Text('Open'),
                 ),
@@ -672,13 +689,25 @@ void main() {
       );
       await tester.tap(find.text('Open'));
       await tester.pumpAndSettle();
+      await tester.ensureVisible(find.text('Stream details'));
+      await tester.tap(find.text('Stream details'));
+      await tester.pumpAndSettle();
+    }
+
+    testWidgets('lists the file among the stream details, and opens its '
+        'folder once the dialog closes', (tester) async {
+      final opened = <BrowseItem>[];
+      await openDialog(
+        tester,
+        _overrides(_playing(filePath: _file)),
+        opened: opened,
+      );
 
       expect(find.text('FILE'), findsOneWidget);
-      expect(find.text('42 Sonata.flac'), findsOneWidget);
-
-      await tester.tap(find.text('42 Sonata.flac'));
+      await tester.ensureVisible(find.text(_file));
+      await tester.tap(find.text(_file));
       await tester.pumpAndSettle();
-      expect(find.text(_file, findRichText: true), findsOneWidget);
+      expect(find.text('Copy path'), findsOneWidget);
 
       await tester.tap(find.text('Open folder'));
       await tester.pumpAndSettle();
@@ -686,15 +715,19 @@ void main() {
       expect(find.text('Signal path'), findsNothing);
     });
 
-    testWidgets('a track that is no file has no file line', (tester) async {
-      await tester.pumpWidget(
-        ProviderScope(
-          overrides: _overrides(_playing()),
-          child: const MaterialApp(home: Scaffold(body: StreamInfoDialog())),
-        ),
-      );
-      await tester.pump();
+    testWidgets('a track queued before the server sent paths gets its file '
+        'from its source', (tester) async {
+      await openDialog(tester, _overrides(_playing(), api: _Api(file: _file)));
 
+      expect(find.text('FILE'), findsOneWidget);
+      expect(find.text(_file), findsOneWidget);
+    });
+
+    testWidgets('a track that is no file has no file row', (tester) async {
+      await openDialog(tester, _overrides(_playing()));
+
+      expect(find.text('URL'), findsNothing);
+      expect(find.text('ID'), findsOneWidget);
       expect(find.text('FILE'), findsNothing);
     });
 
