@@ -65,6 +65,23 @@ List<RendererInfo> _parse(String body) => [
 Finder _rowOf(String name) =>
     find.ancestor(of: find.text(name), matching: find.byType(Stack)).first;
 
+/// [renderer] as a server lists it once its USB DAC is switched off.
+RendererInfo _cardGone(RendererInfo renderer) => RendererInfo(
+  rendererId: renderer.rendererId,
+  friendlyName: renderer.friendlyName,
+  status: renderer.status,
+  active: renderer.active,
+  selected: renderer.selected,
+  hostname: renderer.hostname,
+  audioBackend: renderer.audioBackend,
+  kind: renderer.kind,
+  outputDevice: const RendererOutputDevice(
+    cardId: 'AUDIO',
+    name: 'SMSL USB AUDIO',
+    present: false,
+  ),
+);
+
 /// That row's gear, which is its own target rather than part of the row tap.
 Finder _gearOf(String name) => find.byWidgetPredicate(
   (widget) =>
@@ -227,6 +244,76 @@ void main() {
     expect(list[1].active, isTrue);
     expect(list[1].selected, isTrue);
     expect(list[2].isConnected, isFalse, reason: 'status is offline');
+  });
+
+  test('a renderer row carries the sound card it plays through', () {
+    final gone = RendererInfo.fromJson(const {
+      'renderer_id': 'r-dac',
+      'status': 'connected',
+      'output_device': {
+        'card_id': 'AUDIO',
+        'name': 'SMSL USB AUDIO',
+        'present': false,
+      },
+    });
+    expect(
+      gone.outputDevice,
+      const RendererOutputDevice(
+        cardId: 'AUDIO',
+        name: 'SMSL USB AUDIO',
+        present: false,
+      ),
+    );
+    expect(gone.outputDeviceMissing, isTrue);
+    expect(gone.outputLive, isFalse);
+    expect(
+      gone.copyWith(active: true).outputDevice,
+      gone.outputDevice,
+      reason: 'flagging a pushed row keeps its card',
+    );
+
+    final older = RendererInfo.fromJson(const {
+      'renderer_id': 'r-old',
+      'status': 'connected',
+    });
+    expect(older.outputDevice, isNull);
+    expect(older.outputDeviceMissing, isFalse);
+    expect(older.outputLive, isTrue);
+  });
+
+  test('a card that went is not missing from a renderer that went too', () {
+    const offline = RendererInfo(
+      rendererId: 'r-dac',
+      friendlyName: 'DAC',
+      status: 'offline',
+      outputDevice: RendererOutputDevice(cardId: 'AUDIO', present: false),
+    );
+    expect(offline.outputDeviceMissing, isFalse);
+    expect(offline.outputLive, isFalse);
+  });
+
+  test('a renderer whose card went says so in place of its detail', () {
+    const gone = RendererInfo(
+      rendererId: 'r-dac',
+      friendlyName: 'Living Room',
+      status: 'connected',
+      hostname: 'living-pi',
+      audioBackend: 'alsa',
+      outputDevice: RendererOutputDevice(
+        cardId: 'AUDIO',
+        name: 'SMSL USB AUDIO',
+        present: false,
+      ),
+    );
+    expect(rendererDetail(gone), 'SMSL USB AUDIO disconnected');
+
+    const unnamed = RendererInfo(
+      rendererId: 'r-dac',
+      friendlyName: 'Living Room',
+      status: 'connected',
+      outputDevice: RendererOutputDevice(cardId: 'AUDIO', present: false),
+    );
+    expect(rendererDetail(unnamed), 'AUDIO disconnected');
   });
 
   test('a renderer with no platform block still parses', () {
@@ -481,6 +568,49 @@ void main() {
     expect(inButton, findsOneWidget);
   });
 
+  testWidgets('a current output whose card went is crossed and says so', (
+    tester,
+  ) async {
+    final api = _FakeApi();
+    api.renderers = [
+      for (final r in api.renderers) r.active ? _cardGone(r) : r,
+    ];
+    await tester.pumpWidget(wrap(api));
+    await tester.pumpAndSettle();
+    expect(
+      find.descendant(
+        of: find.byType(RendererSwitcherButton),
+        matching: find.byIcon(Icons.close),
+      ),
+      findsOneWidget,
+    );
+
+    await tester.tap(find.byIcon(Icons.speaker_group_outlined));
+    await tester.pumpAndSettle();
+    expect(find.text('SMSL USB AUDIO disconnected'), findsOneWidget);
+    // It may be about to be plugged back in: its settings stay a tap away.
+    expect(_gearOf('Living Room'), findsOneWidget);
+  });
+
+  testWidgets('another output whose card went can still be chosen', (
+    tester,
+  ) async {
+    final api = _FakeApi();
+    api.renderers = [
+      for (final r in api.renderers)
+        r.rendererId == 'r-kitchen' ? _cardGone(r) : r,
+    ];
+    await tester.pumpWidget(wrap(api));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byIcon(Icons.speaker_group_outlined));
+    await tester.pumpAndSettle();
+
+    expect(find.text('SMSL USB AUDIO disconnected'), findsOneWidget);
+    await tester.tap(_rowOf('Kitchen'));
+    await tester.pumpAndSettle();
+    expect(api.selected, ['r-kitchen']);
+  });
+
   testWidgets('the picker separates the current output from other outputs', (
     tester,
   ) async {
@@ -642,6 +772,7 @@ void main() {
     'idle',
     'no active output',
     'offline output',
+    'disconnected card',
   ]) {
     testWidgets('$unavailable keeps a grey, inactive volume slider visible', (
       tester,
@@ -662,6 +793,10 @@ void main() {
                     active: true,
                   )
                 : r,
+        ];
+      } else if (unavailable == 'disconnected card') {
+        api.renderers = [
+          for (final r in api.renderers) r.active ? _cardGone(r) : r,
         ];
       }
       final container = makeContainer(

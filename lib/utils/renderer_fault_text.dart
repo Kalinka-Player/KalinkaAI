@@ -10,6 +10,13 @@ String rendererDisplayName(RendererInfo renderer, {bool isSelf = false}) {
       : renderer.friendlyName;
 }
 
+/// What to say of a renderer while the card it plays through is gone; null
+/// while the card is there, or the renderer does not say.
+String? outputDeviceGoneText(RendererInfo renderer) =>
+    renderer.outputDeviceMissing
+    ? '${renderer.outputDevice!.label} disconnected'
+    : null;
+
 /// ALSA reports a poll failure when the output drops, but the error alone
 /// cannot distinguish a disconnected device from other output faults.
 String playbackFaultText(String? raw) {

@@ -112,9 +112,27 @@ final rendererSoundcardBoxProvider = FutureProvider.autoDispose
       );
     });
 
-/// What [box] knows about its sound card.
+/// What [box] knows about its sound card, read again whenever its renderer
+/// says the card it plays through went or came back: the USB DACs it lists
+/// change with it.
 final soundcardReportProvider = FutureProvider.autoDispose
-    .family<SoundcardReport?, SoundcardBox>((ref, box) => box.api.soundcard());
+    .family<SoundcardReport?, SoundcardBox>((ref, box) {
+      ref.listen(
+        rendererListProvider.select(
+          (s) => s.renderers
+              .where((r) => r.rendererId == box.rendererId)
+              .firstOrNull
+              ?.outputDevice
+              ?.present,
+        ),
+        (previous, next) {
+          // A row that loses its card state, as when the box goes down, is
+          // no news of the card, and a box that is down has no report.
+          if (previous != null && next != null) ref.invalidateSelf();
+        },
+      );
+      return box.api.soundcard();
+    });
 
 /// The box the selected output plays on, with what it knows about its sound
 /// card; null when there is no output or its box cannot set a card up.

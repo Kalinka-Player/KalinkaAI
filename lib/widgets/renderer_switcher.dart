@@ -15,7 +15,8 @@ import '../providers/toast_provider.dart';
 import '../screens/renderer_settings_screen.dart';
 import '../theme/app_theme.dart';
 import '../utils/click_cursor.dart';
-import '../utils/renderer_fault_text.dart' show rendererDisplayName;
+import '../utils/renderer_fault_text.dart'
+    show outputDeviceGoneText, rendererDisplayName;
 import 'kalinka_bottom_sheet.dart';
 import 'kalinka_dialog.dart' show showKalinkaDialog;
 import 'overlay_card.dart';
@@ -79,8 +80,9 @@ class RendererSwitcherButton extends ConsumerWidget {
           // The button is too small for a name, so the current output goes in
           // the label instead — otherwise nothing says where sound is going.
           s.active?.friendlyName,
-          // Live = sound has somewhere to go: an output chosen and reachable.
-          s.active?.isConnected ?? false,
+          // Live = sound has somewhere to go: an output chosen and reachable,
+          // with its card there.
+          s.active?.outputLive ?? false,
         ),
       ),
     );
@@ -168,7 +170,7 @@ class RendererSwitcherDropdown extends ConsumerWidget {
         (s) => (
           s.switcherVisible,
           s.renderers.isEmpty,
-          s.active?.isConnected ?? false,
+          s.active?.outputLive ?? false,
         ),
       ),
     );
@@ -438,7 +440,7 @@ class RendererPickerContent extends ConsumerWidget {
                       enabled:
                           connected &&
                           active != null &&
-                          active.isConnected &&
+                          active.outputLive &&
                           active.compatible,
                     ),
                   ),
@@ -545,7 +547,9 @@ const _backendLabels = {
 /// Supporting line: which machine this output is and how it plays — the
 /// question the picker exists to answer, since friendly names alone don't
 /// distinguish two boxes. Offline leads, because it's why the row is dead.
+/// A card that has gone takes the whole line: nothing plays until it is back.
 String rendererDetail(RendererInfo renderer, {bool isSelf = false}) {
+  if (outputDeviceGoneText(renderer) case final gone?) return gone;
   final parts = <String>[];
   if (!renderer.isConnected) parts.add('Offline');
   // Leads for the same reason Offline does: it is why the row cannot be used.
@@ -604,6 +608,11 @@ class _RendererRow extends StatelessWidget {
         (canConfigure || (renderer.compatible && !offerUpgrade));
     final name = rendererDisplayName(renderer, isSelf: isSelf);
     final detail = rendererDetail(renderer, isSelf: isSelf);
+    final detailStyle = renderer.outputDeviceMissing
+        ? KalinkaTextStyles.trayRowSublabel.copyWith(
+            color: KalinkaColors.statusOffline,
+          )
+        : KalinkaTextStyles.trayRowSublabel;
     final actions = [
       if (offerUpgrade)
         _UpgradeButton(
@@ -637,7 +646,7 @@ class _RendererRow extends StatelessWidget {
                     Text(name, style: KalinkaTextStyles.settingsPageTitle),
                     if (detail.isNotEmpty) ...[
                       const SizedBox(height: 4),
-                      Text(detail, style: KalinkaTextStyles.trayRowSublabel),
+                      Text(detail, style: detailStyle),
                     ],
                   ],
                 ),
@@ -712,7 +721,7 @@ class _RendererRow extends StatelessWidget {
                                 const SizedBox(height: 2),
                                 Text(
                                   detail,
-                                  style: KalinkaTextStyles.trayRowSublabel,
+                                  style: detailStyle,
                                   maxLines: 1,
                                   overflow: TextOverflow.ellipsis,
                                 ),

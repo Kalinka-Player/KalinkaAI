@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../data_model/data_model.dart' show RendererInfo;
 import '../providers/renderer_provider.dart';
 import '../theme/app_theme.dart';
+import '../utils/renderer_fault_text.dart' show outputDeviceGoneText;
 
 /// The subpage belongs to one output's configuration. Keep its identity visible
 /// while scrolling, with renderer selection confined to Audio output.
@@ -65,15 +66,17 @@ class RendererStatus extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final gone = outputDeviceGoneText(renderer);
+    final missing = gone != null;
     final label = !renderer.isConnected
         ? 'Offline'
-        : renderer.kind == 'web'
-        ? 'Browser playback'
-        : 'Connected';
+        : gone ?? (renderer.kind == 'web' ? 'Browser playback' : 'Connected');
     final dot = Icon(
       Icons.circle,
       size: 8,
-      color: renderer.isConnected
+      color: missing
+          ? KalinkaColors.statusOffline
+          : renderer.isConnected
           ? KalinkaColors.statusOnline
           : KalinkaColors.textMuted,
       semanticLabel: dotOnly ? label : null,
@@ -84,7 +87,16 @@ class RendererStatus extends StatelessWidget {
       children: [
         dot,
         const SizedBox(width: 6),
-        Flexible(child: Text(label, style: KalinkaTextStyles.trayRowSublabel)),
+        Flexible(
+          child: Text(
+            label,
+            style: missing
+                ? KalinkaTextStyles.trayRowSublabel.copyWith(
+                    color: KalinkaColors.statusOffline,
+                  )
+                : KalinkaTextStyles.trayRowSublabel,
+          ),
+        ),
       ],
     );
   }
