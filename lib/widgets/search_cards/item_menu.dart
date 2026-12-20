@@ -253,6 +253,15 @@ class _ItemMenuButtonState extends ConsumerState<ItemMenuButton> {
   @override
   Widget build(BuildContext context) {
     final compact = widget.compact;
+    // Nothing to offer, its room kept so columns stay in line.
+    if (!_watchAny(ref, widget)) {
+      return compact
+          ? const SizedBox.square(dimension: ItemMenuButton.compactWidth)
+          : const SizedBox(
+              width: ItemMenuButton.width,
+              height: ItemMenuButton.height,
+            );
+    }
     final width = math.min(
       MediaQuery.textScalerOf(context).scale(232),
       MediaQuery.sizeOf(context).width - 24,
@@ -337,6 +346,24 @@ class _ItemMenuButtonState extends ConsumerState<ItemMenuButton> {
     );
   }
   return (album: null, artist: open(artistBrowseLink(menu.item.album?.artist)));
+}
+
+/// Whether [_watchGroups] would list anything, without watching a source's
+/// favourites themselves.
+bool _watchAny(WidgetRef ref, ItemMenuButton menu) {
+  final item = menu.item;
+  final track = item.track;
+  if (item.canAdd || track?.filePath != null) return true;
+  if (track?.folderId != null && !menu.inFolder) return true;
+  if (ref.watch(
+    favoriteSourcesProvider.select(
+      (keeping) => favoriteSourceOf(item.id, keeping) != null,
+    ),
+  )) {
+    return true;
+  }
+  final links = _linksOf(menu, ref.watch(browsableSourcesProvider));
+  return links.album != null || links.artist != null;
 }
 
 /// The menu's rows in their groups, as its item stands now.

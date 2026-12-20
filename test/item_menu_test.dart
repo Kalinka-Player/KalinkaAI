@@ -69,15 +69,19 @@ final _albumItem = BrowseItem(
   ),
 );
 
-/// A source with pages to open and favourites to keep; [catalogs] false
-/// keeps no pages.
-ModuleInfo _source(String name, {bool catalogs = true}) => ModuleInfo(
+/// A source with pages to open and favourites to keep, unless told it has
+/// none.
+ModuleInfo _source(
+  String name, {
+  bool catalogs = true,
+  bool favorites = true,
+}) => ModuleInfo(
   name: name,
   title: name,
   enabled: true,
   state: ModuleState.ready,
   capabilities: [
-    ModuleCapability.favorites,
+    if (favorites) ModuleCapability.favorites,
     if (catalogs) ModuleCapability.catalogs,
   ],
 );
@@ -297,6 +301,33 @@ void main() {
       'Add to favourites',
       'Add to collection',
     ]);
+  });
+
+  testWidgets('has no ⋯ where nothing applies, its room kept', (tester) async {
+    final stream = BrowseItem(
+      id: 'kalinka:radio:track:2',
+      name: 'Live',
+      canBrowse: false,
+      canAdd: false,
+      track: Track(id: 'kalinka:radio:track:2', title: 'Live', duration: 545),
+    );
+    await pump(
+      tester,
+      BrowseItemRows(items: [_track(), stream]),
+      size: wide,
+      sources: [
+        _source('library'),
+        _source('radio', catalogs: false, favorites: false),
+      ],
+    );
+
+    expect(menuButton, findsNWidgets(2));
+    expect(find.byIcon(Icons.more_horiz_rounded), findsOneWidget);
+    final times = find.text('9:05');
+    expect(
+      tester.getRect(times.first).right,
+      closeTo(tester.getRect(times.last).right, 0.01),
+    );
   });
 
   testWidgets('leaves out the album or folder page it is already on', (
