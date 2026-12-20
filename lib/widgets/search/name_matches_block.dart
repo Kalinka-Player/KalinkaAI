@@ -107,7 +107,7 @@ class NameMatchesBlock extends StatelessWidget {
                   builder: (context, constraints) {
                     final heading = ShelfHeading(
                       title: 'NAME MATCHES',
-                      count: settled ? all.length : null,
+                      count: settled && unavailable.isEmpty ? all.length : null,
                       onViewAll: settled && shown.length < all.length
                           ? onViewAll
                           : null,

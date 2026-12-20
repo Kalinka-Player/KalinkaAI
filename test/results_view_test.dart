@@ -423,6 +423,42 @@ void main() {
     expect(find.text('EXACT NAME'), findsOneWidget);
   });
 
+  testWidgets(
+    'a timed-out library keeps suggestions and hides the zero count',
+    (tester) async {
+      final timeout = Completer<void>();
+      final gates = {'localfiles': timeout};
+      final api = _ScriptedApi(
+        gates: gates,
+        inspired: {
+          'localfiles': [_track('localfiles', '1', 'After Hours')],
+        },
+      );
+      await _pump(
+        tester,
+        api,
+        modules: _modules
+            .where((module) => module.name == 'localfiles')
+            .toList(),
+      );
+      timeout.completeError(TimeoutException('localfiles'));
+      await tester.pumpAndSettle();
+
+      final names = find.widgetWithText(ShelfHeading, 'NAME MATCHES');
+      expect(tester.widget<ShelfHeading>(names).count, isNull);
+      expect(find.text('My Library · Source unavailable'), findsOneWidget);
+      expect(find.byType(InspiredSourceCard), findsOneWidget);
+
+      gates.clear();
+      await tester.tap(find.text('RETRY'));
+      await tester.pumpAndSettle();
+      expect(api.matchCalls['localfiles'], 2);
+      expect(api.aiCalls['localfiles'], 1);
+      expect(find.byType(SourceUnavailableRow), findsNothing);
+      expect(find.byType(InspiredSourceCard), findsOneWidget);
+    },
+  );
+
   testWidgets('a source that failed is named, and retried in place', (
     tester,
   ) async {
@@ -441,15 +477,18 @@ void main() {
     expect(find.text('Local Act'), findsOneWidget);
     expect(find.text('Jamendo · Source unavailable'), findsOneWidget);
     expect(find.text('Remote Act'), findsNothing);
+    final names = find.widgetWithText(ShelfHeading, 'NAME MATCHES');
+    expect(tester.widget<ShelfHeading>(names).count, isNull);
 
     api.heal();
-    await tester.tap(find.text('RETRY'));
+    await tester.tap(find.text('RETRY'), kind: ui.PointerDeviceKind.mouse);
     await tester.pump(_settle);
 
     expect(api.matchCalls['jamendo'], 2);
     expect(api.matchCalls['localfiles'], 1);
     expect(find.text('Jamendo · Source unavailable'), findsNothing);
     expect(find.text('Remote Act'), findsOneWidget);
+    expect(tester.widget<ShelfHeading>(names).count, 2);
   });
 
   for (final leg in ResultsLeg.values) {
