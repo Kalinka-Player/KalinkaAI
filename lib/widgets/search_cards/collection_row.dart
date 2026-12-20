@@ -12,6 +12,7 @@ import '../tap_highlight.dart';
 import 'action_pill_button.dart';
 import 'browse_navigation_scope.dart';
 import 'collection_identity.dart';
+import 'item_menu.dart';
 import 'open_chevron_button.dart';
 import 'row_columns.dart';
 import 'row_play_button.dart';
@@ -85,6 +86,8 @@ class _CollectionRowState extends ConsumerState<CollectionRow>
               name: widget.item.playlist?.name ?? widget.item.name,
               onTap: open,
             ),
+            if (!empty && !selecting && !editing && widget.item.canAdd)
+              ItemMenuButton(item: widget.item),
           ],
         ),
       ),

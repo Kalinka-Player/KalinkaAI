@@ -17,6 +17,7 @@ import '../swipe_to_act_row.dart';
 import '../tap_highlight.dart';
 import 'browse_navigation_scope.dart';
 import 'long_press_ring_painter.dart';
+import 'item_menu.dart';
 import 'open_chevron_button.dart';
 import 'row_columns.dart';
 import 'row_play_button.dart';
@@ -311,6 +312,8 @@ class _SearchAlbumRowState extends ConsumerState<SearchAlbumRow>
                           name: title,
                           onTap: () => openBrowsable(context, ref, widget.item),
                         ),
+                        if (widget.item.canAdd && !selectionMode)
+                          ItemMenuButton(item: widget.item),
                       ],
                     ),
                   ),

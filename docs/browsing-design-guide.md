@@ -91,7 +91,9 @@ folders. Preserve the server's ordering and the offset below the sticky header.
 Gate hearts on `favorites`. A change must update the same item in listings, entity pages and
 Now Playing. Keep favourites and their pending state scoped to the source.
 
-Offer a track's file only where the track has a `filePath`. The [file popup](../lib/widgets/track_file_sheet.dart) opens from **Show file** in the selection bar when exactly one track is selected, and from the **File** row of Stream details in Now Playing's Signal path, which asks the server for the path when the queued copy has none. It copies the path and opens `folderId` as a visit, through the caller's own way of opening pages.
+Tracks, albums and playlists carry a [⋯ menu](../lib/widgets/search_cards/item_menu.dart): last in a row, and beside the name on a grid card. It is a popup menu where `kalinkaUsesPopovers` holds and a bottom sheet otherwise, in three groups split by dividers: Play now, Play next and Add to queue; Go to album, Go to artist, Open folder and Copy file path; then the favourite and Add to collection. Offer only what the item supports: album and artist links whose source has catalogues, a file only where the track has a `filePath`, and never the album or folder page the row is already on. Play now on a track row plays as tapping the row does. Rows keep the menu's room while tracks are selected, so columns stay aligned.
+
+Now Playing shows the playing track's file as the **File** row of Stream details in its Signal path, asking the server for the path when the queued copy has none. The row opens the [file popup](../lib/widgets/track_file_sheet.dart), which copies the path and opens `folderId` as a visit.
 
 On pull-to-refresh, retain visible content until the replacement succeeds. Restart paging at
 the first chunk. A failed refresh leaves the previous page usable. Exclude search results and
@@ -118,7 +120,7 @@ Shift+Tab reverses the order. Restore each area's last valid focus.
 
 - Arrows move between controls and reveal the focused item. Traverse a carousel before leaving it.
   Keep one stop per artwork card. Enter or Space opens it, Shift+Enter plays a playable card,
-  and selection mode toggles selection.
+  Shift+F10 or the menu key opens its ⋯ menu, and selection mode toggles selection.
 - Enter starts text editing. Enter or Space starts slider adjustment. Keep arrow navigation until
   editing starts. Back or Escape exits adjustment and preserves the draft. Return focus to the
   caller when a menu closes.

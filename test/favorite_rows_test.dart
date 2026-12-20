@@ -23,6 +23,7 @@ import 'package:kalinka/providers/wire_event_provider.dart'
     show playQueueEventBusProvider;
 import 'package:kalinka/theme/app_theme.dart';
 import 'package:kalinka/widgets/search_cards/browse_item_rows.dart';
+import 'package:kalinka/widgets/search_cards/item_menu.dart';
 import 'package:kalinka/widgets/search_cards/row_columns.dart';
 import 'package:kalinka/widgets/search_cards/row_enqueue_button.dart';
 import 'package:kalinka/widgets/search_cards/row_favorite_button.dart';
@@ -71,6 +72,7 @@ const _narrow = 343.0;
 
 final _hearts = find.byType(RowFavoriteButton);
 final _plus = find.byType(RowEnqueueButton);
+final _menu = find.byType(ItemMenuButton);
 
 /// Where a heart's own semantics are.
 final _heartNode = find.descendant(
@@ -163,10 +165,12 @@ void main() {
         final time = _time(tester, item);
         final heart = tester.getRect(_in(item, _hearts));
         final plus = tester.getRect(_in(item, _plus));
+        final menu = tester.getRect(_in(item, _menu));
         expect(heart.size, const Size.square(44));
         expect(heart.left - time.right, closeTo(8, 0.01));
         expect(plus.left - heart.right, closeTo(16, 0.01));
-        expect(row.right - plus.right, closeTo(8, 0.01));
+        expect(menu.left, closeTo(plus.right, 0.01));
+        expect(row.right - menu.right, closeTo(8, 0.01));
         expect(heart.center.dy, closeTo(plus.center.dy, 0.01));
       }
       expect(tester.takeException(), isNull);
@@ -183,9 +187,11 @@ void main() {
           final row = tester.getRect(_row(item));
           final time = _time(tester, item);
           final heart = tester.getRect(_in(item, _hearts));
+          final menu = tester.getRect(_in(item, _menu));
           expect(heart.size, const Size.square(48));
           expect(heart.left - time.right, closeTo(8, 0.01));
-          expect(row.right - heart.right, closeTo(8, 0.01));
+          expect(menu.left, closeTo(heart.right, 0.01));
+          expect(row.right - menu.right, closeTo(8, 0.01));
           expect(heart.height, lessThanOrEqualTo(row.height));
         }
         expect(tester.takeException(), isNull);
@@ -204,12 +210,14 @@ void main() {
         expect(api.asked, isEmpty);
         final row = tester.getRect(_row(items[0]));
         final time = _time(tester, items[0]);
+        final menu = tester.getRect(_in(items[0], _menu));
+        expect(row.right - menu.right, closeTo(8, 0.01));
         if (width == _wide) {
           final plus = tester.getRect(_in(items[0], _plus));
           expect(plus.left - time.right, closeTo(8, 0.01));
-          expect(row.right - plus.right, closeTo(8, 0.01));
+          expect(menu.left, closeTo(plus.right, 0.01));
         } else {
-          expect(row.right - time.right, closeTo(8, 0.01));
+          expect(menu.left - time.right, closeTo(8, 0.01));
         }
       });
 

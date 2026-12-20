@@ -19,12 +19,7 @@ final nowPlayingTrackProvider = Provider<Track?>(
 final nowPlayingMetadataLinksProvider =
     Provider<({BrowseItem? artist, BrowseItem? album})>((ref) {
       final track = ref.watch(nowPlayingTrackProvider);
-      final modules = ref.watch(sourceModulesProvider.select((m) => m.value));
-      final catalogs = {
-        for (final module in modules ?? const <ModuleInfo>[])
-          if (module.enabled && module.can(ModuleCapability.catalogs))
-            module.name,
-      };
+      final catalogs = ref.watch(browsableSourcesProvider);
       BrowseItem? available(BrowseItem? item) =>
           item != null && catalogs.contains(sourceOfId(item.id)) ? item : null;
       return (

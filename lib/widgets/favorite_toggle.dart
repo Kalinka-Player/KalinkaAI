@@ -56,39 +56,53 @@ mixin FavoriteMarking<T extends ConsumerStatefulWidget> on ConsumerState<T> {
       favorite: favorite,
       toggle: _answering || !known
           ? null
-          : () => _toggle(source, id, adding: !favorite, inPanel: inPanel),
+          : () => _toggle(source, id, inPanel: inPanel),
     );
   }
 
   Future<void> _toggle(
     String source,
     String id, {
-    required bool adding,
     required bool inPanel,
   }) async {
-    final toast = ref.read(toastProvider.notifier);
-    final favorites = ref.read(favoritesProvider(source).notifier);
     setState(() => _answering = true);
     try {
-      await favorites.toggle(id);
-    } catch (e) {
-      final kind = EntityId.fromString(id).type.toValue();
-      final failed = adding
-          ? 'Could not add this $kind to favourites'
-          : 'Could not remove this $kind from favourites';
-      toast.show(
-        switch (e) {
-          ServerRefusalException(code: favoriteUnavailable, :final reason) =>
-            '$failed. $reason',
-          ServerRefusalException() => '$e',
-          _ => failed,
-        },
-        isError: true,
-        inPanel: inPanel,
-      );
+      await toggleFavorite(ref, source, id, inPanel: inPanel);
     } finally {
       if (mounted) setState(() => _answering = false);
     }
+  }
+}
+
+/// Marks [id] a favourite of [source], or no longer one, telling with an
+/// error toast where the server does not make the change.
+Future<void> toggleFavorite(
+  WidgetRef ref,
+  String source,
+  String id, {
+  bool inPanel = false,
+}) async {
+  final toast = ref.read(toastProvider.notifier);
+  final favorites = ref.read(favoritesProvider(source).notifier);
+  final adding =
+      !(ref.read(favoritesProvider(source)).value?.contains(id) ?? false);
+  try {
+    await favorites.toggle(id);
+  } catch (e) {
+    final kind = EntityId.fromString(id).type.toValue();
+    final failed = adding
+        ? 'Could not add this $kind to favourites'
+        : 'Could not remove this $kind from favourites';
+    toast.show(
+      switch (e) {
+        ServerRefusalException(code: favoriteUnavailable, :final reason) =>
+          '$failed. $reason',
+        ServerRefusalException() => '$e',
+        _ => failed,
+      },
+      isError: true,
+      inPanel: inPanel,
+    );
   }
 }
 

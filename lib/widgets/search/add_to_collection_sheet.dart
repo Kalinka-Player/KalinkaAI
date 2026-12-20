@@ -53,6 +53,21 @@ class CollectionAddition {
     );
   }
 
+  /// One track, album or playlist, from its own menu.
+  factory CollectionAddition.item(BrowseItem item) {
+    final (kind, name) = switch (item.browseType) {
+      BrowseType.album => ('album', item.album?.title),
+      BrowseType.playlist => ('playlist', item.playlist?.name),
+      _ => ('track', item.track?.title),
+    };
+    return CollectionAddition(
+      itemIds: [item.id],
+      heading: 'ADD TO COLLECTION',
+      summary: name ?? item.name ?? 'This $kind',
+      createNote: 'Name it and add this $kind',
+    );
+  }
+
   /// What multi-select has taken: tracks, and whole albums or playlists the
   /// server expands into the tracks they hold.
   factory CollectionAddition.selection(List<String> itemIds) {

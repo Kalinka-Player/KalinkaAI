@@ -21,6 +21,7 @@ import '../source_badge.dart';
 import '../tap_highlight.dart' show kalinkaOverlay;
 import 'browse_navigation_scope.dart';
 import 'cover_favorite_button.dart';
+import 'item_menu.dart';
 import 'row_play_button.dart';
 import 'track_row_support.dart' show ArtStandIn;
 
@@ -28,7 +29,9 @@ import 'track_row_support.dart' show ArtStandIn;
 /// a name and detail, or a catalog's card with its name on it. The cover and
 /// name open its page; Play rests on the cover while the card is lit,
 /// and always on a touch screen, with a heart in the other corner where an
-/// album's or a playlist's source keeps favourites. Long-press takes a
+/// album's or a playlist's source keeps favourites. An album's or a
+/// playlist's ⋯ beside its name opens its menu, as Shift+F10 or the menu key
+/// does on the focused card. Long-press takes a
 /// playable item into the selection, as its row would. Under the pointer,
 /// held or focused, the whole card is outlined, as the cards of a Home rail
 /// are.
@@ -94,6 +97,10 @@ class _ArtworkGridCardState extends ConsumerState<ArtworkGridCard> {
     shift: true,
     includeRepeats: false,
   );
+  static const _menuShortcuts = [
+    SingleActivator(LogicalKeyboardKey.f10, shift: true, includeRepeats: false),
+    SingleActivator(LogicalKeyboardKey.contextMenu, includeRepeats: false),
+  ];
 
   /// Concentric with the cover's corners, a frame's inset out.
   static final _frame = BorderRadius.circular(10 + _inset);
@@ -109,6 +116,7 @@ class _ArtworkGridCardState extends ConsumerState<ArtworkGridCard> {
     debugLabel: 'Grid card favourite',
     skipTraversal: true,
   );
+  final _menu = ItemMenuHandle();
 
   @override
   void dispose() {
@@ -133,6 +141,11 @@ class _ArtworkGridCardState extends ConsumerState<ArtworkGridCard> {
         : ArtworkGridCard.captionOf(item);
     final round = item.browseType == BrowseType.artist;
     final playable = item.canAdd && !round;
+    final menu =
+        !catalog &&
+        playable &&
+        (item.browseType == BrowseType.album ||
+            item.browseType == BrowseType.playlist);
     final favorable = !round && watchCanFavorite(ref, item.id);
     final selecting = ref.watch(
       selectionStateProvider.select((s) => s.isActive),
@@ -212,46 +225,49 @@ class _ArtworkGridCardState extends ConsumerState<ArtworkGridCard> {
                     ),
                     if (!catalog) ...[
                       SizedBox(height: widget.compact ? 6 : 8),
-                      ExcludeSemantics(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              title,
-                              style: KalinkaTextStyles.trackRowTitle.copyWith(
-                                color: selected
-                                    ? KalinkaColors.accentTint
-                                    : null,
+                      _withMenu(
+                        menu ? !selecting : null,
+                        ExcludeSemantics(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                title,
+                                style: KalinkaTextStyles.trackRowTitle.copyWith(
+                                  color: selected
+                                      ? KalinkaColors.accentTint
+                                      : null,
+                                ),
+                                maxLines: 2,
+                                overflow: TextOverflow.ellipsis,
                               ),
-                              maxLines: 2,
-                              overflow: TextOverflow.ellipsis,
-                            ),
-                            if (showSource || detail.isNotEmpty) ...[
-                              const SizedBox(height: 2),
-                              Row(
-                                children: [
-                                  if (showSource) ...[
-                                    SourceBadge(
-                                      entityId: item.id,
-                                      size: SourceBadgeSize.small,
-                                    ),
-                                    if (detail.isNotEmpty)
-                                      const SizedBox(width: 6),
-                                  ],
-                                  if (detail.isNotEmpty)
-                                    Expanded(
-                                      child: Text(
-                                        detail,
-                                        style:
-                                            KalinkaTextStyles.trackRowSubtitle,
-                                        maxLines: 1,
-                                        overflow: TextOverflow.ellipsis,
+                              if (showSource || detail.isNotEmpty) ...[
+                                const SizedBox(height: 2),
+                                Row(
+                                  children: [
+                                    if (showSource) ...[
+                                      SourceBadge(
+                                        entityId: item.id,
+                                        size: SourceBadgeSize.small,
                                       ),
-                                    ),
-                                ],
-                              ),
+                                      if (detail.isNotEmpty)
+                                        const SizedBox(width: 6),
+                                    ],
+                                    if (detail.isNotEmpty)
+                                      Expanded(
+                                        child: Text(
+                                          detail,
+                                          style: KalinkaTextStyles
+                                              .trackRowSubtitle,
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                        ),
+                                      ),
+                                  ],
+                                ),
+                              ],
                             ],
-                          ],
+                          ),
                         ),
                       ),
                     ],
@@ -282,6 +298,14 @@ class _ArtworkGridCardState extends ConsumerState<ArtworkGridCard> {
             Actions.invoke(play, const ActivateIntent());
             return KeyEventResult.handled;
           }
+          if (menu &&
+              !selecting &&
+              _menuShortcuts.any(
+                (key) => key.accepts(event, HardwareKeyboard.instance),
+              )) {
+            _menu.open();
+            return KeyEventResult.handled;
+          }
           return KeyEventResult.ignored;
         },
         child: child,
@@ -291,6 +315,28 @@ class _ArtworkGridCardState extends ConsumerState<ArtworkGridCard> {
       onLongPress: playable && !selecting ? select : null,
       onHoldChanged: (holding) => _remoteHold.value = holding,
       child: highlighted(card),
+    );
+  }
+
+  /// [caption] with the ⋯ beside its name: shown where [shown] is true,
+  /// its room kept while false, so the name keeps its lines as selecting
+  /// begins and ends, and none where null.
+  Widget _withMenu(bool? shown, Widget caption) {
+    if (shown == null) return caption;
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Expanded(child: caption),
+        if (shown)
+          ItemMenuButton(
+            item: item,
+            handle: _menu,
+            compact: true,
+            skipTraversal: true,
+          )
+        else
+          const SizedBox(width: ItemMenuButton.compactWidth),
+      ],
     );
   }
 
