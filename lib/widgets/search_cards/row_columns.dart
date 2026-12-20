@@ -48,7 +48,7 @@ class RowColumns {
   static const none = RowColumns(0);
 
   /// What a row keeps right of its columns for its own controls: a gap, a
-  /// play button, a chevron and the ⋯, and a track's heart where the listing
+  /// play button, a chevron and the ⋮, and a track's heart where the listing
   /// keeps room for one.
   double get gutter => gap + 92 + ItemMenuButton.width + _favoriteRoom;
   static const double gap = 16;
@@ -80,7 +80,7 @@ class RowColumns {
 
   /// What a track row sets between its time and its right padding: the
   /// heart where the listing keeps room for one, then on a wide row the +,
-  /// then the ⋯. The header holds TIME as far in, so it stays over the times.
+  /// then the ⋮. The header holds TIME as far in, so it stays over the times.
   double get afterTime =>
       RowEnqueueButton.gap +
       _favoriteRoom +
