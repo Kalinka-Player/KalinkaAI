@@ -24,6 +24,7 @@ import 'widgets/foreground_volume_overlay.dart';
 import 'widgets/receiver_approval.dart';
 import 'widgets/kiosk/local_kiosk_host.dart';
 import 'utils/flutter_pi_keyboard.dart';
+import 'widgets/keyboard/focus_follows_keys.dart';
 import 'widgets/keyboard/on_screen_keyboard_host.dart';
 
 bool get networkActivation =>
@@ -35,6 +36,7 @@ void main() async {
   } else {
     WidgetsFlutterBinding.ensureInitialized();
   }
+  showFocusOnlyForKeys();
 
   // Android 15+ always draws behind the system bars; do the same on 10–14
   // so every version gets one layout.

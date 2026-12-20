@@ -14,26 +14,31 @@ import 'kalinka_button.dart';
 ///
 /// Completes with the folder's page when Open folder is chosen, for the
 /// caller to open the way its own pane opens pages. [inPanel] puts the
-/// toasts over the player's pane.
+/// toasts over the player's pane. A folder's own page leaves out
+/// [openFolder].
 Future<BrowseItem?> showTrackFile(
   BuildContext context,
   Track track, {
   bool inPanel = false,
+  bool openFolder = true,
 }) => showKalinkaBottomSheet<BrowseItem>(
   context: context,
   dialogMaxWidth: 440,
-  contentBuilder: (_) => TrackFileDetails(track: track, inPanel: inPanel),
+  contentBuilder: (_) =>
+      TrackFileDetails(track: track, inPanel: inPanel, openFolder: openFolder),
 );
 
 /// The body of [showTrackFile]. Shows nothing for a track without a file.
 class TrackFileDetails extends ConsumerStatefulWidget {
   final Track track;
   final bool inPanel;
+  final bool openFolder;
 
   const TrackFileDetails({
     super.key,
     required this.track,
     this.inPanel = false,
+    this.openFolder = true,
   });
 
   @override
@@ -72,7 +77,7 @@ class _TrackFileDetailsState extends ConsumerState<TrackFileDetails> {
   Widget build(BuildContext context) {
     final path = widget.track.filePath;
     if (path == null) return const SizedBox.shrink();
-    final folderId = widget.track.folderId;
+    final folderId = widget.openFolder ? widget.track.folderId : null;
     final cut = path.lastIndexOf('/') + 1;
 
     return Column(
