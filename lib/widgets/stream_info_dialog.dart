@@ -10,6 +10,7 @@ import '../providers/renderer_provider.dart';
 import '../providers/search_session_provider.dart';
 import '../providers/source_modules_provider.dart';
 import '../providers/toast_provider.dart';
+import '../providers/track_file_provider.dart';
 import '../theme/app_theme.dart';
 import '../utils/click_cursor.dart';
 import '../utils/playback_utils.dart';
@@ -153,7 +154,13 @@ class StreamInfoDialog extends ConsumerWidget {
             ref.watch(playbackEventsProvider),
           );
 
-    final file = fields.isEmpty ? null : state.currentTrack?.filePath;
+    final current = fields.isEmpty ? null : state.currentTrack;
+    // A track queued before the server sent paths has none; its source
+    // still knows.
+    final fileTrack = current == null || current.filePath != null
+        ? current
+        : ref.watch(freshTrackProvider(current.id)).value;
+    final file = fileTrack?.filePath;
 
     return KalinkaDialog(
       side: KalinkaDialogSide.player,
@@ -174,10 +181,10 @@ class StreamInfoDialog extends ConsumerWidget {
               readings,
               file: file == null
                   ? null
-                  : _FileRow(
-                      path: file,
-                      onTap: () => _showFile(context, ref, state.currentTrack!),
-                    ),
+                  : _FieldRow((
+                      label: 'File',
+                      value: file,
+                    ), onTap: () => _showFile(context, ref, fileTrack!)),
             ),
       actions: [
         if (fields.isNotEmpty)
@@ -254,7 +261,6 @@ class StreamInfoDialog extends ConsumerWidget {
               DspReadout(readings),
               const SizedBox(height: 12),
             ],
-            if (file != null) ...[file, const SizedBox(height: 4)],
             Material(
               type: MaterialType.transparency,
               child: ExpansionTile(
@@ -266,7 +272,7 @@ class StreamInfoDialog extends ConsumerWidget {
                 collapsedTextColor: KalinkaColors.textSecondary,
                 iconColor: KalinkaColors.textSecondary,
                 collapsedIconColor: KalinkaColors.textSecondary,
-                children: [for (final field in fields) _FieldRow(field)],
+                children: [for (final field in fields) _FieldRow(field), ?file],
               ),
             ),
           ],
@@ -279,87 +285,65 @@ class StreamInfoDialog extends ConsumerWidget {
 class _FieldRow extends StatelessWidget {
   final StreamInfoField field;
 
-  const _FieldRow(this.field);
+  /// Makes the row a button, marked by a chevron.
+  final VoidCallback? onTap;
+
+  const _FieldRow(this.field, {this.onTap});
 
   @override
   Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 8),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          SizedBox(
-            width: 62,
-            child: Text(
-              field.label.toUpperCase(),
-              style: KalinkaTextStyles.streamInfoLabel,
-            ),
-          ),
-          const SizedBox(width: 12),
-          Expanded(
-            child: Text(
-              field.value,
-              style: KalinkaTextStyles.streamInfoValue,
-              // Long enough for a CDN URL, short enough that one field cannot
-              // push the rest out of view.
-              maxLines: 4,
-              overflow: TextOverflow.ellipsis,
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-/// The playing track's file by name, opening its whole path.
-class _FileRow extends StatelessWidget {
-  final String path;
-  final VoidCallback onTap;
-
-  const _FileRow({required this.path, required this.onTap});
-
-  @override
-  Widget build(BuildContext context) {
-    final name = path.substring(path.lastIndexOf('/') + 1);
-    return Semantics(
-      button: true,
-      label: 'File $name',
-      onTapHint: 'show where it is',
-      excludeSemantics: true,
-      child: Material(
-        type: MaterialType.transparency,
-        child: InkWell(
-          borderRadius: BorderRadius.circular(6),
-          mouseCursor: clickCursor(interactive: true),
-          onTap: onTap,
-          child: Padding(
-            padding: const EdgeInsets.symmetric(vertical: 6),
-            child: Row(
-              children: [
-                SizedBox(
-                  width: 62,
-                  child: Text('FILE', style: KalinkaTextStyles.streamInfoLabel),
-                ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: Text(
-                    name,
-                    style: KalinkaTextStyles.streamInfoValue,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                ),
-                const Icon(
-                  Icons.chevron_right_rounded,
-                  size: 18,
-                  color: KalinkaColors.textSecondary,
-                ),
-              ],
-            ),
+    final row = Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        SizedBox(
+          width: 62,
+          child: Text(
+            field.label.toUpperCase(),
+            style: KalinkaTextStyles.streamInfoLabel,
           ),
         ),
-      ),
+        const SizedBox(width: 12),
+        Expanded(
+          child: Text(
+            field.value,
+            style: KalinkaTextStyles.streamInfoValue,
+            // Long enough for a CDN URL, short enough that one field cannot
+            // push the rest out of view.
+            maxLines: 4,
+            overflow: TextOverflow.ellipsis,
+          ),
+        ),
+        if (onTap != null)
+          const Padding(
+            padding: EdgeInsets.only(left: 4, top: 2),
+            child: Icon(
+              Icons.chevron_right_rounded,
+              size: 18,
+              color: KalinkaColors.textSecondary,
+            ),
+          ),
+      ],
+    );
+    final tap = onTap;
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 8),
+      child: tap == null
+          ? row
+          : Semantics(
+              button: true,
+              label: '${field.label} ${field.value}',
+              onTapHint: 'copy it or open its folder',
+              excludeSemantics: true,
+              child: Material(
+                type: MaterialType.transparency,
+                child: InkWell(
+                  borderRadius: BorderRadius.circular(6),
+                  mouseCursor: clickCursor(interactive: true),
+                  onTap: tap,
+                  child: row,
+                ),
+              ),
+            ),
     );
   }
 }
