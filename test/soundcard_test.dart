@@ -15,7 +15,9 @@ import 'package:kalinka/data_model/data_model.dart'
         ModuleCapability,
         ModuleInfo,
         ModuleState,
-        RendererInfo;
+        RendererInfo,
+        RendererOutputDevice;
+import 'package:kalinka/data_model/playqueue_events.dart';
 import 'package:kalinka/data_model/renderer_config.dart';
 import 'package:kalinka/providers/wire_event_provider.dart';
 import 'package:kalinka/providers/box_control_provider.dart';
@@ -45,10 +47,13 @@ Future<ProviderContainer> _container({
   Map<String, SupervisorApi> others = const {},
   String? serverId = 'box-1',
   List<Override> overrides = const [],
+  Stream<PlayQueueEvent>? events,
 }) async {
   final container = ProviderContainer(
     overrides: [
-      playQueueEventBusProvider.overrideWith((ref) => const Stream.empty()),
+      playQueueEventBusProvider.overrideWith(
+        (ref) => events ?? const Stream.empty(),
+      ),
       ...soundcardOverrides(
         await boxPrefs(),
         box: box,
@@ -1119,11 +1124,59 @@ void main() {
     });
   });
 
+  group('the report', () {
+    test(
+      'is read again when the card goes or comes back, and only then',
+      () async {
+        final events = StreamController<PlayQueueEvent>();
+        addTearDown(events.close);
+        final box = FakeBox();
+        final container = await _container(box: box, events: events.stream);
+        final soundcardBox = SoundcardBox(
+          api: box,
+          identity: const BoxIdentity(serverId: 'box-1'),
+          rendererId: 'r-local',
+        );
+        container.listen(soundcardReportProvider(soundcardBox), (_, _) {});
+        await container.read(soundcardReportProvider(soundcardBox).future);
+
+        Future<int> reads(RendererOutputDevice? card) async {
+          events.add(
+            PlayQueueEvent.renderersChanged(
+              renderers: [
+                RendererInfo(
+                  rendererId: 'r-local',
+                  friendlyName: 'Streamer',
+                  status: card == null ? 'offline' : 'connected',
+                  outputDevice: card,
+                ),
+              ],
+              seq: 1,
+            ),
+          );
+          await Future<void>.delayed(Duration.zero);
+          await container.read(soundcardReportProvider(soundcardBox).future);
+          return box.reportReads;
+        }
+
+        const plugged = RendererOutputDevice(cardId: 'AUDIO', present: true);
+        const gone = RendererOutputDevice(cardId: 'AUDIO', present: false);
+        final first = box.reportReads;
+        expect(await reads(plugged), first, reason: 'first word of the card');
+        expect(await reads(gone), first + 1);
+        expect(await reads(null), first + 1, reason: 'no news of the card');
+        expect(await reads(gone), first + 1, reason: 'still gone');
+        expect(await reads(plugged), first + 2);
+      },
+    );
+  });
+
   group('in settings', () {
     Future<FakeBox> pump(
       WidgetTester tester,
       Widget child, {
       FakeBox? box,
+      Stream<PlayQueueEvent>? events,
     }) async {
       box ??= FakeBox(
         reports: [
@@ -1133,7 +1186,7 @@ void main() {
           ),
         ],
       );
-      final container = await _container(box: box);
+      final container = await _container(box: box, events: events);
       await tester.pumpWidget(
         UncontrolledProviderScope(
           container: container,
@@ -1246,6 +1299,59 @@ void main() {
     ) async {
       await pump(tester, section('r-elsewhere'));
       expect(find.text('SOUND CARD'), findsNothing);
+    });
+
+    testWidgets('a USB DAC that went is named until it is back', (
+      tester,
+    ) async {
+      final events = StreamController<PlayQueueEvent>();
+      addTearDown(events.close);
+      Future<void> card({required bool present}) async {
+        events.add(
+          PlayQueueEvent.renderersChanged(
+            renderers: [
+              RendererInfo(
+                rendererId: 'r-local',
+                friendlyName: 'Streamer',
+                status: 'connected',
+                outputDevice: RendererOutputDevice(
+                  cardId: 'AUDIO',
+                  name: 'SMSL USB AUDIO',
+                  present: present,
+                ),
+              ),
+            ],
+            seq: 1,
+          ),
+        );
+        await tester.pumpAndSettle();
+      }
+
+      final plugged = soundcardReport(usb: ['SMSL USB AUDIO']);
+      final box = FakeBox(reports: [plugged]);
+      await pump(tester, section('r-local'), box: box, events: events.stream);
+      await card(present: true);
+      expect(find.text('No DAC HAT. USB DAC: SMSL USB AUDIO'), findsOneWidget);
+
+      box.reports
+        ..clear()
+        ..add(soundcardReport());
+      await card(present: false);
+      expect(
+        find.text(
+          'SMSL USB AUDIO, disconnected. Check its cable and that it is '
+          'switched on.',
+        ),
+        findsOneWidget,
+      );
+
+      box.reports
+        ..clear()
+        ..add(plugged);
+      final reads = box.reportReads;
+      await card(present: true);
+      expect(box.reportReads, reads + 1, reason: 'the box lists it again');
+      expect(find.text('No DAC HAT. USB DAC: SMSL USB AUDIO'), findsOneWidget);
     });
 
     testWidgets('the local output shows its box’s sound card', (tester) async {

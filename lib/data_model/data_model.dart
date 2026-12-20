@@ -2191,6 +2191,44 @@ class PlaybackControl {
   int get hashCode => Object.hash(mode, pluginId, title, seekable);
 }
 
+/// The sound card a renderer is set to play through, as it reports it.
+class RendererOutputDevice {
+  /// The kernel's id for the card, as the renderer's output names it.
+  final String cardId;
+
+  /// "SMSL USB AUDIO"; empty until the renderer has seen the card.
+  final String name;
+
+  /// False while the card is gone: a USB DAC switched off or unplugged.
+  final bool present;
+
+  const RendererOutputDevice({
+    required this.cardId,
+    this.name = '',
+    this.present = true,
+  });
+
+  /// What to call it: its name, or the kernel's id before it has one.
+  String get label => name.isNotEmpty ? name : cardId;
+
+  factory RendererOutputDevice.fromJson(Map<String, dynamic> json) =>
+      RendererOutputDevice(
+        cardId: (json['card_id'] ?? '') as String,
+        name: (json['name'] ?? '') as String,
+        present: (json['present'] ?? true) as bool,
+      );
+
+  @override
+  bool operator ==(Object other) =>
+      other is RendererOutputDevice &&
+      other.cardId == cardId &&
+      other.name == name &&
+      other.present == present;
+
+  @override
+  int get hashCode => Object.hash(cardId, name, present);
+}
+
 /// One playback endpoint known to the server, from `/renderer/list`.
 class RendererInfo {
   /// Stable id — what `PUT /renderer/active` takes. Never the name.
@@ -2236,6 +2274,10 @@ class RendererInfo {
   /// supervisor answers. Only `/renderer/list` carries it; null otherwise.
   final String? address;
 
+  /// The sound card it plays through; null when its output names no card, or
+  /// from a renderer or server that predates saying so.
+  final RendererOutputDevice? outputDevice;
+
   const RendererInfo({
     required this.rendererId,
     required this.friendlyName,
@@ -2249,9 +2291,16 @@ class RendererInfo {
     this.compatible = true,
     this.updateAvailable = false,
     this.address,
+    this.outputDevice,
   });
 
   bool get isConnected => status == 'connected';
+
+  /// Connected, with the card it plays through gone.
+  bool get outputDeviceMissing => isConnected && outputDevice?.present == false;
+
+  /// Sound has somewhere to go: the renderer is reachable, and so is its card.
+  bool get outputLive => isConnected && !outputDeviceMissing;
 
   RendererInfo copyWith({bool? active, bool? selected}) => RendererInfo(
     rendererId: rendererId,
@@ -2266,6 +2315,7 @@ class RendererInfo {
     compatible: compatible,
     updateAvailable: updateAvailable,
     address: address,
+    outputDevice: outputDevice,
   );
 
   factory RendererInfo.fromJson(Map<String, dynamic> json) {
@@ -2285,6 +2335,11 @@ class RendererInfo {
       compatible: (json['compatible'] ?? true) as bool,
       updateAvailable: (json['update_available'] ?? false) as bool,
       address: json['address'] is String ? json['address'] as String : null,
+      outputDevice: json['output_device'] is Map
+          ? RendererOutputDevice.fromJson(
+              Map<String, dynamic>.from(json['output_device'] as Map),
+            )
+          : null,
     );
   }
 }

@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../data_model/presentation_schema.dart' show OptionSpec;
+import '../providers/renderer_provider.dart';
 import '../providers/soundcard_provider.dart';
 import '../providers/supervisor_api.dart';
 import '../theme/app_theme.dart';
@@ -44,6 +45,17 @@ class SoundcardRow extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final step = ref.watch(soundcardChangeProvider(box));
+    // The box's report cannot tell a USB DAC that went; its renderer can.
+    final gone = ref.watch(
+      rendererListProvider.select((s) {
+        final renderer = s.renderers
+            .where((r) => r.rendererId == box.rendererId)
+            .firstOrNull;
+        return renderer != null && renderer.outputDeviceMissing
+            ? renderer.outputDevice
+            : null;
+      }),
+    );
     return SettingsActionRow(
       label: 'Sound card',
       sublabel: switch (step) {
@@ -51,6 +63,9 @@ class SoundcardRow extends ConsumerWidget {
         SoundcardStep.restarting => 'Restarting to switch the card on…',
         SoundcardStep.notBack => 'Not back from its restart yet',
         SoundcardStep.switching => 'Switching the output to the card…',
+        SoundcardStep.idle when gone != null =>
+          '${gone.label}, disconnected. Check its cable and that it is '
+              'switched on.',
         SoundcardStep.idle => soundcardSummary(report),
       },
       onTap: () {
