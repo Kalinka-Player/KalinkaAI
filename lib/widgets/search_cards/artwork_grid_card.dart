@@ -30,7 +30,7 @@ import 'track_row_support.dart' show ArtStandIn;
 /// name open its page; Play rests on the cover while the card is lit,
 /// and always on a touch screen, with a heart in the other corner where an
 /// album's or a playlist's source keeps favourites. An album's or a
-/// playlist's ⋯ beside its name opens its menu, as Shift+F10 or the menu key
+/// playlist's ⋮ beside its name opens its menu, as Shift+F10 or the menu key
 /// does on the focused card. Long-press takes a
 /// playable item into the selection, as its row would. Under the pointer,
 /// held or focused, the whole card is outlined, as the cards of a Home rail
@@ -318,21 +318,32 @@ class _ArtworkGridCardState extends ConsumerState<ArtworkGridCard> {
     );
   }
 
-  /// [caption] with the ⋯ beside its name: shown where [shown] is true,
+  /// [caption] with the ⋮ beside its name: shown where [shown] is true,
   /// its room kept while false, so the name keeps its lines as selecting
   /// begins and ends, and none where null.
   Widget _withMenu(bool? shown, Widget caption) {
     if (shown == null) return caption;
+    // Centred on the name's first line, at any text scale.
+    final line = TextPainter(
+      text: TextSpan(text: ' ', style: KalinkaTextStyles.trackRowTitle),
+      textScaler: MediaQuery.textScalerOf(context),
+      textDirection: TextDirection.ltr,
+    )..layout();
+    final lift = (line.height - ItemMenuButton.compactWidth) / 2;
+    line.dispose();
     return Row(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Expanded(child: caption),
         if (shown)
-          ItemMenuButton(
-            item: item,
-            handle: _menu,
-            compact: true,
-            skipTraversal: true,
+          Transform.translate(
+            offset: Offset(0, lift),
+            child: ItemMenuButton(
+              item: item,
+              handle: _menu,
+              compact: true,
+              skipTraversal: true,
+            ),
           )
         else
           const SizedBox(width: ItemMenuButton.compactWidth),

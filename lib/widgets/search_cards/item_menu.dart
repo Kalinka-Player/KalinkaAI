@@ -21,7 +21,7 @@ import '../search/add_to_collection_sheet.dart';
 import '../tap_highlight.dart';
 import 'browse_navigation_scope.dart';
 
-/// What a track's, album's or playlist's ⋯ menu can do.
+/// What a track's, album's or playlist's ⋮ menu can do.
 enum ItemMenuAction {
   play('Play now', Icons.play_arrow_rounded),
   playNext('Play next', Icons.playlist_play_rounded),
@@ -55,9 +55,9 @@ typedef _Entry = ({
   bool enabled,
 });
 
-/// The ⋯ at a row's end or beside a grid card's name. It opens a popup menu
-/// on a wide window and a bottom sheet on a phone: playing, then where the
-/// item leads, then keeping it.
+/// The ⋮ at a row's end or beside a grid card's name. It opens a popup menu
+/// under itself on a wide window and a bottom sheet on a phone: playing,
+/// then where the item leads, then keeping it.
 class ItemMenuButton extends ConsumerStatefulWidget {
   final BrowseItem item;
 
@@ -263,7 +263,7 @@ class _ItemMenuButtonState extends ConsumerState<ItemMenuButton> {
             );
     }
     final width = math.min(
-      MediaQuery.textScalerOf(context).scale(232),
+      MediaQuery.textScalerOf(context).scale(256),
       MediaQuery.sizeOf(context).width - 24,
     );
     final button = ClickAtOnce(
@@ -278,14 +278,11 @@ class _ItemMenuButtonState extends ConsumerState<ItemMenuButton> {
                 ? const Size.square(ItemMenuButton.compactWidth)
                 : const Size(ItemMenuButton.width, ItemMenuButton.height),
           ),
-          // Beside a name the glyph sits on its first line.
-          padding: WidgetStatePropertyAll(
-            compact ? const EdgeInsets.only(bottom: 12) : EdgeInsets.zero,
-          ),
+          padding: const WidgetStatePropertyAll(EdgeInsets.zero),
           tapTargetSize: MaterialTapTargetSize.shrinkWrap,
         ),
         icon: const Icon(
-          Icons.more_horiz_rounded,
+          Icons.more_vert_rounded,
           size: 20,
           color: KalinkaColors.textSecondary,
         ),
@@ -295,7 +292,9 @@ class _ItemMenuButtonState extends ConsumerState<ItemMenuButton> {
       controller: _menu,
       childFocusNode: _button,
       consumeOutsideTap: true,
-      // Its right edge under the button's, opening back over the row.
+      // Held to [width], so its right edge lands under the button's and it
+      // opens back over the row.
+      crossAxisUnconstrained: false,
       alignmentOffset: Offset(-width, 4),
       style: MenuStyle(
         alignment: AlignmentDirectional.bottomEnd,
@@ -312,7 +311,7 @@ class _ItemMenuButtonState extends ConsumerState<ItemMenuButton> {
         ),
         surfaceTintColor: const WidgetStatePropertyAll(Colors.transparent),
         padding: const WidgetStatePropertyAll(
-          EdgeInsets.symmetric(vertical: 6),
+          EdgeInsets.symmetric(vertical: 8),
         ),
         shape: WidgetStatePropertyAll(
           RoundedRectangleBorder(
@@ -421,16 +420,13 @@ List<List<_Entry>> _watchGroups(WidgetRef ref, ItemMenuButton menu) {
   ].where((group) => group.isNotEmpty).toList();
 }
 
-/// A row's look in the popup menu.
+/// A row's look in the popup menu, its label as the output picker's are.
 final _itemStyle = ButtonStyle(
-  minimumSize: const WidgetStatePropertyAll(Size(0, 40)),
-  padding: const WidgetStatePropertyAll(EdgeInsets.symmetric(horizontal: 14)),
-  textStyle: WidgetStatePropertyAll(
-    KalinkaFonts.sans(
-      fontSize: KalinkaTypography.baseSize + 3,
-      fontWeight: FontWeight.w500,
-    ),
+  minimumSize: const WidgetStatePropertyAll(Size(0, 48)),
+  padding: const WidgetStatePropertyAll(
+    EdgeInsets.symmetric(horizontal: kSheetGutter),
   ),
+  textStyle: WidgetStatePropertyAll(KalinkaTextStyles.trayRowLabel),
   foregroundColor: WidgetStateProperty.resolveWith(
     (states) => states.contains(WidgetState.disabled)
         ? KalinkaColors.textMuted
@@ -441,7 +437,7 @@ final _itemStyle = ButtonStyle(
         ? KalinkaColors.textMuted
         : KalinkaColors.textSecondary,
   ),
-  iconSize: const WidgetStatePropertyAll(18),
+  iconSize: const WidgetStatePropertyAll(20),
   overlayColor: WidgetStateProperty.resolveWith(
     (states) => kalinkaOverlay.resolve(states) ?? Colors.transparent,
   ),
@@ -473,10 +469,10 @@ class _ItemMenuList extends ConsumerWidget {
         for (final (index, group) in groups.indexed) ...[
           if (index > 0)
             const Divider(
-              height: 13,
+              height: 17,
               thickness: 1,
-              indent: 14,
-              endIndent: 14,
+              indent: kSheetGutter,
+              endIndent: kSheetGutter,
               color: KalinkaColors.borderSubtle,
             ),
           for (final entry in group)
@@ -487,7 +483,10 @@ class _ItemMenuList extends ConsumerWidget {
               style: _itemStyle,
               leadingIcon: Icon(entry.icon),
               onPressed: entry.enabled ? () => onChosen(entry.action) : null,
-              child: Text(entry.label),
+              child: Padding(
+                padding: const EdgeInsetsDirectional.only(start: 4),
+                child: Text(entry.label),
+              ),
             ),
         ],
       ],

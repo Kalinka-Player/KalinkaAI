@@ -164,7 +164,7 @@ void main() {
   const phone = Size(390, 800);
   final menuButton = find.byType(ItemMenuButton);
 
-  testWidgets('a track row ends in a ⋯ that opens its menu by groups', (
+  testWidgets('a track row ends in a ⋮ that opens its menu by groups', (
     tester,
   ) async {
     await pump(tester, BrowseItemRows(items: [_track()]), size: wide);
@@ -186,8 +186,19 @@ void main() {
       'Add to favourites',
       'Add to collection',
     ]);
-    // A popup by the button, its three groups apart.
+    // A popup under the button, its right edge under the button's, its
+    // three groups apart.
     expect(find.text('TRACK'), findsNothing);
+    final button = tester.getRect(menuButton);
+    // The nearest is the row's own button; next out, the panel.
+    final panel = tester.getRect(
+      find
+          .ancestor(of: find.text('Play now'), matching: find.byType(Material))
+          .at(1),
+    );
+    expect(panel.top, greaterThanOrEqualTo(button.bottom));
+    expect(panel.right, closeTo(button.right, 0.01));
+    expect(panel.width, 256);
     final menu = find
         .ancestor(of: find.text('Play now'), matching: find.byType(Column))
         .first;
@@ -303,7 +314,7 @@ void main() {
     ]);
   });
 
-  testWidgets('has no ⋯ where nothing applies, its room kept', (tester) async {
+  testWidgets('has no ⋮ where nothing applies, its room kept', (tester) async {
     final stream = BrowseItem(
       id: 'kalinka:radio:track:2',
       name: 'Live',
@@ -322,7 +333,7 @@ void main() {
     );
 
     expect(menuButton, findsNWidgets(2));
-    expect(find.byIcon(Icons.more_horiz_rounded), findsOneWidget);
+    expect(find.byIcon(Icons.more_vert_rounded), findsOneWidget);
     final times = find.text('9:05');
     expect(
       tester.getRect(times.first).right,
@@ -402,7 +413,7 @@ void main() {
     expect(api.added.single.$1, ['kalinka:library:track:1']);
   });
 
-  testWidgets('an album card has its ⋯ beside its name, and plays it whole', (
+  testWidgets('an album card has its ⋮ beside its name, and plays it whole', (
     tester,
   ) async {
     final api = _Api();
@@ -413,10 +424,20 @@ void main() {
       api: api,
     );
 
+    // Beside the name, centred on its line, the glyph centred in its
+    // circle.
     final name = tester.getRect(find.text('Kind of Blue'));
-    final menu = tester.getRect(menuButton);
+    final menu = tester.getRect(find.byType(IconButton));
+    final glyph = tester.getRect(find.byIcon(Icons.more_vert_rounded));
+    final line = TextPainter(
+      text: TextSpan(text: ' ', style: KalinkaTextStyles.trackRowTitle),
+      textDirection: TextDirection.ltr,
+    )..layout();
+    addTearDown(line.dispose);
     expect(menu.left, greaterThanOrEqualTo(name.right));
-    expect(menu.top, lessThan(name.center.dy));
+    expect(menu.center.dy, closeTo(name.top + line.height / 2, 0.5));
+    expect(glyph.center.dx, closeTo(menu.center.dx, 0.01));
+    expect(glyph.center.dy, closeTo(menu.center.dy, 0.01));
 
     await tester.tap(menuButton);
     await tester.pumpAndSettle();
@@ -444,11 +465,11 @@ void main() {
       size: wide,
     );
 
-    // One stop per card: the ⋯ is no stop of its own.
+    // One stop per card: the ⋮ is no stop of its own.
     await tester.sendKeyEvent(LogicalKeyboardKey.tab);
     await tester.pumpAndSettle();
     expect(
-      Focus.of(tester.element(find.byIcon(Icons.more_horiz_rounded))).hasFocus,
+      Focus.of(tester.element(find.byIcon(Icons.more_vert_rounded))).hasFocus,
       isFalse,
     );
 

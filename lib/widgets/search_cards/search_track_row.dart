@@ -33,7 +33,7 @@ import 'track_row_support.dart';
 /// Swipe right = add to queue / play next; a wide row also has a + for the
 /// former. Long-press row, or Ctrl/⌘-click it, = enter multi-select.
 /// A heart after the time marks the track a favourite, where its source
-/// keeps them, and a ⋯ at the end opens the track's menu.
+/// keeps them, and a ⋮ at the end opens the track's menu.
 class SearchTrackRow extends ConsumerStatefulWidget {
   final BrowseItem item;
 
@@ -326,7 +326,7 @@ class _SearchTrackRowState extends ConsumerState<SearchTrackRow>
       final ends = TrackRowTrailing(duration: duration, current: showBars);
       final enqueue = !selectionMode && widget.item.canAdd;
       // After the time come the heart, where the listing keeps room for
-      // one, on a wide row the +, and the ⋯. Where one is hidden its room
+      // one, on a wide row the +, and the ⋮. Where one is hidden its room
       // stays, so times keep in line under TIME. In a column slot the time
       // and bars give way to them rather than overflow.
       Widget withControls(Widget ends, {required bool bounded}) => Row(
