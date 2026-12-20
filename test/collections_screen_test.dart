@@ -610,7 +610,7 @@ void main() {
       findsNWidgets(4),
     );
 
-    await tester.tap(find.byIcon(Icons.more_horiz_rounded));
+    await tester.tap(find.byType(CollectionMenuButton));
     await settle(tester);
     await tester.tap(find.text('Rename'));
     await settle(tester);
@@ -637,7 +637,7 @@ void main() {
     final container = await pumpSurface(tester, api: api);
     await openListing(tester, container, name: 'Sunday Morning');
 
-    await tester.tap(find.byIcon(Icons.more_horiz_rounded));
+    await tester.tap(find.byType(CollectionMenuButton));
     await settle(tester);
     await tester.tap(find.text('Delete'));
     await settle(tester);
@@ -661,7 +661,7 @@ void main() {
     final container = await pumpSurface(tester, api: api);
     await openListing(tester, container, name: 'Sunday Morning');
 
-    await tester.tap(find.byIcon(Icons.more_horiz_rounded));
+    await tester.tap(find.byType(CollectionMenuButton));
     await settle(tester);
     await tester.tap(find.text('Delete'));
     await settle(tester);

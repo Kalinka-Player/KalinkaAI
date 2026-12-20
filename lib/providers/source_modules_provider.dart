@@ -109,6 +109,16 @@ final sourceCountProvider = Provider<int>((ref) {
   return ref.watch(sourceModulesProvider.select((m) => m.value?.length ?? 0));
 });
 
+/// The enabled sources whose albums and artists open as pages. A track can
+/// name an album or artist by id where its source offers no catalogue.
+final browsableSourcesProvider = Provider<Set<String>>((ref) {
+  final modules = ref.watch(sourceModulesProvider.select((m) => m.value));
+  return {
+    for (final module in modules ?? const <ModuleInfo>[])
+      if (module.enabled && module.can(ModuleCapability.catalogs)) module.name,
+  };
+});
+
 /// Whether any enabled source answers smart (natural-language) search; null
 /// until the sources are read. Without one, mood prompts would only run as
 /// name searches. Selected like [sourceCountProvider].

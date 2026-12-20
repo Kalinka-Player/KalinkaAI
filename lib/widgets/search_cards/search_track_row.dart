@@ -19,6 +19,7 @@ import '../swipe_to_act_row.dart';
 import '../tap_highlight.dart';
 import '../track_format_badge.dart';
 import '../track_tile_layout.dart';
+import 'item_menu.dart';
 import 'long_press_ring_painter.dart';
 import 'row_columns.dart';
 import 'row_enqueue_button.dart';
@@ -32,7 +33,7 @@ import 'track_row_support.dart';
 /// Swipe right = add to queue / play next; a wide row also has a + for the
 /// former. Long-press row, or Ctrl/⌘-click it, = enter multi-select.
 /// A heart after the time marks the track a favourite, where its source
-/// keeps them.
+/// keeps them, and a ⋯ at the end opens the track's menu.
 class SearchTrackRow extends ConsumerStatefulWidget {
   final BrowseItem item;
 
@@ -325,9 +326,9 @@ class _SearchTrackRowState extends ConsumerState<SearchTrackRow>
       final ends = TrackRowTrailing(duration: duration, current: showBars);
       final enqueue = !selectionMode && widget.item.canAdd;
       // After the time come the heart, where the listing keeps room for
-      // one, and on a wide row the +. Where either is hidden its room stays,
-      // so times keep in line under TIME. In a column slot the time and bars
-      // give way to them rather than overflow.
+      // one, on a wide row the +, and the ⋯. Where one is hidden its room
+      // stays, so times keep in line under TIME. In a column slot the time
+      // and bars give way to them rather than overflow.
       Widget withControls(Widget ends, {required bool bounded}) => Row(
         mainAxisSize: MainAxisSize.min,
         children: [
@@ -361,12 +362,20 @@ class _SearchTrackRowState extends ConsumerState<SearchTrackRow>
                     RowEnqueueButton(item: widget.item)
                   else
                     const SizedBox(width: RowEnqueueButton.size),
+                if (selectionMode)
+                  const SizedBox(width: ItemMenuButton.width)
+                else
+                  ItemMenuButton(
+                    item: widget.item,
+                    onPlay: _playTrack,
+                    onAlbumPage: inAlbum,
+                    inFolder: widget.folderTrackNumber != null,
+                  ),
               ],
             ),
           ),
         ],
       );
-      final controls = measured.afterTime > 0;
       // A narrow row's heart is a whole touch target, taller than the cover:
       // the row's padding gives up the difference, so its height stays.
       final vertical =
@@ -521,13 +530,9 @@ class _SearchTrackRowState extends ConsumerState<SearchTrackRow>
             ? RowTrailing(
                 columns: columns,
                 inset: 16,
-                child: controls ? withControls(ends, bounded: true) : ends,
+                child: withControls(ends, bounded: true),
               )
-            : controls
-            ? withControls(ends, bounded: false)
-            : duration != null || showBars
-            ? ends
-            : null,
+            : withControls(ends, bounded: false),
       );
     }
 
@@ -546,9 +551,7 @@ class _SearchTrackRowState extends ConsumerState<SearchTrackRow>
     );
     void activate() {
       if (selectionMode) {
-        ref
-            .read(selectionStateProvider.notifier)
-            .toggle(widget.item.id, track: widget.item.track);
+        ref.read(selectionStateProvider.notifier).toggle(widget.item.id);
       } else {
         _playTrack();
       }
@@ -563,7 +566,7 @@ class _SearchTrackRowState extends ConsumerState<SearchTrackRow>
             ? null
             : () => ref
                   .read(selectionStateProvider.notifier)
-                  .enterSelectionMode(widget.item.id, track: widget.item.track),
+                  .enterSelectionMode(widget.item.id),
         child: GestureDetector(
           onTap: activate,
           onLongPressStart: selectionMode
@@ -571,10 +574,7 @@ class _SearchTrackRowState extends ConsumerState<SearchTrackRow>
               : (_) => startLongPressRing(
                   () => ref
                       .read(selectionStateProvider.notifier)
-                      .enterSelectionMode(
-                        widget.item.id,
-                        track: widget.item.track,
-                      ),
+                      .enterSelectionMode(widget.item.id),
                 ),
           onLongPressEnd: selectionMode ? null : (_) => cancelLongPressRing(),
           onLongPressCancel: selectionMode ? null : cancelLongPressRing,
@@ -671,7 +671,7 @@ class _SearchTrackRowState extends ConsumerState<SearchTrackRow>
           ? null
           : () => ref
                 .read(selectionStateProvider.notifier)
-                .enterSelectionMode(widget.item.id, track: widget.item.track),
+                .enterSelectionMode(widget.item.id),
       onHoldChanged: remoteHoldRing,
       child: highlighted,
     );

@@ -7,6 +7,7 @@ import '../../providers/source_modules_provider.dart';
 import '../../theme/app_theme.dart';
 import '../source_badge.dart';
 import '../track_format_badge.dart';
+import 'item_menu.dart';
 import 'row_enqueue_button.dart';
 
 /// The columns a listing row adds as it widens, each taking over what the
@@ -47,9 +48,9 @@ class RowColumns {
   static const none = RowColumns(0);
 
   /// What a row keeps right of its columns for its own controls: a gap, a
-  /// play button and a chevron, and a track's heart where the listing keeps
-  /// room for one.
-  double get gutter => gap + 92 + _favoriteRoom;
+  /// play button, a chevron and the ⋯, and a track's heart where the listing
+  /// keeps room for one.
+  double get gutter => gap + 92 + ItemMenuButton.width + _favoriteRoom;
   static const double gap = 16;
 
   bool get detail => details && width >= (tracks ? 576 : 600) * textScale;
@@ -78,12 +79,13 @@ class RowColumns {
       favorites ? favoriteSize + (wide ? favoriteGap : 0) : 0;
 
   /// What a track row sets between its time and its right padding: the
-  /// heart where the listing keeps room for one, then on a wide row the +.
-  /// The header holds TIME as far in, so it stays over the times.
-  double get afterTime {
-    final controls = _favoriteRoom + (wide ? RowEnqueueButton.size : 0);
-    return controls == 0 ? 0 : RowEnqueueButton.gap + controls;
-  }
+  /// heart where the listing keeps room for one, then on a wide row the +,
+  /// then the ⋯. The header holds TIME as far in, so it stays over the times.
+  double get afterTime =>
+      RowEnqueueButton.gap +
+      _favoriteRoom +
+      (wide ? RowEnqueueButton.size : 0) +
+      ItemMenuButton.width;
 
   double get detailWidth =>
       (width * (tracks ? 0.26 : 0.2)).clamp(
