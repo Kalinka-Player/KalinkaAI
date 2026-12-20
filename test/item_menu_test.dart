@@ -182,7 +182,7 @@ void main() {
       'Go to album',
       'Go to artist',
       'Open folder',
-      'Copy file path',
+      'Show file path',
       'Add to favourites',
       'Add to collection',
     ]);
@@ -285,7 +285,10 @@ void main() {
 
     await tester.tap(menuButton);
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Copy file path'));
+    await tester.tap(find.text('Show file path'));
+    await tester.pumpAndSettle();
+    expect(find.text(_path, findRichText: true), findsOneWidget);
+    await tester.tap(find.text('Copy path'));
     await tester.pumpAndSettle();
 
     expect(copied, [_path]);

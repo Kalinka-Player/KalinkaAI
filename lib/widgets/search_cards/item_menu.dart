@@ -19,6 +19,7 @@ import '../keyboard/ink_focus_outline.dart';
 import '../modifier_click.dart';
 import '../search/add_to_collection_sheet.dart';
 import '../tap_highlight.dart';
+import '../track_file_sheet.dart';
 import 'browse_navigation_scope.dart';
 
 /// What a track's, album's or playlist's ⋮ menu can do.
@@ -29,7 +30,7 @@ enum ItemMenuAction {
   album('Go to album', Icons.album_outlined),
   artist('Go to artist', Icons.person_outline_rounded),
   folder('Open folder', Icons.folder_open_outlined),
-  copyPath('Copy file path', Icons.content_copy_rounded),
+  file('Show file path', Icons.description_outlined),
   favorite('Add to favourites', Icons.favorite_border_rounded),
   collect('Add to collection', Icons.library_add_rounded);
 
@@ -222,11 +223,8 @@ class _ItemMenuButtonState extends ConsumerState<ItemMenuButton> {
         if (to != null) openBrowsable(context, ref, to);
       case ItemMenuAction.folder:
         _openFolder();
-      case ItemMenuAction.copyPath:
-        final path = item.track?.filePath;
-        if (path == null) return;
-        Clipboard.setData(ClipboardData(text: path));
-        ref.read(toastProvider.notifier).show('Path copied');
+      case ItemMenuAction.file:
+        _showFile();
       case ItemMenuAction.favorite:
         final source = favoriteSourceOf(
           item.id,
@@ -236,6 +234,18 @@ class _ItemMenuButtonState extends ConsumerState<ItemMenuButton> {
       case ItemMenuAction.collect:
         showAddToCollectionSheet(context, CollectionAddition.item(item));
     }
+  }
+
+  Future<void> _showFile() async {
+    final track = widget.item.track;
+    if (track == null) return;
+    final open = browsableOpener(context, ref);
+    final folder = await showTrackFile(
+      context,
+      track,
+      openFolder: !widget.inFolder,
+    );
+    if (folder != null && mounted) open(folder);
   }
 
   Future<void> _openFolder() async {
@@ -270,8 +280,13 @@ class _ItemMenuButtonState extends ConsumerState<ItemMenuButton> {
       child: IconButton(
         focusNode: _button,
         tooltip: 'More for ${ItemMenuButton.nameOf(widget.item)}',
-        // Focused when pressed means the keyboard or a remote pressed it.
-        onPressed: () => _open(keyboard: _button.hasPrimaryFocus),
+        // Pressed while showing focus: a key or a remote pressed it.
+        onPressed: () => _open(
+          keyboard:
+              _button.hasPrimaryFocus &&
+              FocusManager.instance.highlightMode ==
+                  FocusHighlightMode.traditional,
+        ),
         style: kalinkaIconButtonStyle.copyWith(
           minimumSize: WidgetStatePropertyAll(
             compact
@@ -405,7 +420,7 @@ List<List<_Entry>> _watchGroups(WidgetRef ref, ItemMenuButton menu) {
       if (links.artist != null) entry(ItemMenuAction.artist),
       if (track?.folderId != null && !menu.inFolder)
         entry(ItemMenuAction.folder),
-      if (track?.filePath != null) entry(ItemMenuAction.copyPath),
+      if (track?.filePath != null) entry(ItemMenuAction.file),
     ],
     [
       if (favorite case (final marked, final known))
