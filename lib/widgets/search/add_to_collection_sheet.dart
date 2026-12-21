@@ -244,7 +244,12 @@ class _AddToCollectionSheetState extends ConsumerState<_AddToCollectionSheet> {
   @override
   Widget build(BuildContext context) {
     final choices = ref.watch(collectionChoicesProvider);
-    final items = choices.value ?? const <BrowseItem>[];
+    // A collection is never offered as a place for itself.
+    final adding = widget.addition.itemIds;
+    final items = [
+      for (final item in choices.value ?? const <BrowseItem>[])
+        if (!adding.contains(item.id)) item,
+    ];
     final matching = _matching(items);
     final insets = MediaQuery.viewInsetsOf(context).bottom;
     final ready = _chosenId != null && !_busy;

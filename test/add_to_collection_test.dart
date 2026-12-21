@@ -119,6 +119,7 @@ void main() {
     WidgetTester tester,
     KalinkaPlayerProxy api, {
     List<BrowseItem> choices = const [],
+    CollectionAddition? addition,
   }) async {
     // A phone-sized surface: the sheet gives its list whatever the header,
     // the switch and the actions leave, and the default 600px test window
@@ -148,7 +149,7 @@ void main() {
               builder: (context) => TextButton(
                 onPressed: () => showAddToCollectionSheet(
                   context,
-                  CollectionAddition.queue(const ['t1', 't2']),
+                  addition ?? CollectionAddition.queue(const ['t1', 't2']),
                 ),
                 child: const Text('open'),
               ),
@@ -193,6 +194,20 @@ void main() {
 
     expect(action('APPEND').enabled, isTrue);
     expect(action('REPLACE').enabled, isTrue);
+  });
+
+  testWidgets('a collection is not offered as a place for itself', (
+    tester,
+  ) async {
+    await openSheet(
+      tester,
+      _AddApi(),
+      choices: twoCollections,
+      addition: CollectionAddition.item(twoCollections.first),
+    );
+
+    expect(find.text('YOUR COLLECTIONS · 1'), findsOneWidget);
+    expect(find.text('Sunday Morning'), findsOneWidget);
   });
 
   testWidgets('adding sends the queue to the one that was chosen', (
