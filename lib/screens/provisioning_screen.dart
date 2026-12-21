@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../data_model/box_network.dart' show fixedAddressUnsupported;
 import '../data_model/wifi_countries.dart';
 import '../providers/connection_settings_provider.dart';
 import '../providers/discovery_provider.dart';
