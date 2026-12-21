@@ -16,6 +16,7 @@ import 'item_menu.dart';
 import 'open_chevron_button.dart';
 import 'row_columns.dart';
 import 'row_play_button.dart';
+import 'selection_mark.dart';
 import 'track_row_support.dart';
 
 /// A collection in a listing: its cover, what it holds, and the way into its
@@ -67,6 +68,7 @@ class _CollectionRowState extends ConsumerState<CollectionRow>
       child: CollectionFace(
         item: widget.item,
         listed: true,
+        selecting: selecting && !editing,
         selected: selected && !editing,
         partial: partial,
         pressProgress: longPressing ? longPressProgress : 0,
@@ -76,11 +78,11 @@ class _CollectionRowState extends ConsumerState<CollectionRow>
             : () => startLongPressRing(_select),
         onSelectPressStop: selecting || editing ? null : cancelLongPressRing,
         onSelectAtOnce: selecting || editing ? null : _select,
-        trailing: Row(
+        trailing: (columns) => Row(
           mainAxisSize: MainAxisSize.min,
           children: [
             if (editing && changes > 0) _ChangesChip(count: changes),
-            if (!empty && !selecting && widget.item.canAdd)
+            if (columns.wide && !empty && !selecting && widget.item.canAdd)
               RowPlayButton(item: widget.item),
             OpenChevronButton(
               name: widget.item.playlist?.name ?? widget.item.name,
@@ -163,7 +165,7 @@ class CollectionShelfRow extends ConsumerWidget {
     return CollectionFace(
       item: item,
       onTap: open,
-      trailing: Row(
+      trailing: (_) => Row(
         mainAxisSize: MainAxisSize.min,
         children: [
           // Nothing to start when there is nothing in it.
@@ -184,8 +186,13 @@ class CollectionShelfRow extends ConsumerWidget {
 /// appears.
 class CollectionFace extends ConsumerWidget {
   final BrowseItem item;
-  final Widget trailing;
+
+  /// Built for the row's width, whether or not it draws columns.
+  final Widget Function(RowColumns columns) trailing;
   final VoidCallback onTap;
+
+  /// Whether a tap selects it rather than opening it.
+  final bool selecting;
 
   /// Drawn as taken by the selection, and [partial] where some of its tracks
   /// have since been dropped from it.
@@ -213,6 +220,7 @@ class CollectionFace extends ConsumerWidget {
     required this.item,
     required this.trailing,
     required this.onTap,
+    this.selecting = false,
     this.selected = false,
     this.partial = false,
     this.pressProgress = 0,
@@ -272,8 +280,11 @@ class CollectionFace extends ConsumerWidget {
                         item: item,
                         chosen: selected,
                         nameAction: nameAction,
-                        coverMark: selected
-                            ? (partial ? Icons.remove : Icons.check)
+                        coverMark: selecting
+                            ? SelectionMark(
+                                selected: selected,
+                                partial: partial,
+                              )
                             : null,
                         pressProgress: pressProgress,
                         columns: columns,
@@ -289,7 +300,7 @@ class CollectionFace extends ConsumerWidget {
                         ),
                       ),
                     ),
-                    RowTrailing(columns: columns, child: trailing),
+                    RowTrailing(columns: columns, child: trailing(measured)),
                   ],
                 ),
               );

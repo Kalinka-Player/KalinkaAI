@@ -20,6 +20,7 @@ import 'package:kalinka/widgets/search_cards/artwork_grid_card.dart';
 import 'package:kalinka/widgets/search_cards/browse_item_rows.dart';
 import 'package:kalinka/widgets/search_cards/browse_navigation_scope.dart';
 import 'package:kalinka/widgets/search_cards/item_menu.dart';
+import 'package:kalinka/widgets/search_cards/row_play_button.dart';
 import 'package:kalinka/widgets/search_cards/search_track_row.dart';
 
 import 'support/favorites_server.dart';
@@ -66,6 +67,19 @@ final _albumItem = BrowseItem(
     id: _album,
     title: 'Kind of Blue',
     artist: Artist(id: _artist, name: 'Miles Davis'),
+  ),
+);
+
+BrowseItem _playlist({required bool canEdit}) => BrowseItem(
+  id: 'kalinka:library:playlist:1',
+  name: 'Late Night',
+  canBrowse: true,
+  canAdd: true,
+  canEdit: canEdit,
+  playlist: Playlist(
+    id: 'kalinka:library:playlist:1',
+    name: 'Late Night',
+    trackCount: 3,
   ),
 );
 
@@ -170,7 +184,7 @@ void main() {
     await pump(tester, BrowseItemRows(items: [_track()]), size: wide);
 
     final row = tester.getRect(find.byType(BrowseItemRows));
-    expect(row.right - tester.getRect(menuButton).right, closeTo(8, 0.01));
+    expect(tester.getRect(menuButton).right, closeTo(row.right, 0.01));
 
     await tester.tap(menuButton);
     await tester.pumpAndSettle();
@@ -207,6 +221,63 @@ void main() {
       findsNWidgets(2),
     );
   });
+
+  testWidgets('every kind of row ends its ⋮ at the same edge', (tester) async {
+    for (final size in [phone, wide]) {
+      await pump(
+        tester,
+        BrowseItemRows(items: [_track(), _albumItem]),
+        size: size,
+      );
+      final edges = [
+        for (final button in menuButton.evaluate())
+          tester.getRect(find.byWidget(button.widget)).right,
+      ];
+      expect(edges, [size.width, size.width]);
+    }
+  });
+
+  testWidgets('the menu draws its icons large, level with their labels', (
+    tester,
+  ) async {
+    for (final (size, icon) in [(phone, 22.0), (wide, 28.0)]) {
+      await pump(tester, BrowseItemRows(items: [_track()]), size: size);
+      await tester.tap(menuButton);
+      await tester.pumpAndSettle();
+      for (final action in [ItemMenuAction.playNext, ItemMenuAction.collect]) {
+        final glyph = find.byIcon(action.icon);
+        final style = IconTheme.of(tester.element(glyph));
+        expect(tester.widget<Icon>(glyph).size ?? style.size, icon);
+        expect(
+          tester.getCenter(glyph).dy,
+          closeTo(tester.getCenter(find.text(action.label)).dy, 1),
+        );
+      }
+      await tester.tapAt(const Offset(5, 5));
+      await tester.pumpAndSettle();
+    }
+  });
+
+  for (final (kind, item) in [
+    ('album', _albumItem),
+    ('playlist', _playlist(canEdit: false)),
+    ('collection', _playlist(canEdit: true)),
+  ]) {
+    testWidgets('a row of kind $kind has a play button only where it fits', (
+      tester,
+    ) async {
+      await pump(tester, BrowseItemRows(items: [item]), size: phone);
+      expect(find.byType(RowPlayButton), findsNothing);
+      await tester.tap(menuButton);
+      await tester.pumpAndSettle();
+      expect(find.text('Play now'), findsOneWidget);
+      await tester.tapAt(const Offset(5, 5));
+      await tester.pumpAndSettle();
+
+      await pump(tester, BrowseItemRows(items: [item]), size: wide);
+      expect(find.byType(RowPlayButton), findsOneWidget);
+    });
+  }
 
   testWidgets('Play next and Add to queue act on the track alone', (
     tester,
@@ -497,20 +568,60 @@ void main() {
     expect(first, findsNothing);
   });
 
-  testWidgets('goes while tracks are selected, its room kept', (tester) async {
+  testWidgets('goes with its room while tracks are picked', (tester) async {
+    for (final size in [phone, wide]) {
+      final container = await pump(
+        tester,
+        BrowseItemRows(items: [_track()]),
+        size: size,
+      );
+      final row = tester.getRect(find.byType(SearchTrackRow));
+
+      container
+          .read(selectionStateProvider.notifier)
+          .enterSelectionMode('another');
+      await tester.pumpAndSettle();
+
+      expect(menuButton, findsNothing);
+      final time = tester.getRect(find.text('9:05'));
+      expect(time.right, closeTo(size.width - 8, 0.01));
+      if (size == wide) {
+        expect(
+          tester.getRect(find.text('TIME')).right,
+          closeTo(time.right, 0.01),
+        );
+      }
+      expect(tester.getRect(find.byType(SearchTrackRow)), row);
+    }
+  });
+
+  testWidgets('every row a tap would pick is marked while picking', (
+    tester,
+  ) async {
     final container = await pump(
       tester,
-      BrowseItemRows(items: [_track()]),
-      size: wide,
+      BrowseItemRows(
+        items: [
+          _track(),
+          _albumItem,
+          _playlist(canEdit: false),
+          _playlist(canEdit: true),
+        ],
+      ),
+      size: phone,
     );
-    final time = tester.getRect(find.text('9:05'));
+    final empty = find.byIcon(Icons.circle_outlined);
+    expect(empty, findsNothing);
 
     container
         .read(selectionStateProvider.notifier)
-        .enterSelectionMode('kalinka:library:track:1');
+        .enterSelectionMode('another');
     await tester.pumpAndSettle();
+    expect(empty, findsNWidgets(4));
 
-    expect(menuButton, findsNothing);
-    expect(tester.getRect(find.text('9:05')), time);
+    await tester.tap(find.text('So What'));
+    await tester.pumpAndSettle();
+    expect(empty, findsNWidgets(3));
+    expect(find.byIcon(Icons.check), findsOneWidget);
   });
 }

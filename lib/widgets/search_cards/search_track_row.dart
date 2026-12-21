@@ -24,6 +24,7 @@ import 'long_press_ring_painter.dart';
 import 'row_columns.dart';
 import 'row_enqueue_button.dart';
 import 'row_favorite_button.dart';
+import 'selection_mark.dart';
 import 'track_row_support.dart';
 
 /// Track row for search results.
@@ -324,11 +325,12 @@ class _SearchTrackRowState extends ConsumerState<SearchTrackRow>
     Widget tileFor(RowColumns measured) {
       final columns = columnsAllowed ? measured : RowColumns.none;
       final ends = TrackRowTrailing(duration: duration, current: showBars);
-      final enqueue = !selectionMode && widget.item.canAdd;
+      final enqueue = widget.item.canAdd;
       // After the time come the heart, where the listing keeps room for
       // one, on a wide row the +, and the ⋮. Where one is hidden its room
-      // stays, so times keep in line under TIME. In a column slot the time
-      // and bars give way to them rather than overflow.
+      // stays, so times keep in line under TIME; while tracks are picked all
+      // of them go, room and all. In a column slot the time and bars give way
+      // to them rather than overflow.
       Widget withControls(Widget ends, {required bool bounded}) => Row(
         mainAxisSize: MainAxisSize.min,
         children: [
@@ -343,34 +345,33 @@ class _SearchTrackRowState extends ConsumerState<SearchTrackRow>
           else
             ends,
           SizedBox(
-            width: measured.afterTime,
+            width: measured.afterTime(selecting: selectionMode),
             child: Row(
               mainAxisAlignment: MainAxisAlignment.end,
               children: [
-                if (measured.favorites)
-                  if (favorite != null && !selectionMode)
-                    RowFavoriteButton(
-                      mark: favorite,
-                      size: measured.favoriteSize,
-                    )
-                  else
-                    SizedBox.square(dimension: measured.favoriteSize),
-                if (measured.favorites && measured.wide)
-                  const SizedBox(width: RowColumns.favoriteGap),
-                if (measured.wide)
-                  if (enqueue)
-                    RowEnqueueButton(item: widget.item)
-                  else
-                    const SizedBox(width: RowEnqueueButton.size),
-                if (selectionMode)
-                  const SizedBox(width: ItemMenuButton.width)
-                else
+                if (!selectionMode) ...[
+                  if (measured.favorites)
+                    if (favorite != null)
+                      RowFavoriteButton(
+                        mark: favorite,
+                        size: measured.favoriteSize,
+                      )
+                    else
+                      SizedBox.square(dimension: measured.favoriteSize),
+                  if (measured.favorites && measured.wide)
+                    const SizedBox(width: RowColumns.favoriteGap),
+                  if (measured.wide)
+                    if (enqueue)
+                      RowEnqueueButton(item: widget.item)
+                    else
+                      const SizedBox(width: RowEnqueueButton.size),
                   ItemMenuButton(
                     item: widget.item,
                     onPlay: _playTrack,
                     onAlbumPage: inAlbum,
                     inFolder: widget.folderTrackNumber != null,
                   ),
+                ],
               ],
             ),
           ),
@@ -380,19 +381,20 @@ class _SearchTrackRowState extends ConsumerState<SearchTrackRow>
       // the row's padding gives up the difference, so its height stays.
       final vertical =
           (widget.compact && inAlbum ? 4.0 : kTrackTileVerticalPadding) -
-          (measured.favorites
+          (measured.favorites && !selectionMode
               ? (measured.favoriteSize - kTrackTileArtworkSize) / 2
               : 0.0);
       return TrackTileLayout(
         // Match the album/artist rows' 3px artwork inset — the default
         // TrackTileLayout left padding (12) pushed track artwork out of line.
-        // Right 8 lands the duration on the chevrons'/chips' right edge.
-        padding: EdgeInsets.fromLTRB(3, vertical, 8, vertical),
+        // Nothing on the right: the ⋮ ends where theirs does.
+        padding: EdgeInsets.fromLTRB(3, vertical, 0, vertical),
         leadingStartSpacing: 0,
         leading: Stack(
           children: [
             if (inAlbum)
-              numeral()
+              // The mark takes the number's place while tracks are picked.
+              selectionMode ? const SizedBox.shrink() : numeral()
             else
               ClipRRect(
                 borderRadius: BorderRadius.circular(6),
@@ -420,16 +422,8 @@ class _SearchTrackRowState extends ConsumerState<SearchTrackRow>
                   ),
                 ),
               ),
-            if (selectionMode && isSelected)
-              Positioned.fill(
-                child: Container(
-                  decoration: BoxDecoration(
-                    color: KalinkaColors.accent.withValues(alpha: 0.4),
-                    borderRadius: BorderRadius.circular(6),
-                  ),
-                  child: const Icon(Icons.check, color: Colors.white, size: 20),
-                ),
-              ),
+            if (selectionMode)
+              SelectionMark(selected: isSelected, radius: 6, size: 20),
           ],
         ),
         content: Builder(
@@ -525,11 +519,11 @@ class _SearchTrackRowState extends ConsumerState<SearchTrackRow>
           },
         ),
         // Right of the columns the duration keeps the slot the other rows'
-        // controls take, past the layout's spacing and padding.
+        // controls take, past the layout's spacing.
         trailing: columns.any
             ? RowTrailing(
                 columns: columns,
-                inset: 16,
+                inset: 8,
                 child: withControls(ends, bounded: true),
               )
             : withControls(ends, bounded: false),
