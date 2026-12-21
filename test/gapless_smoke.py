@@ -47,6 +47,19 @@ HTMLMediaElement.prototype.play = function() {
   live++;
   return play.apply(this, arguments);
 };
+// Delay the first track's second block past a single block's duration.
+// The output clock should start with a reserve even on a cold worker.
+const post = Worker.prototype.postMessage;
+let firstDisc;
+Worker.prototype.postMessage = function(data, ...rest) {
+  if (data?.type === 'open' && data.start === 137) firstDisc = this;
+  if (this === firstDisc && data === 'next') {
+    firstDisc = null;
+    setTimeout(() => post.call(this, data, ...rest), 480);
+    return;
+  }
+  return post.call(this, data, ...rest);
+};
 const start = AudioBufferSourceNode.prototype.start;
 const stopNode = AudioBufferSourceNode.prototype.stop;
 const scheduled = new Map();
