@@ -218,14 +218,22 @@ message Clipping {
   uint64 clipped_samples = 1;
 }
 
+// A track in a seekable image. Both boundaries count decoded sample frames.
+message FrameRange {
+  uint64 start_frame = 1;
+  uint64 end_frame = 2;  // exclusive
+  uint32 sample_rate_hz = 3;
+}
+
 message Source {
   string uri = 1;           // http(s)://, file://
   string mime_type = 2;     // "audio/flac", "audio/mpeg"
   string source_token = 3;  // Core-assigned, opaque to the renderer, echoed back
-  // Where in the stream to begin, so a source can start anywhere without a
-  // seek behind it: resuming a track on another renderer, or one track of a
-  // cue-sheet rip. Positions the renderer reports stay absolute in the stream.
+  // Where playback resumes within the track.
   uint64 start_offset_ms = 4;
+  // Only for formats advertising frame_ranges. Seeks, positions and duration
+  // are relative to the track, including when resuming partway through it.
+  FrameRange frame_range = 5;
 }
 
 message VolumeState {
@@ -305,7 +313,7 @@ message Hello {
 
 // What the renderer can play right now, stated whole every time: in Hello, then
 // in a CapabilitiesChanged to every welcomed Core whenever it changes, whichever
-// Core's settings write changed it.
+// Core's settings write changed it, or the sound card coming or going.
 message Capabilities {
   // DSD sources are taken rather than refused outright. A given track can
   // still fail on the output it meets.
@@ -322,6 +330,20 @@ message Capabilities {
   // predates the list, which a Core sends what it always has. Live PCM is
   // `live_pcm` alone, and DSD is listed only while `dsd` is set.
   repeated MediaFormat formats = 6;
+  // The sound card the configured output plays through. Absent when the output
+  // names no card, as ALSA's "default" or PipeWire's does, and from a renderer
+  // that predates it.
+  OutputDevice output_device = 7;
+}
+
+// A sound card, and whether it is there: a USB DAC switched off or unplugged
+// leaves the renderer connected with nothing to play through.
+message OutputDevice {
+  // The kernel's id for the card, the CARD= of the configured output: "AUDIO".
+  string card_id = 1;
+  // "SMSL USB AUDIO". Empty until the renderer has seen the card.
+  string name = 2;
+  bool present = 3;
 }
 
 // One container a renderer plays. A Core that holds a source in another one
@@ -336,6 +358,8 @@ message MediaFormat {
   // "aac", "flac", "alac", "vorbis", "opus". Empty where the container names
   // the codec.
   repeated string codecs = 2;
+  // Seeks to the first frame before playback and ends at the exact boundary.
+  bool frame_ranges = 3;
 }
 
 message DspCapabilities {

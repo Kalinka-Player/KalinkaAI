@@ -12,6 +12,7 @@ import 'package:kalinka/providers/connection_state_provider.dart';
 import 'package:kalinka/providers/renderer_host_provider.dart';
 import 'package:kalinka/providers/websocket_provider.dart'
     show rendererSocketRetryEpochProvider;
+import 'package:kalinka/renderer/browser_settings.dart';
 import 'package:kalinka/renderer/renderer_backend.dart';
 import 'package:kalinka/renderer/renderer_connection.dart';
 import 'package:kalinka/renderer/renderer_engine.dart';
@@ -25,7 +26,10 @@ class _Connection extends ConnectionStateNotifier {
   void set(ConnectionStatus next) => state = next;
 }
 
-class FakeBackend implements RendererAudioBackend {
+class FakeBackend implements RendererAudioBackend, ConfigurableRenderer {
+  @override
+  BrowserSettings settings = BrowserSettings.empty();
+
   final _events = StreamController<BackendEvent>.broadcast(sync: true);
   final calls = <String>[];
 
@@ -47,12 +51,23 @@ class FakeBackend implements RendererAudioBackend {
   Stream<BackendEvent> get events => _events.stream;
 
   @override
+  void prepareNext(PlaybackItem? item) => next = item;
+  PlaybackItem? next;
+  PlaybackRange? range;
+  bool advanced = false;
+
+  @override
   void play({
     required String uri,
     required String mimeType,
     required int startOffsetMs,
     required int generation,
+    PlaybackRange? range,
+    bool advance = false,
   }) {
+    this.range = range;
+    advanced = advance;
+    next = null;
     this.uri = uri;
     this.mimeType = mimeType;
     this.generation = generation;
@@ -230,7 +245,7 @@ void main() {
   test('hello lists the containers the backend decodes', () {
     final backend = FakeBackend()
       ..formats = const [
-        PlayableContainer('audio/flac'),
+        PlayableContainer('audio/flac', [], true),
         PlayableContainer('audio/mp4', ['aac', 'flac']),
       ];
     final sent = <pb.Envelope>[];
@@ -245,6 +260,7 @@ void main() {
       'audio/flac []',
       'audio/mp4 [aac, flac]',
     ]);
+    expect(capabilities.formats.map((f) => f.frameRanges), [true, false]);
     expect(capabilities.dsd, isFalse);
     expect(capabilities.livePcm, 0);
     expect(capabilities.levels, isFalse);
@@ -387,6 +403,50 @@ void main() {
     expect(h.sent.first.sourceChanged.sourceToken, 't1');
   });
 
+  test('disc ranges survive preloading and stay relative to the track', () {
+    final h = Harness()
+      ..welcome()
+      ..openSession('s1');
+    const url = 'http://media/album.flac';
+    final first = Harness._source('first', url, 1700)
+      ..frameRange = pb.FrameRange(
+        startFrame: Int64(4300000000),
+        endFrame: Int64(4301000000),
+        sampleRateHz: 192000,
+      );
+    final second = Harness._source('second', url, 125)
+      ..frameRange = pb.FrameRange(
+        startFrame: Int64(4301000000),
+        endFrame: Int64(4302000000),
+        sampleRateHz: 192000,
+      );
+    h.command(pb.Command(setSource: pb.SetSource(source: first)));
+    expect(h.backend.range, (start: 4300000000, end: 4301000000, rate: 192000));
+    expect(h.backend.calls.last, 'play $url@1700');
+    h.command(pb.Command(enqueueSource: pb.EnqueueSource(source: second)));
+    final next = h.backend.next!;
+    expect(next.range, (start: 4301000000, end: 4302000000, rate: 192000));
+    expect(next.startOffsetMs, 125);
+    h.enqueue('third');
+    expect(h.backend.next, next);
+    h.backend.ended();
+    expect(h.backend.advanced, isTrue);
+    expect(h.backend.range, next.range);
+    expect(h.backend.calls.last, 'play $url@125');
+    expect(h.backend.next!.uri, 'http://media/b');
+  });
+
+  test('removing the next source replaces or cancels its prepared audio', () {
+    final h = Harness()..playing('one');
+    h.enqueue('two');
+    h.enqueue('three', uri: 'http://media/c');
+    expect(h.backend.next!.uri, 'http://media/b');
+    h.command(pb.Command(removeSource: pb.RemoveSource(sourceToken: 'two')));
+    expect(h.backend.next!.uri, 'http://media/c');
+    h.command(pb.Command(removeSource: pb.RemoveSource(sourceToken: 'three')));
+    expect(h.backend.next, isNull);
+  });
+
   test('the queue advances itself when a source ends', () {
     final h = Harness()..playing('t1');
     h.enqueue('t2');
@@ -412,6 +472,7 @@ void main() {
       pb.Command()..removeSource = (pb.RemoveSource()..sourceToken = 't1'),
     );
     expect(h.sent.first.sourceChanged.sourceToken, 't2');
+    expect(h.backend.advanced, isFalse);
 
     h.sent.clear();
     h.command(
@@ -741,6 +802,66 @@ void main() {
     expect(snapshot.positionMs.toInt(), 9000);
     expect(snapshot.positionValid, isTrue);
     expect(snapshot.queuedSourceTokens, ['t2', 't3']);
+  });
+
+  test(
+    'DSD config reports supported values and applies changes independently',
+    () {
+      final h = Harness();
+      Map<String, String>? saved;
+      h.backend.settings = BrowserSettings.dsd(
+        rates: {'1x', '2x', '4x'},
+        saved: {BrowserSettings.rate: '8x', BrowserSettings.filter: '30k'},
+        save: (values) => saved = values,
+      );
+      h.welcome();
+      h.deliver(pb.Envelope()..configRequest = pb.ConfigRequest());
+      final dsd = h.last.configSnapshot.sections.single;
+      expect(dsd.path, 'dsd');
+      expect(dsd.fields.map((f) => f.value), ['2x', '30k', 'safe']);
+      expect(dsd.fields.first.options.map((o) => o.value), ['1x', '2x', '4x']);
+
+      h.deliver(
+        pb.Envelope()
+          ..configUpdate = pb.ConfigUpdate(
+            settings: [
+              pb.ConfigUpdate_Setting(path: BrowserSettings.rate, value: '8x'),
+              pb.ConfigUpdate_Setting(
+                path: BrowserSettings.filter,
+                value: 'bad',
+              ),
+              pb.ConfigUpdate_Setting(path: BrowserSettings.gain, value: '0'),
+              pb.ConfigUpdate_Setting(path: 'output.dsd_mode', value: 'dop'),
+            ],
+          ),
+      );
+      expect(h.last.inReplyTo.toInt(), 3);
+      final outcomes = h.last.configResult.outcomes;
+      expect(outcomes.map((o) => o.applied), [false, false, true, false]);
+      expect(outcomes.map((o) => o.value), ['2x', '30k', '0', '']);
+      expect(saved, h.backend.settings.values);
+      h.deliver(pb.Envelope()..configRequest = pb.ConfigRequest());
+      expect(h.last.configSnapshot.sections.single.fields.last.value, '0');
+    },
+  );
+
+  test('a failed save leaves the previous DSD options in effect', () {
+    final settings = BrowserSettings.dsd(
+      rates: {'1x', '2x'},
+      saved: {},
+      save: (_) => throw StateError('No storage'),
+    );
+    final reply = settings.update(
+      pb.ConfigUpdate(
+        settings: [
+          pb.ConfigUpdate_Setting(path: BrowserSettings.gain, value: '6'),
+        ],
+      ),
+    );
+    expect(reply.outcomes.single.applied, isFalse);
+    expect(reply.outcomes.single.error, isNotEmpty);
+    expect(reply.outcomes.single.value, 'safe');
+    expect(settings.values[BrowserSettings.gain], 'safe');
   });
 
   test('config plane answers promptly with an empty schema', () {

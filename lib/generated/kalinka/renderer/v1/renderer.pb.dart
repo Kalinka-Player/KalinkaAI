@@ -1365,18 +1365,104 @@ class Clipping extends $pb.GeneratedMessage {
   void clearClippedSamples() => $_clearField(1);
 }
 
+/// A track in a seekable image. Both boundaries count decoded sample frames.
+class FrameRange extends $pb.GeneratedMessage {
+  factory FrameRange({
+    $fixnum.Int64? startFrame,
+    $fixnum.Int64? endFrame,
+    $core.int? sampleRateHz,
+  }) {
+    final result = create();
+    if (startFrame != null) result.startFrame = startFrame;
+    if (endFrame != null) result.endFrame = endFrame;
+    if (sampleRateHz != null) result.sampleRateHz = sampleRateHz;
+    return result;
+  }
+
+  FrameRange._();
+
+  factory FrameRange.fromBuffer($core.List<$core.int> data,
+          [$pb.ExtensionRegistry registry = $pb.ExtensionRegistry.EMPTY]) =>
+      create()..mergeFromBuffer(data, registry);
+  factory FrameRange.fromJson($core.String json,
+          [$pb.ExtensionRegistry registry = $pb.ExtensionRegistry.EMPTY]) =>
+      create()..mergeFromJson(json, registry);
+
+  static final $pb.BuilderInfo _i = $pb.BuilderInfo(
+      _omitMessageNames ? '' : 'FrameRange',
+      package:
+          const $pb.PackageName(_omitMessageNames ? '' : 'kalinka.renderer.v1'),
+      createEmptyInstance: create)
+    ..a<$fixnum.Int64>(
+        1, _omitFieldNames ? '' : 'startFrame', $pb.PbFieldType.OU6,
+        defaultOrMaker: $fixnum.Int64.ZERO)
+    ..a<$fixnum.Int64>(
+        2, _omitFieldNames ? '' : 'endFrame', $pb.PbFieldType.OU6,
+        defaultOrMaker: $fixnum.Int64.ZERO)
+    ..aI(3, _omitFieldNames ? '' : 'sampleRateHz',
+        fieldType: $pb.PbFieldType.OU3)
+    ..hasRequiredFields = false;
+
+  @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
+  FrameRange clone() => deepCopy();
+  @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
+  FrameRange copyWith(void Function(FrameRange) updates) =>
+      super.copyWith((message) => updates(message as FrameRange)) as FrameRange;
+
+  @$core.override
+  $pb.BuilderInfo get info_ => _i;
+
+  @$core.pragma('dart2js:noInline')
+  static FrameRange create() => FrameRange._();
+  @$core.override
+  FrameRange createEmptyInstance() => create();
+  @$core.pragma('dart2js:noInline')
+  static FrameRange getDefault() => _defaultInstance ??=
+      $pb.GeneratedMessage.$_defaultFor<FrameRange>(create);
+  static FrameRange? _defaultInstance;
+
+  @$pb.TagNumber(1)
+  $fixnum.Int64 get startFrame => $_getI64(0);
+  @$pb.TagNumber(1)
+  set startFrame($fixnum.Int64 value) => $_setInt64(0, value);
+  @$pb.TagNumber(1)
+  $core.bool hasStartFrame() => $_has(0);
+  @$pb.TagNumber(1)
+  void clearStartFrame() => $_clearField(1);
+
+  @$pb.TagNumber(2)
+  $fixnum.Int64 get endFrame => $_getI64(1);
+  @$pb.TagNumber(2)
+  set endFrame($fixnum.Int64 value) => $_setInt64(1, value);
+  @$pb.TagNumber(2)
+  $core.bool hasEndFrame() => $_has(1);
+  @$pb.TagNumber(2)
+  void clearEndFrame() => $_clearField(2);
+
+  @$pb.TagNumber(3)
+  $core.int get sampleRateHz => $_getIZ(2);
+  @$pb.TagNumber(3)
+  set sampleRateHz($core.int value) => $_setUnsignedInt32(2, value);
+  @$pb.TagNumber(3)
+  $core.bool hasSampleRateHz() => $_has(2);
+  @$pb.TagNumber(3)
+  void clearSampleRateHz() => $_clearField(3);
+}
+
 class Source extends $pb.GeneratedMessage {
   factory Source({
     $core.String? uri,
     $core.String? mimeType,
     $core.String? sourceToken,
     $fixnum.Int64? startOffsetMs,
+    FrameRange? frameRange,
   }) {
     final result = create();
     if (uri != null) result.uri = uri;
     if (mimeType != null) result.mimeType = mimeType;
     if (sourceToken != null) result.sourceToken = sourceToken;
     if (startOffsetMs != null) result.startOffsetMs = startOffsetMs;
+    if (frameRange != null) result.frameRange = frameRange;
     return result;
   }
 
@@ -1400,6 +1486,8 @@ class Source extends $pb.GeneratedMessage {
     ..a<$fixnum.Int64>(
         4, _omitFieldNames ? '' : 'startOffsetMs', $pb.PbFieldType.OU6,
         defaultOrMaker: $fixnum.Int64.ZERO)
+    ..aOM<FrameRange>(5, _omitFieldNames ? '' : 'frameRange',
+        subBuilder: FrameRange.create)
     ..hasRequiredFields = false;
 
   @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
@@ -1447,9 +1535,7 @@ class Source extends $pb.GeneratedMessage {
   @$pb.TagNumber(3)
   void clearSourceToken() => $_clearField(3);
 
-  /// Where in the stream to begin, so a source can start anywhere without a
-  /// seek behind it: resuming a track on another renderer, or one track of a
-  /// cue-sheet rip. Positions the renderer reports stay absolute in the stream.
+  /// Where playback resumes within the track.
   @$pb.TagNumber(4)
   $fixnum.Int64 get startOffsetMs => $_getI64(3);
   @$pb.TagNumber(4)
@@ -1458,6 +1544,19 @@ class Source extends $pb.GeneratedMessage {
   $core.bool hasStartOffsetMs() => $_has(3);
   @$pb.TagNumber(4)
   void clearStartOffsetMs() => $_clearField(4);
+
+  /// Only for formats advertising frame_ranges. Seeks, positions and duration
+  /// are relative to the track, including when resuming partway through it.
+  @$pb.TagNumber(5)
+  FrameRange get frameRange => $_getN(4);
+  @$pb.TagNumber(5)
+  set frameRange(FrameRange value) => $_setField(5, value);
+  @$pb.TagNumber(5)
+  $core.bool hasFrameRange() => $_has(4);
+  @$pb.TagNumber(5)
+  void clearFrameRange() => $_clearField(5);
+  @$pb.TagNumber(5)
+  FrameRange ensureFrameRange() => $_ensure(4);
 }
 
 class VolumeState extends $pb.GeneratedMessage {
@@ -2071,7 +2170,7 @@ class Hello extends $pb.GeneratedMessage {
 
 /// What the renderer can play right now, stated whole every time: in Hello, then
 /// in a CapabilitiesChanged to every welcomed Core whenever it changes, whichever
-/// Core's settings write changed it.
+/// Core's settings write changed it, or the sound card coming or going.
 class Capabilities extends $pb.GeneratedMessage {
   factory Capabilities({
     $core.bool? dsd,
@@ -2080,6 +2179,7 @@ class Capabilities extends $pb.GeneratedMessage {
     $core.bool? levels,
     $core.bool? spectrum,
     $core.Iterable<MediaFormat>? formats,
+    OutputDevice? outputDevice,
   }) {
     final result = create();
     if (dsd != null) result.dsd = dsd;
@@ -2088,6 +2188,7 @@ class Capabilities extends $pb.GeneratedMessage {
     if (levels != null) result.levels = levels;
     if (spectrum != null) result.spectrum = spectrum;
     if (formats != null) result.formats.addAll(formats);
+    if (outputDevice != null) result.outputDevice = outputDevice;
     return result;
   }
 
@@ -2113,6 +2214,8 @@ class Capabilities extends $pb.GeneratedMessage {
     ..aOB(5, _omitFieldNames ? '' : 'spectrum')
     ..pPM<MediaFormat>(6, _omitFieldNames ? '' : 'formats',
         subBuilder: MediaFormat.create)
+    ..aOM<OutputDevice>(7, _omitFieldNames ? '' : 'outputDevice',
+        subBuilder: OutputDevice.create)
     ..hasRequiredFields = false;
 
   @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
@@ -2192,6 +2295,103 @@ class Capabilities extends $pb.GeneratedMessage {
   /// `live_pcm` alone, and DSD is listed only while `dsd` is set.
   @$pb.TagNumber(6)
   $pb.PbList<MediaFormat> get formats => $_getList(5);
+
+  /// The sound card the configured output plays through. Absent when the output
+  /// names no card, as ALSA's "default" or PipeWire's does, and from a renderer
+  /// that predates it.
+  @$pb.TagNumber(7)
+  OutputDevice get outputDevice => $_getN(6);
+  @$pb.TagNumber(7)
+  set outputDevice(OutputDevice value) => $_setField(7, value);
+  @$pb.TagNumber(7)
+  $core.bool hasOutputDevice() => $_has(6);
+  @$pb.TagNumber(7)
+  void clearOutputDevice() => $_clearField(7);
+  @$pb.TagNumber(7)
+  OutputDevice ensureOutputDevice() => $_ensure(6);
+}
+
+/// A sound card, and whether it is there: a USB DAC switched off or unplugged
+/// leaves the renderer connected with nothing to play through.
+class OutputDevice extends $pb.GeneratedMessage {
+  factory OutputDevice({
+    $core.String? cardId,
+    $core.String? name,
+    $core.bool? present,
+  }) {
+    final result = create();
+    if (cardId != null) result.cardId = cardId;
+    if (name != null) result.name = name;
+    if (present != null) result.present = present;
+    return result;
+  }
+
+  OutputDevice._();
+
+  factory OutputDevice.fromBuffer($core.List<$core.int> data,
+          [$pb.ExtensionRegistry registry = $pb.ExtensionRegistry.EMPTY]) =>
+      create()..mergeFromBuffer(data, registry);
+  factory OutputDevice.fromJson($core.String json,
+          [$pb.ExtensionRegistry registry = $pb.ExtensionRegistry.EMPTY]) =>
+      create()..mergeFromJson(json, registry);
+
+  static final $pb.BuilderInfo _i = $pb.BuilderInfo(
+      _omitMessageNames ? '' : 'OutputDevice',
+      package:
+          const $pb.PackageName(_omitMessageNames ? '' : 'kalinka.renderer.v1'),
+      createEmptyInstance: create)
+    ..aOS(1, _omitFieldNames ? '' : 'cardId')
+    ..aOS(2, _omitFieldNames ? '' : 'name')
+    ..aOB(3, _omitFieldNames ? '' : 'present')
+    ..hasRequiredFields = false;
+
+  @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
+  OutputDevice clone() => deepCopy();
+  @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
+  OutputDevice copyWith(void Function(OutputDevice) updates) =>
+      super.copyWith((message) => updates(message as OutputDevice))
+          as OutputDevice;
+
+  @$core.override
+  $pb.BuilderInfo get info_ => _i;
+
+  @$core.pragma('dart2js:noInline')
+  static OutputDevice create() => OutputDevice._();
+  @$core.override
+  OutputDevice createEmptyInstance() => create();
+  @$core.pragma('dart2js:noInline')
+  static OutputDevice getDefault() => _defaultInstance ??=
+      $pb.GeneratedMessage.$_defaultFor<OutputDevice>(create);
+  static OutputDevice? _defaultInstance;
+
+  /// The kernel's id for the card, the CARD= of the configured output: "AUDIO".
+  @$pb.TagNumber(1)
+  $core.String get cardId => $_getSZ(0);
+  @$pb.TagNumber(1)
+  set cardId($core.String value) => $_setString(0, value);
+  @$pb.TagNumber(1)
+  $core.bool hasCardId() => $_has(0);
+  @$pb.TagNumber(1)
+  void clearCardId() => $_clearField(1);
+
+  /// "SMSL USB AUDIO". Empty until the renderer has seen the card.
+  @$pb.TagNumber(2)
+  $core.String get name => $_getSZ(1);
+  @$pb.TagNumber(2)
+  set name($core.String value) => $_setString(1, value);
+  @$pb.TagNumber(2)
+  $core.bool hasName() => $_has(1);
+  @$pb.TagNumber(2)
+  void clearName() => $_clearField(2);
+
+  @$pb.TagNumber(3)
+  $core.bool get present => $_getBF(2);
+  @$pb.TagNumber(3)
+  set present($core.bool value) => $_setBool(2, value);
+  @$pb.TagNumber(3)
+  $core.bool hasPresent() => $_has(2);
+  @$pb.TagNumber(3)
+  void clearPresent() => $_clearField(3);
 }
 
 /// One container a renderer plays. A Core that holds a source in another one
@@ -2200,10 +2400,12 @@ class MediaFormat extends $pb.GeneratedMessage {
   factory MediaFormat({
     $core.String? mediaType,
     $core.Iterable<$core.String>? codecs,
+    $core.bool? frameRanges,
   }) {
     final result = create();
     if (mediaType != null) result.mediaType = mediaType;
     if (codecs != null) result.codecs.addAll(codecs);
+    if (frameRanges != null) result.frameRanges = frameRanges;
     return result;
   }
 
@@ -2223,6 +2425,7 @@ class MediaFormat extends $pb.GeneratedMessage {
       createEmptyInstance: create)
     ..aOS(1, _omitFieldNames ? '' : 'mediaType')
     ..pPS(2, _omitFieldNames ? '' : 'codecs')
+    ..aOB(3, _omitFieldNames ? '' : 'frameRanges')
     ..hasRequiredFields = false;
 
   @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
@@ -2262,6 +2465,16 @@ class MediaFormat extends $pb.GeneratedMessage {
   /// the codec.
   @$pb.TagNumber(2)
   $pb.PbList<$core.String> get codecs => $_getList(1);
+
+  /// Seeks to the first frame before playback and ends at the exact boundary.
+  @$pb.TagNumber(3)
+  $core.bool get frameRanges => $_getBF(2);
+  @$pb.TagNumber(3)
+  set frameRanges($core.bool value) => $_setBool(2, value);
+  @$pb.TagNumber(3)
+  $core.bool hasFrameRanges() => $_has(2);
+  @$pb.TagNumber(3)
+  void clearFrameRanges() => $_clearField(3);
 }
 
 class DspCapabilities extends $pb.GeneratedMessage {

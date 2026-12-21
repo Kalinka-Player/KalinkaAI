@@ -1,4 +1,4 @@
-// Converts a DSD file for Media Source Extensions with the renderer's own
+// Converts a DSD file for Web Audio or Media Source Extensions with the renderer's own
 // DSD converter, built to WebAssembly from the KalinkaPlayer renderer by
 // scripts/gen_dsd_wasm.sh. The file is fetched here, in byte ranges.
 //
@@ -7,6 +7,8 @@
 // Out: {type: 'opened', rate, channels, dsdRate, frames, init},
 //      {type: 'segment', id, first, frames, bytes}, {type: 'end', id},
 //      {type: 'failed', id, kind: 'network' | 'decode', message}.
+// With pcm: true, open and each subsequent request return one planar
+// float block following the cue worker's protocol instead of MP4.
 importScripts('kalinka_dsd.js');
 
 const CHUNK = 1 << 20;
@@ -91,19 +93,36 @@ class Conversion {
     return this.module.HEAPU8.slice(pointer, pointer + size);
   }
 
-  async open() {
+  async open(pcm, offsetMs, settings) {
     const m = this.module;
     for (let want = 1 << 16; ; want *= 4) {
       const head = await this.read(0, want);
       const at = m._malloc(head.length);
       m.HEAPU8.set(head, at);
-      this.handle = m._kdsd_open(at, head.length);
+      this.handle = settings ? m.ccall('kdsd_open_config', 'number',
+        ['number', 'number', 'string', 'string', 'string'],
+        [at, head.length, settings['output.dsd_pcm_rate'], settings['output.dsd_filter'],
+         settings['output.dsd_gain_db']]) : m._kdsd_open(at, head.length);
       m._free(at);
       if (this.handle) break;
       this.check(!this.failure());
       if (head.length < want || want >= MAX_HEAD) {
         throw new Error('the file ends before its audio starts');
       }
+    }
+    this.pcm = pcm;
+    if (pcm) {
+      this.sampleRate = m._kdsd_pcm_rate(this.handle);
+      this.frames = m._kdsd_frames(this.handle);
+      this.channels = m._kdsd_channels(this.handle);
+      this.start = Math.min(this.frames, Math.floor(offsetMs * this.sampleRate / 1000));
+      if (this.start === this.frames) {
+        postMessage({ended: true});
+        close();
+        return;
+      }
+      this.seek(this.start);
+      return this.next();
     }
     this.seek(0);
     const init = this.copyOut(m._kdsd_initialization(this.handle));
@@ -122,13 +141,33 @@ class Conversion {
     this.check(this.offset >= 0);
   }
 
+  sendPcm(pointer, first) {
+    const m = this.module;
+    const end = m._kdsd_position(this.handle);
+    const length = end - first;
+    const samples = new Int32Array(m.HEAPU8.buffer, pointer, length * this.channels);
+    const planes = [];
+    for (let ch = 0; ch < this.channels; ch++) {
+      const plane = new Float32Array(length);
+      for (let i = 0, j = ch; i < length; i++, j += this.channels) {
+        plane[i] = samples[j] / 8388608;
+      }
+      planes.push(plane);
+    }
+    const last = end === this.frames;
+    postMessage({planes, sampleRate: this.sampleRate, frames: this.frames,
+                 offset: this.start, last}, planes.map(p => p.buffer));
+    if (last) close();
+  }
+
   async next(id, from) {
     const m = this.module;
     if (from !== null && from !== undefined) this.seek(from);
     for (;;) {
       const first = m._kdsd_position(this.handle);
-      const pointer = m._kdsd_segment(this.handle);
+      const pointer = this.pcm ? m._kdsd_pcm(this.handle) : m._kdsd_segment(this.handle);
       if (pointer) {
+        if (this.pcm) return this.sendPcm(pointer, first);
         const bytes = this.copyOut(pointer);
         postMessage({
           type: 'segment',
@@ -141,6 +180,7 @@ class Conversion {
       }
       this.check(!this.failure());
       if (m._kdsd_ended(this.handle)) {
+        if (this.pcm) throw new Error('DSD file ended early');
         postMessage({type: 'end', id});
         return;
       }
@@ -156,7 +196,7 @@ class Conversion {
 async function handle(message) {
   if (message.type === 'open') {
     dsd = new Conversion(await createKalinkaDsd(), message.url);
-    await dsd.open();
+    await dsd.open(message.pcm, message.offsetMs, message.settings);
   } else {
     await dsd.next(message.id, message.from);
   }
@@ -165,6 +205,11 @@ async function handle(message) {
 onmessage = (event) => {
   const message = event.data;
   queue = queue.then(() => handle(message)).catch((e) => {
+    if (message.pcm || dsd?.pcm) {
+      postMessage({error: String(e), network: e instanceof NetworkError});
+      close();
+      return;
+    }
     postMessage({
       type: 'failed',
       id: message.id ?? null,

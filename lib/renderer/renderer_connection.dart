@@ -14,9 +14,6 @@ final _logger = Logger();
 
 const _protocolVersion = 2;
 
-/// Nothing configurable yet; bumped when the schema grows a first field.
-const _configVersion = '1';
-
 enum RendererDisconnectKind { retryable, terminal }
 
 class RendererConnection {
@@ -179,19 +176,10 @@ class RendererConnection {
         _dispatch(
           pb.Envelope()
             ..inReplyTo = envelope.messageId
-            ..configSnapshot = (pb.ConfigSnapshot()
-              ..configVersion = _configVersion),
+            ..configSnapshot = _engine.settings.snapshot(),
         );
       case pb.Envelope_Payload.configUpdate:
-        final result = pb.ConfigResult()..configVersion = _configVersion;
-        for (final setting in envelope.configUpdate.settings) {
-          result.outcomes.add(
-            pb.ConfigResult_Outcome()
-              ..path = setting.path
-              ..applied = false
-              ..error = 'unknown setting',
-          );
-        }
+        final result = _engine.settings.update(envelope.configUpdate);
         _dispatch(
           pb.Envelope()
             ..inReplyTo = envelope.messageId
