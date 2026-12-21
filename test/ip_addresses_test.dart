@@ -209,6 +209,19 @@ void main() {
       );
     });
 
+    test('offer a typed address only once it can be sent', () {
+      final draft = Ipv4Draft(method: Ipv4Method.fixed);
+      addTearDown(draft.dispose);
+      for (final text in ['', '192.168.1', '192.168.1.50:8000', 'http://[']) {
+        draft.address.text = text;
+        expect(draft.readyAddress, isNull, reason: text);
+      }
+      draft.address.text = ' 192.168.1.50 ';
+      expect(draft.readyAddress, '192.168.1.50');
+      draft.method = Ipv4Method.automatic;
+      expect(draft.readyAddress, isNull);
+    });
+
     test('list the saved networks', () {
       final saved = SavedWifiNetwork.listFromJson({
         'networks': [

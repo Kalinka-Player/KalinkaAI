@@ -38,15 +38,17 @@ Future<void> showAddressEditor(
   BoxInterface iface,
   List<BoxInterface> all, {
   bool inPanel = false,
-}) => showKalinkaBottomSheet<void>(
-  context: context,
-  dialogMaxWidth: kKalinkaContentMaxWidth,
-  mayFillScreen: true,
-  contentBuilder: (_) => AddressEditor(
-    iface: iface,
-    label: interfaceLabel(iface, all),
-    onApply: (settings) => ref
-        .read(addressChangeProvider.notifier)
-        .apply(iface, settings, inPanel: inPanel),
-  ),
-);
+}) {
+  // The sheet can outlive the row that opened it, and with it [ref].
+  final change = ref.read(addressChangeProvider.notifier);
+  return showKalinkaBottomSheet<void>(
+    context: context,
+    dialogMaxWidth: kKalinkaContentMaxWidth,
+    mayFillScreen: true,
+    contentBuilder: (_) => AddressEditor(
+      iface: iface,
+      label: interfaceLabel(iface, all),
+      onApply: (settings) => change.apply(iface, settings, inPanel: inPanel),
+    ),
+  );
+}
