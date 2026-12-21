@@ -82,9 +82,7 @@ class SettingsActionRow extends StatelessWidget {
                     icon,
                     size: 20,
                     color: enabled
-                        ? (icon == Icons.chevron_right
-                              ? KalinkaColors.accentTint
-                              : KalinkaColors.textSecondary)
+                        ? KalinkaColors.textSecondary
                         : KalinkaColors.textMuted,
                   ),
                 ),

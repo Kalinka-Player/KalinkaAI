@@ -410,7 +410,7 @@ class RendererSettingsPicker extends ConsumerWidget {
                     const SizedBox(width: 6),
                     const Icon(
                       Icons.keyboard_arrow_down_rounded,
-                      color: KalinkaColors.accentTint,
+                      color: KalinkaColors.textSecondary,
                       size: 20,
                     ),
                   ],

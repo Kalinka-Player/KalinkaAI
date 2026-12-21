@@ -15,6 +15,8 @@ can sit beside each other. A filter retains a neutral appearance even when selec
 | Current selection in an accent pill | `accentSubtle` over `background`, `accentBorder` edge, `accentTint` label. Use the component's blended fill over artwork. |
 | Current track or selected Settings destination | Subtle tint with a persistent marker. Keep animated playback bars neutral. |
 | Secondary action, applied filter or favourite | Neutral surfaces and icons. Distinguish favourite states by heart shape. |
+| Chevron, disclosure arrow, breadcrumb separator, destination or row icon | `textSecondary`, or `textMuted` in sheets. Crimson marks state and actions, never where a row leads. |
+| Update available | A `statusPending` dot, the same on the rail, sidebar, tabs and Overview tiles. |
 | Filter choices | `surfaceElevated` with `textPrimary` outline and label when selected, `borderDefault` and `textSecondary` otherwise. Reserve crimson for the action. |
 | Pending edit | Amber marker and tint. Reserve the marker's space or paint it over the row so the content stays aligned. |
 | Keyboard focus | A 2dp `textPrimary` outline, independent of selection and hover. |

@@ -116,7 +116,7 @@ class _SettingsSliderState extends State<SettingsSlider> {
       style: KalinkaTextStyles.trayRowLabel.copyWith(
         fontSize: KalinkaTypography.baseSize + 1,
         fontWeight: FontWeight.w500,
-        color: KalinkaColors.accent,
+        color: KalinkaColors.accentTint,
       ),
     );
 
