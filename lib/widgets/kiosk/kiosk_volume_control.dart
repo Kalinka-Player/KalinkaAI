@@ -183,8 +183,10 @@ final kioskVolumeProvider = Provider.autoDispose<KioskVolume?>((ref) {
   );
   if (!output.supported || output.max <= 0) return null;
   final volume = KioskVolume();
-  ref.listen(volumeStateProvider.select((v) => v.currentVolume), (_, level) {
-    if (level > 0) volume._beforeMute = null;
+  // Only a rise from silence ends the mute. Echoes of earlier levels can
+  // still arrive after the tap.
+  ref.listen(volumeStateProvider.select((v) => v.currentVolume), (was, level) {
+    if (was == 0 && level > 0) volume._beforeMute = null;
   });
   return volume;
 });
