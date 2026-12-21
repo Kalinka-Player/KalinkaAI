@@ -3345,6 +3345,29 @@ void main() {
     },
   );
 
+  testWidgets('a late echo of an earlier level keeps the muted level', (
+    tester,
+  ) async {
+    final h = await _pump(
+      tester,
+      _queue(PlayerStateType.playing),
+      volume: _adjustable,
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.byIcon(Icons.volume_down_rounded));
+    await tester.pump();
+    device(h).setLevel(45);
+    await tester.pump();
+    device(h).setLevel(0);
+    await tester.pumpAndSettle();
+    await tester.tap(find.byIcon(Icons.volume_off_rounded));
+    await tester.pump();
+    expect(h.api.deviceSent, [
+      const DeviceCommand.setVolume(volume: 0),
+      const DeviceCommand.setVolume(volume: 40),
+    ]);
+  });
+
   for (final switchOutput in [false, true]) {
     testWidgets(
       'standby can restore only the muted output (switch output: $switchOutput)',
