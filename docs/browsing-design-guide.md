@@ -88,6 +88,12 @@ Use the [alphabet index](../lib/widgets/alphabetical_list.dart) for eligible My 
 in both layouts. Its thresholds are 30 items for alphabetical listings and 15 subfolders for
 folders. Preserve the server's ordering and the offset below the sticky header.
 
+The [index rail](../lib/widgets/alphabet_index_rail.dart) takes ordered entries with stable IDs, an active index and callbacks for selection and focus transfer. Keep measured anchors in `AlphabeticalList` and page requests in `InfiniteListView`. Only reaching the loaded boundary or choosing the ellipsis requests more groups. On a densely packed index, drag farther left to step through groups precisely. Arrow keys or a remote step one group at a time.
+
+The index behaves the same on every platform and window size. It takes no width: it lies over the list's right edge, hidden at rest. Its letters leave a lane at the very edge where the list's own thumb or scrollbar stays in reach. The index comes out while the list scrolls and fades 1.5 seconds after it stops, unless it is pressed, enlarged or keyboard focused. A mouse moving over it keeps it out; a resting one doesn't. Taking the thumb or scrollbar sends it away. It also stays out while focus frames show and focus is in the list. A wheel or trackpad over it scrolls the list, as anywhere else. In a folder's long run of tracks, from 30, the thumb or scrollbar serves alone. A screen reader keeps it shown.
+
+Hovering only highlights a group. A click, drag or key enlarges the selected group's label and, less, its two neighbours either side. The labels grow in place, so the strip keeps its width and no group moves under the pointer. They shrink 2 seconds after the last use, keeping focus and the selected group. While a finger is held on the strip, a bubble to its left names the group under it.
+
 Gate hearts on `favorites`. A change must update the same item in listings, entity pages and
 Now Playing. Keep favourites and their pending state scoped to the source.
 
@@ -131,6 +137,7 @@ Shift+Tab reverses the order. Restore each area's last valid focus.
 
 ```sh
 flutter test test/search_session_test.dart test/search_session_view_mount_test.dart test/results_view_test.dart
+flutter test test/alphabet_index_rail_test.dart test/alphabetical_list_test.dart test/infinite_list_view_test.dart
 flutter test test/catalog_playback_test.dart test/folder_history_test.dart test/collections_edit_test.dart
 flutter test test/shell_navigation_test.dart test/shell_keyboard_navigation_test.dart
 flutter test test/now_playing_layout_test.dart test/now_playing_navigation_test.dart test/renderer_switcher_test.dart
