@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../data_model/data_model.dart';
 import '../../providers/favorites_provider.dart';
+import '../../providers/selection_state_provider.dart';
 import '../../providers/source_modules_provider.dart';
 import '../../theme/app_theme.dart';
 import '../source_badge.dart';
@@ -60,7 +61,9 @@ class RowColumns {
   bool get any => detail || artist || source;
 
   /// Wide enough for a track's Album column; a track row then has room for
-  /// its own enqueue button, where it otherwise relies on a swipe.
+  /// its own enqueue button, where it otherwise relies on a swipe, and an
+  /// album's, playlist's or collection's for its play button, where it
+  /// otherwise relies on the ⋮.
   bool get wide => width >= 576 * textScale;
 
   /// Wide enough for a track's title to share its line with its format's
@@ -80,12 +83,15 @@ class RowColumns {
 
   /// What a track row sets between its time and its right padding: the
   /// heart where the listing keeps room for one, then on a wide row the +,
-  /// then the ⋮. The header holds TIME as far in, so it stays over the times.
-  double get afterTime =>
-      RowEnqueueButton.gap +
-      _favoriteRoom +
-      (wide ? RowEnqueueButton.size : 0) +
-      ItemMenuButton.width;
+  /// then the ⋮. All of them go while tracks are picked, leaving the time a
+  /// small inset from the edge. The header holds TIME as far in, so it stays
+  /// over the times.
+  double afterTime({required bool selecting}) => selecting
+      ? RowEnqueueButton.gap
+      : RowEnqueueButton.gap +
+            _favoriteRoom +
+            (wide ? RowEnqueueButton.size : 0) +
+            ItemMenuButton.width;
 
   double get detailWidth =>
       (width * (tracks ? 0.26 : 0.2)).clamp(
@@ -368,7 +374,7 @@ class _SourceCell extends ConsumerWidget {
 /// over the same hairline that runs between its rows. A listing of tracks
 /// alone calls the details its album and the trailing figure its time; any
 /// other listing calls them details.
-class RowColumnsHeader extends StatelessWidget {
+class RowColumnsHeader extends ConsumerWidget {
   /// Whether every row is a track.
   final bool tracks;
 
@@ -382,7 +388,10 @@ class RowColumnsHeader extends StatelessWidget {
   });
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
+    final selecting = ref.watch(
+      selectionStateProvider.select((s) => s.isActive),
+    );
     return RowColumnsScope(
       builder: (context, columns) {
         if (!columns.any) return const SizedBox.shrink();
@@ -418,8 +427,8 @@ class RowColumnsHeader extends StatelessWidget {
                 line,
                 SizedBox(width: RowColumns.sourceWidth, child: label('SOURCE')),
               ],
-              // Over the duration, which a track row sets 8 in from its
-              // edge and before its own controls.
+              // Over the duration, which a track row sets before its own
+              // controls.
               SizedBox(
                 width: columns.gutter,
                 child: tracks
@@ -427,7 +436,7 @@ class RowColumnsHeader extends StatelessWidget {
                         alignment: Alignment.centerRight,
                         child: Padding(
                           padding: EdgeInsets.only(
-                            right: 8 + columns.afterTime,
+                            right: columns.afterTime(selecting: selecting),
                           ),
                           child: label('TIME'),
                         ),

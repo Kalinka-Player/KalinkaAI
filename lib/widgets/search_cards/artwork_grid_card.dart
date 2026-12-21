@@ -23,6 +23,7 @@ import 'browse_navigation_scope.dart';
 import 'cover_favorite_button.dart';
 import 'item_menu.dart';
 import 'row_play_button.dart';
+import 'selection_mark.dart';
 import 'track_row_support.dart' show ArtStandIn;
 
 /// An artwork grid item: square covers and round artist portraits followed by
@@ -217,7 +218,7 @@ class _ArtworkGridCardState extends ConsumerState<ArtworkGridCard> {
                     _artwork(
                       path: path,
                       round: round,
-                      selected: selected,
+                      selected: selecting && playable ? selected : null,
                       playable: playable && !selecting,
                       favorable: favorable && !selecting,
                       catalogTitle: catalog ? title : null,
@@ -355,7 +356,7 @@ class _ArtworkGridCardState extends ConsumerState<ArtworkGridCard> {
   Widget _artwork({
     required String? path,
     required bool round,
-    required bool selected,
+    required bool? selected,
     required bool playable,
     required bool favorable,
     required String? catalogTitle,
@@ -441,16 +442,7 @@ class _ArtworkGridCardState extends ConsumerState<ArtworkGridCard> {
                     child: cover,
                   ),
           ),
-          if (selected)
-            Positioned.fill(
-              child: DecoratedBox(
-                decoration: BoxDecoration(
-                  color: KalinkaColors.accent.withValues(alpha: 0.4),
-                  borderRadius: BorderRadius.circular(10),
-                ),
-                child: const Icon(Icons.check, color: Colors.white, size: 32),
-              ),
-            ),
+          if (selected != null) SelectionMark(selected: selected, size: 32),
           if (playable || favorable)
             Positioned(
               left: 2,

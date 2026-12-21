@@ -658,14 +658,15 @@ class _AlphabetIndexRailState extends State<AlphabetIndexRail>
       );
     }
 
-    // A finger covers what it presses, so the group shows beside it.
+    // A thumb covers what it presses and what is level with it, so the group
+    // shows above and beside it.
     Widget? bubble;
     if (scrub != null && _touch) {
       final entry = entries[current];
       bubble = Positioned(
         key: const ValueKey('alphabet-bubble'),
-        right: width + 8,
-        top: (scrub.layout.yFor(current) - ScrubBubble.size / 2).clamp(
+        right: width + 20,
+        top: (scrub.layout.yFor(current) - ScrubBubble.size - 12).clamp(
           0.0,
           math.max(0.0, layout.height - ScrubBubble.size),
         ),

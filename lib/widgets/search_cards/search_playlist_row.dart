@@ -21,6 +21,7 @@ import 'item_menu.dart';
 import 'open_chevron_button.dart';
 import 'row_columns.dart';
 import 'row_play_button.dart';
+import 'selection_mark.dart';
 import 'track_row_support.dart';
 
 /// A source's playlist: the album row's shape with a playlist mark on the art.
@@ -211,22 +212,10 @@ class _SearchPlaylistRowState extends ConsumerState<SearchPlaylistRow>
                               ),
                             ),
                           ),
-                        // Selection overlay
-                        if (selectionMode && isSelected)
-                          Positioned.fill(
-                            child: Container(
-                              decoration: BoxDecoration(
-                                color: KalinkaColors.accent.withValues(
-                                  alpha: 0.4,
-                                ),
-                                borderRadius: BorderRadius.circular(10),
-                              ),
-                              child: Icon(
-                                isPartial ? Icons.remove : Icons.check,
-                                color: Colors.white,
-                                size: 24,
-                              ),
-                            ),
+                        if (selectionMode)
+                          SelectionMark(
+                            selected: isSelected,
+                            partial: isPartial,
                           ),
                       ],
                     ),
@@ -290,7 +279,9 @@ class _SearchPlaylistRowState extends ConsumerState<SearchPlaylistRow>
                     child: Row(
                       mainAxisSize: MainAxisSize.min,
                       children: [
-                        if (widget.item.canAdd && !selectionMode)
+                        if (columns.wide &&
+                            widget.item.canAdd &&
+                            !selectionMode)
                           RowPlayButton(item: widget.item),
                         OpenChevronButton(
                           name: title,

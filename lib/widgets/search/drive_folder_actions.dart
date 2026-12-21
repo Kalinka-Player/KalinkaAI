@@ -157,6 +157,7 @@ class DriveFolderActions extends ConsumerWidget {
             SheetRow(
               key: const ValueKey('drive-menu-library'),
               icon: libraryIcon,
+              iconSize: SheetRow.menuIconSize,
               iconBackground: KalinkaColors.surfaceElevated,
               iconColor: KalinkaColors.textSecondary,
               label: library.holds
@@ -176,6 +177,7 @@ class DriveFolderActions extends ConsumerWidget {
             SheetRow(
               key: const ValueKey('drive-menu-eject'),
               icon: Icons.eject_rounded,
+              iconSize: SheetRow.menuIconSize,
               iconBackground: KalinkaColors.surfaceElevated,
               iconColor: KalinkaColors.textSecondary,
               label: 'Eject ${eject.label}',
