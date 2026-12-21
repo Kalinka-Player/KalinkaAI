@@ -28,7 +28,7 @@ class SettingsUpdateBadge extends StatelessWidget {
           child: DecoratedBox(
             key: dotKey,
             decoration: const BoxDecoration(
-              color: KalinkaColors.accent,
+              color: KalinkaColors.statusPending,
               shape: BoxShape.circle,
             ),
             child: const SizedBox.square(dimension: _size),

@@ -91,7 +91,7 @@ class OptionRow extends StatelessWidget {
                       option.label,
                       style: KalinkaTextStyles.trayRowLabel.copyWith(
                         color: selected
-                            ? KalinkaColors.accent
+                            ? KalinkaColors.accentTint
                             : KalinkaColors.textPrimary,
                         fontSize: KalinkaTypography.baseSize + 3,
                         fontWeight: selected
@@ -118,7 +118,11 @@ class OptionRow extends StatelessWidget {
               ),
               if (selected) ...[
                 const SizedBox(width: 8),
-                const Icon(Icons.check, size: 18, color: KalinkaColors.accent),
+                const Icon(
+                  Icons.check,
+                  size: 18,
+                  color: KalinkaColors.accentTint,
+                ),
               ],
             ],
           ),

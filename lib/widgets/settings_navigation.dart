@@ -603,7 +603,13 @@ class _NavItem extends StatelessWidget {
                               ? Icons.check_rounded
                               : Icons.chevron_right_rounded,
                           size: sheet ? 22 : 18,
-                          color: sheet ? KalinkaColors.accentTint : color,
+                          // Only the sheet's check for the current page is in
+                          // berry: an arrow is neutral, as across the app.
+                          color: onTap == null
+                              ? KalinkaColors.textMuted
+                              : sheet && selected && !expanded
+                              ? KalinkaColors.accentTint
+                              : KalinkaColors.textSecondary,
                         ),
                       ],
                     ],
@@ -720,7 +726,7 @@ class _OverviewTile extends StatelessWidget {
   Widget build(BuildContext context) {
     final nav = SettingsNavigation.maybeOf(context)!;
     final compact = nav.shortLayout(context);
-    final icon = Icon(item.icon, size: 23, color: KalinkaColors.accentTint);
+    final icon = Icon(item.icon, size: 23, color: KalinkaColors.textSecondary);
     final label = Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       mainAxisSize: MainAxisSize.min,
