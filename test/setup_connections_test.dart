@@ -125,6 +125,39 @@ void main() {
     await tester.pump(const Duration(seconds: 10));
   });
 
+  testWidgets('the editor still applies once its row is gone', (tester) async {
+    final (_, here) = await _pump(tester, [_wired(), _wifi]);
+    await tester.tap(_in('wlan0', 'IP settings'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Fixed address'));
+    await tester.pumpAndSettle();
+    await tester.enterText(
+      find.byKey(const ValueKey('ip-address')),
+      '192.168.50.60',
+    );
+    here.reports
+      ..clear()
+      ..add({'interfaces': []});
+    await tester.pump(const Duration(seconds: 2));
+    await tester.pump();
+    expect(_in('wlan0', 'IP settings'), findsNothing);
+    await tester.tap(find.byKey(const ValueKey('ip-apply')));
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+    expect(here.set.single.$1, 'wlan0');
+    await tester.pump(const Duration(seconds: 10));
+  });
+
+  testWidgets('a read that fails keeps the connections shown', (tester) async {
+    final (_, here) = await _pump(tester, [_wired(), _wifi]);
+    here.reports
+      ..clear()
+      ..add(null);
+    await tester.pump(const Duration(seconds: 2));
+    await tester.pump();
+    expect(_in('wlan0', '192.168.50.104'), findsOne);
+  });
+
   testWidgets('Ethernet waiting for DHCP says so and takes an address', (
     tester,
   ) async {

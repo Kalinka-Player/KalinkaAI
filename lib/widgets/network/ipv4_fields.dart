@@ -64,6 +64,10 @@ class Ipv4Draft {
     return code == null ? null : boxRefusal(code);
   }
 
+  /// The fixed address once these settings can be sent; null until then, and
+  /// for an automatic one.
+  String? get readyAddress => problem == null ? settings.config.address : null;
+
   /// What the streamer goes without as the fixed fields stand, or null.
   String? get warning {
     final config = settings.config;

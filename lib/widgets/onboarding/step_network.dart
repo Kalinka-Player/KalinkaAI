@@ -98,6 +98,9 @@ class _NetworkSetupPanelState extends ConsumerState<NetworkSetupPanel> {
   final _ssid = TextEditingController(), _password = TextEditingController();
   final _ipv4 = Ipv4Draft();
   String? _ipv4Error;
+
+  /// The last answer, kept through a read that fails.
+  BoxNetwork? _boxNetwork;
   bool _manual = false, _networkChosen = false;
 
   Map get _setup => _wifi.setup;
@@ -335,7 +338,7 @@ class _NetworkSetupPanelState extends ConsumerState<NetworkSetupPanel> {
           Padding(
             padding: const EdgeInsets.only(bottom: 16),
             child: Text(switch (kIsWeb
-                ? _wifi.playerAfterJoin(_ipv4.settings.config.address)
+                ? _wifi.playerAfterJoin(_ipv4.readyAddress)
                 : null) {
               final player? =>
                 'Connecting closes this setup network. Then reconnect this device to your home Wi-Fi and open $player.',
@@ -392,8 +395,11 @@ class _NetworkSetupPanelState extends ConsumerState<NetworkSetupPanel> {
         ? network['ssid'] as String?
         : null;
     final targetSsid = _wifi.targetSsid;
-    final connections = widget.editsAddresses && !_wifi.hotspot
-        ? setupConnections(ref.watch(boxNetworkProvider).value)
+    if (widget.editsAddresses) {
+      _boxNetwork = ref.watch(boxNetworkProvider).value ?? _boxNetwork;
+    }
+    final connections = !_wifi.hotspot
+        ? setupConnections(_boxNetwork)
         : const <BoxInterface>[];
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 20),
