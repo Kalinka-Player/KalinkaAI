@@ -63,7 +63,8 @@ its output. Web Audio has no native DSD or DoP output.
 
 ## Joining tracks
 
-The renderer prepares the first queued successor. When the current track's
+The renderer waits for two decoded blocks or the end of a shorter file
+before starting a new Web Audio clock. It prepares the first queued successor. When the current track's
 last buffer is scheduled, its end time becomes the start time for the next
 track on the same Web Audio clock. The ended event advances the displayed
 track and the server's queue. Playback can already be crossing the boundary by

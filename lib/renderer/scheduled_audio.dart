@@ -164,6 +164,12 @@ class ScheduledAudio {
     }
     try {
       if (active && track.rate != 0 && !track.reportedFormat) {
+        // Give the decoder one block of reserve before starting a new
+        // clock. A queued successor already has a deadline on that clock.
+        if (_context == null && !track.complete && track.pending.length < 2) {
+          track.pull();
+          return;
+        }
         if (_context == null) _open(track.rate);
         track.reportedFormat = true;
         emit(
