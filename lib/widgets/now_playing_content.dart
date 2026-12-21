@@ -1045,13 +1045,18 @@ class _NowPlayingContentState extends ConsumerState<NowPlayingContent> {
   static String _albumLine(Album album) =>
       album.year != null ? '${album.title} · ${album.year}' : album.title;
 
-  void _openItem(BrowseItem item) {
-    if (widget.onOpenItem case final open?) {
-      open(item);
-    } else {
-      if (widget.showOverlayHeader) widget.onClose?.call();
-      ref.read(searchSessionProvider.notifier).openBrowseItem(item);
-    }
+  void _openItem(BrowseItem item) => _opener()(item);
+
+  /// Opens a page later too: a dialog can outlive this pane, and then
+  /// only what was read before it opened is safe to use.
+  ValueChanged<BrowseItem> _opener() {
+    if (widget.onOpenItem case final open?) return open;
+    final session = ref.read(searchSessionProvider.notifier);
+    final close = widget.showOverlayHeader ? widget.onClose : null;
+    return (item) {
+      if (mounted) close?.call();
+      session.openBrowseItem(item);
+    };
   }
 
   Widget _buildTrackMetadataSection({
@@ -1156,9 +1161,10 @@ class _NowPlayingContentState extends ConsumerState<NowPlayingContent> {
             borderRadius: BorderRadius.circular(6),
             mouseCursor: clickCursor(interactive: true),
             onTap: () {
+              final open = _opener();
               showKalinkaDialog<void>(
                 context: triggerContext,
-                builder: (_) => StreamInfoDialog(onOpenItem: _openItem),
+                builder: (_) => StreamInfoDialog(onOpenItem: open),
               );
             },
             child: Padding(
