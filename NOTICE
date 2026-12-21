@@ -15,3 +15,10 @@ are NOT covered by the Apache License. They are licensed separately and
 remain proprietary. See LICENSE-ASSETS for terms. The exception is the meter
 faces in assets/meters/, which are in the public domain (CC0 1.0): see
 assets/meters/CREDITS.txt.
+
+The browser CUE decoder uses dr_flac and dr_wav by David Reid and contributors
+under the MIT No Attribution license (https://github.com/mackron/dr_libs).
+
+The browser file decoder uses FFmpeg 9.1 (https://ffmpeg.org) under LGPL
+2.1 or later and libmpcdec r495 by the Musepack Development Team under
+the BSD license. See web/audio/README.txt and the accompanying licenses.

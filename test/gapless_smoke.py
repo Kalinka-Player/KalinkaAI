@@ -1,0 +1,254 @@
+"""Run python3 test/gapless_smoke.py after flutter pub get.
+
+Exercise the actual browser backend, worker scripts and WebAssembly without
+a Kalinka server. Requires Chromium, optionally set CHROME_EXECUTABLE.
+"""
+
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+import io
+import json
+import os
+from pathlib import Path
+from queue import Queue
+import re
+import shutil
+import struct
+import subprocess
+import sys
+import tempfile
+import threading
+import wave
+
+
+def wav():
+    output = io.BytesIO()
+    with wave.open(output, "wb") as track:
+        track.setparams((1, 2, 88200, 0, "NONE", ""))
+        track.writeframes(b"".join(struct.pack("<H", i % 65536) for i in range(160000)))
+    return output.getvalue()
+
+
+def dsf():
+    data = b"\x69" * (4096 * 51)
+    header = struct.pack("<4sQQQ", b"DSD ", 28, 92 + len(data), 0)
+    fmt = struct.pack(
+        "<4sQ6IQII", b"fmt ", 52, 1, 0, 1, 1, 2822400, 1, len(data) * 8, 4096, 0
+    )
+    return header + fmt + struct.pack("<4sQ", b"data", 12 + len(data)) + data
+
+
+# Observe real Web Audio starts without changing their timing. An ended-event
+# handoff introduces a hole here even when both files are already in memory.
+PAGE = b"""<!doctype html><script>
+let live = 0;
+const play = HTMLMediaElement.prototype.play;
+HTMLMediaElement.prototype.play = function() {
+  if (!this.src.endsWith('/content/live')) report('media element used for a file');
+  live++;
+  return play.apply(this, arguments);
+};
+const start = AudioBufferSourceNode.prototype.start;
+const stopNode = AudioBufferSourceNode.prototype.stop;
+const scheduled = new Map();
+const lastTrack = 156074 + 4096 * 51 / 4;
+let origin, error, updated = false;
+AudioBufferSourceNode.prototype.start = function(when, offset) {
+  origin ??= when;
+  const frame = Math.round((when - origin) * this.context.sampleRate);
+  if (offset || this.context.sampleRate !== 88200)
+    error = 'wrong playback clock at ' + frame;
+  scheduled.set(this, frame);
+  if (!updated && frame === lastTrack) {
+    updated = true;
+    queueMicrotask(changeDsdRate);
+  }
+  start.apply(this, arguments);
+};
+AudioBufferSourceNode.prototype.stop = function() {
+  scheduled.delete(this);
+  stopNode.apply(this, arguments);
+};
+function checkSchedule() {
+  let frames = 0;
+  for (const [node, first] of scheduled) {
+    if (frames !== first) return 'discontinuity at ' + frames;
+    if (node.buffer.sampleRate !== (first < lastTrack ? 88200 : 44100))
+      return 'wrong source rate at ' + first;
+    const samples = node.buffer.getChannelData(0);
+    for (let i = 0; i < samples.length && frames+i < 156074; ++i)
+      if (samples[i] !== ((frames + i + 137) << 16 >> 16) / 32768)
+        return 'wrong disc sample at ' + (frames+i);
+    frames += Math.round(node.buffer.duration * 88200);
+  }
+  if (!updated || frames !== lastTrack + 4096 * 51 / 4)
+    return 'wrong frame count ' + frames;
+  return 'ok';
+}
+function decode([path, expected]) {
+  return new Promise((resolve, reject) => {
+    const worker = new Worker('/cue/worker.js');
+    let total = 0;
+    const tone = path.startsWith('/server/tones/');
+    const url = new URL(path, location);
+    // As on a LAN, the renderer receives a URL with a different host name.
+    // The first response has no CORS grant. Only Kalinka paths can retry.
+    if (tone) url.hostname = 'localhost';
+    const sound = [false, false];
+    worker.onerror = reject;
+    worker.onmessage = ({data}) => {
+      if (data.error) return reject(path + ' ' + data.error);
+      if (data.planes) {
+        total += data.planes[0].length;
+        data.planes.forEach((plane, ch) => {
+          sound[ch] ||= plane.some(sample => Math.abs(sample) > 0.001);
+        });
+      }
+      if (data.last || data.ended) {
+        worker.terminate();
+        if (total !== expected || !sound.some(Boolean))
+          reject(path + ' frames ' + total);
+        else if (tone && (sound[0] !== !path.endsWith('/right.flac') ||
+                          sound[1] !== !path.endsWith('/left.flac')))
+          reject(path + ' played on the wrong channel');
+        else resolve();
+      } else worker.postMessage({type:'next'});
+    };
+    worker.postMessage({type:'open', uri:url.href, format:path.endsWith('.flac') ? 'audio/flac' : ''});
+  });
+}
+async function report(failure) {
+  if (!failure) {
+    try {
+      for (const file of Object.entries(FIXTURES)) await decode(file);
+    } catch (e) { failure = String(e); }
+  }
+  if (live !== 1) error ||= 'expected one HTML Audio live stream';
+  fetch('/result', {method:'POST', body:failure || error || checkSchedule()});
+}
+window.onerror = message => report(message);
+</script><script src="/app.js"></script>"""
+
+
+def run(tmp, player):
+    fixtures = {
+        "click.mpc": 2717,
+        "ladder.mpc": 264600,
+        "aac/tones.m4a": 55125,
+        "aac/ramp-alac.m4a": 55125,
+        "aac/ramp-alac-24.m4a": 9600,
+        "ladder.mp3": 132300,
+        "ladder.ogg": 132300,
+    }
+    if not player:
+        fixtures = {}
+    chrome = os.getenv("CHROME_EXECUTABLE") or next(
+        shutil.which(name)
+        for name in ("chromium", "chromium-browser", "google-chrome")
+        if shutil.which(name)
+    )
+    app = tmp / "app.js"
+    subprocess.run(
+        ["dart", "compile", "js", "-o", app, "test/gapless_smoke.dart"], check=True
+    )
+    files = {
+        "/app.js": app.read_bytes(),
+        "/disc.wav": wav(),
+        "/tone.dsf": dsf(),
+    }
+    files["/content/live"] = files["/disc.wav"]
+    if player:
+        folder = player / "packages/kalinka-renderer/tests/data"
+        for name in fixtures:
+            files["/" + name] = (folder / name).read_bytes()
+        # FLAC permits an unspecified total sample count in STREAMINFO.
+        unknown = bytearray((folder / "ladder.flac").read_bytes())
+        assert unknown[:4] == b"fLaC"
+        unknown[21] &= 0xF0
+        unknown[22:26] = bytes(4)
+        files["/unknown.flac"] = unknown
+        fixtures["unknown.flac"] = 132300
+        tones = player / "packages/kalinka-server/src/kalinka_server/assets/tones"
+        for name in ("left", "right", "both"):
+            path = f"/server/tones/{name}.flac"
+            files[path] = (tones / f"{name}.flac").read_bytes()
+            fixtures[path] = 144000
+    files["/"] = PAGE.replace(b"FIXTURES", json.dumps(fixtures).encode())
+    for subdir in ("cue", "dsd", "audio"):
+        for file in Path("web", subdir).glob("*.*"):
+            files["/" + file.relative_to("web").as_posix()] = file.read_bytes()
+    results = Queue()
+
+    class Handler(BaseHTTPRequestHandler):
+        def do_HEAD(self):
+            if self.path != "/content/live":
+                return self.send_error(404)
+            self.send_response(200)
+            self.send_header("X-Kalinka-Live", "1")
+            self.end_headers()
+
+        def do_GET(self):
+            data = files.get(self.path)
+            if data is None:
+                return self.send_error(404)
+            part = re.fullmatch(r"bytes=(\d+)-(\d+)", self.headers.get("Range", ""))
+            self.send_response(206 if part else 200)
+            if part:
+                first, last = map(int, part.groups())
+                # A storage backend can provide less than the requested window.
+                if self.path == "/disc.wav":
+                    last = min(last, first + 65535)
+                last = min(last, len(data) - 1)
+                self.send_header("Content-Range", f"bytes {first}-{last}/{len(data)}")
+                data = data[first : last + 1]
+            mime = {".wasm": "application/wasm", ".js": "text/javascript"}
+            content_type = mime.get(Path(self.path).suffix, "text/html")
+            if self.path == "/content/live":
+                content_type = "audio/wav"
+            self.send_header("Content-Type", content_type)
+            self.send_header("Content-Length", str(len(data)))
+            self.end_headers()
+            self.wfile.write(data)
+
+        def do_POST(self):
+            result = self.rfile.read(int(self.headers["Content-Length"])).decode()
+            self.send_response(204)
+            self.end_headers()
+            results.put(result)
+
+    with ThreadingHTTPServer(("127.0.0.1", 0), Handler) as server:
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        with subprocess.Popen(
+            [
+                chrome,
+                "--headless",
+                "--disable-extensions",
+                "--disable-background-networking",
+                "--no-first-run",
+                "--mute-audio",
+                "--autoplay-policy=no-user-gesture-required",
+                f"--user-data-dir={tmp / 'profile'}",
+                f"http://127.0.0.1:{server.server_port}/",
+            ],
+        ) as browser:
+            try:
+                result = results.get(timeout=20)
+                if result != "ok":
+                    raise AssertionError(result)
+                print(
+                    "Contiguous WAV and DSF, DSD rate change, live routing "
+                    f"and {len(fixtures)} codec fixtures passed"
+                )
+            finally:
+                # Let Chromium flush its temporary profile before cleanup.
+                browser.terminate()
+                try:
+                    browser.wait(timeout=10)
+                except subprocess.TimeoutExpired:
+                    browser.kill()
+                    browser.wait()
+                server.shutdown()
+
+
+if __name__ == "__main__":
+    with tempfile.TemporaryDirectory() as work:
+        run(Path(work), Path(sys.argv[1]) if len(sys.argv) > 1 else None)

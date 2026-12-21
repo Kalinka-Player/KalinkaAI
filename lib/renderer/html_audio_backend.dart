@@ -1,47 +1,42 @@
-/// RendererAudioBackend backed by one HTMLAudioElement at a time.
+/// File playback uses the Web Audio clock. Only a positively identified live
+/// stream opens a media element.
 library;
 
 import 'dart:async';
+import 'dart:convert';
 import 'dart:js_interop';
 
 import 'package:web/web.dart' as web;
 
+import 'browser_settings.dart';
 import 'dsd_media_source.dart';
 import 'dsd_media_type.dart';
 import 'renderer_backend.dart';
+import 'scheduled_audio.dart';
 
-/// What canPlayType is asked for each protocol container: one type for a
-/// container that names its codec, one per codec for one that holds several.
-const _containerProbes = <String, Map<String, String>>{
-  'audio/flac': {'': 'audio/flac'},
-  'audio/mpeg': {'': 'audio/mpeg'},
-  'audio/wav': {'': 'audio/wav'},
-  'audio/ogg': {
-    'vorbis': 'audio/ogg; codecs="vorbis"',
-    'opus': 'audio/ogg; codecs="opus"',
-    'flac': 'audio/ogg; codecs="flac"',
-  },
-  'audio/mp4': {
-    'aac': 'audio/mp4; codecs="mp4a.40.2"',
-    'flac': 'audio/mp4; codecs="flac"',
-    'alac': 'audio/mp4; codecs="alac"',
-    'opus': 'audio/mp4; codecs="opus"',
-  },
-  'audio/aac': {'': 'audio/aac'},
-};
+// Plugins can send MIME aliases or a bare container name. Normalize before
+// selecting a decoder, including when two queued items share one disc.
+String _container(String value) {
+  final type = value.split(';').first.trim().toLowerCase();
+  return switch (type) {
+    'flac' || 'audio/x-flac' || 'application/x-flac' => 'audio/flac',
+    'wav' || 'audio/wave' || 'audio/x-wav' || 'audio/vnd.wave' => 'audio/wav',
+    'mpc' ||
+    'musepack' ||
+    'audio/x-mpc' ||
+    'audio/musepack' => 'audio/x-musepack',
+    _ => type,
+  };
+}
 
-class HtmlAudioBackend implements RendererAudioBackend {
-  late web.HTMLAudioElement _element;
+class HtmlAudioBackend implements RendererAudioBackend, ConfigurableRenderer {
+  web.HTMLAudioElement? _live;
   web.AudioContext? _formatContext;
+  ScheduledAudio? _scheduled;
+  bool get _canSchedule => _formatContext != null && ScheduledAudio.supported;
 
-  /// Feeds the element while it plays a DSD file.
-  DsdMediaSource? _dsd;
   final _events = StreamController<BackendEvent>.broadcast();
   final _listeners = <String, JSFunction>{};
-
-  /// Deferred to loadedmetadata: currentTime set on an unloaded element is
-  /// silently lost, so a start offset holds play() until the duration is in.
-  int? _pendingOffsetMs;
 
   /// Invalidates play() failures from interrupted attempts.
   int _attempt = 0;
@@ -52,39 +47,78 @@ class HtmlAudioBackend implements RendererAudioBackend {
 
   HtmlAudioBackend() {
     try {
-      // HTMLMediaElement exposes duration but not the decoded format, so the
-      // format reported here is the browser's own output, not the file's.
+      // The default context describes the shared browser output device.
       _formatContext = web.AudioContext();
     } catch (_) {
       _formatContext = null;
     }
-    _element = web.HTMLAudioElement();
-    _configureElement(0);
+  }
+
+  static const _storageKey = 'kalinka.renderer.dsd.v1';
+
+  // Check both DSD rate families before exposing a conversion multiple.
+  bool _supportsRate(int multiple) {
+    try {
+      for (final base in [44100, 48000]) {
+        web.AudioBuffer(
+          web.AudioBufferOptions(
+            length: 1,
+            numberOfChannels: 1,
+            sampleRate: base * multiple,
+          ),
+        );
+      }
+      return true;
+    } catch (_) {
+      return false;
+    }
   }
 
   @override
+  late final BrowserSettings settings = _settings();
+
+  BrowserSettings _settings() {
+    if (!_canSchedule || !canConvertDsd) return BrowserSettings.empty();
+    Map<String, String> saved = {};
+    try {
+      final raw = web.window.localStorage.getItem(_storageKey);
+      if (raw != null) saved = Map<String, String>.from(jsonDecode(raw) as Map);
+    } catch (_) {
+      // Unavailable storage or invalid saved data must not prevent playback.
+    }
+    return BrowserSettings.dsd(
+      rates: {
+        for (final n in [1, 2, 4, 8])
+          if (_supportsRate(n)) '${n}x',
+      },
+      saved: saved,
+      save: (values) {
+        web.window.localStorage.setItem(_storageKey, jsonEncode(values));
+        _scheduled?.refreshQueuedDsd();
+      },
+    );
+  }
+
+  // Advertise the worker decoders. HTMLMediaElement.canPlayType cannot tell
+  // whether Web Audio can play a file (notably ALAC and Musepack).
+  @override
   late final List<PlayableContainer> formats = [
-    for (final MapEntry(key: container, value: probes)
-        in _containerProbes.entries)
-      if (_playedCodecs(probes) case final codecs when codecs.isNotEmpty)
-        PlayableContainer(container, [
-          for (final codec in codecs)
-            if (codec.isNotEmpty) codec,
-        ]),
-    if (DsdMediaSource.supported) const PlayableContainer('audio/dsd'),
+    if (_canSchedule) ...[
+      const PlayableContainer('audio/flac', [], true),
+      const PlayableContainer('audio/wav', [], true),
+      const PlayableContainer('audio/mpeg'),
+      const PlayableContainer('audio/ogg', ['vorbis', 'opus', 'flac']),
+      const PlayableContainer('audio/mp4', ['aac', 'flac', 'alac', 'opus']),
+      const PlayableContainer('audio/aac'),
+      const PlayableContainer('audio/x-musepack'),
+      if (canConvertDsd) const PlayableContainer('audio/dsd'),
+    ],
   ];
 
-  List<String> _playedCodecs(Map<String, String> probes) => [
-    for (final MapEntry(key: codec, value: type) in probes.entries)
-      if (_element.canPlayType(type).isNotEmpty) codec,
-  ];
-
-  void _configureElement(int generation) {
-    final element = _element;
-    _generation = generation;
-    element
-      ..preload = 'auto'
-      ..volume = _volume;
+  void _playLive(String uri, int generation) {
+    if (_disposed || generation != _generation) return;
+    _discardSchedule();
+    final element = _live = web.HTMLAudioElement()..volume = _volume;
     _listen(element, 'playing', (_) {
       _events.add(BackendPlaying(generation));
     });
@@ -97,38 +131,6 @@ class HtmlAudioBackend implements RendererAudioBackend {
     // The element also pauses itself at end of stream; that is BackendEnded.
     _listen(element, 'pause', (_) {
       if (!element.ended) _events.add(BackendPaused(generation));
-    });
-    // A seek can settle on a paused element, where no 'playing' will follow.
-    _listen(element, 'seeked', (_) {
-      if (element.paused && !element.ended) {
-        _events.add(BackendPaused(generation));
-      }
-    });
-    _listen(element, 'loadedmetadata', (_) {
-      final context = _formatContext;
-      if (context != null) {
-        _events.add(
-          BackendDeviceFormat(
-            generation,
-            sampleRateHz: context.sampleRate.round(),
-            channels: context.destination.channelCount,
-            bitsPerSample: 32,
-            sampleFormat: 'FLOAT32',
-          ),
-        );
-      }
-      final duration = element.duration;
-      if (duration.isFinite && duration >= 0) {
-        _events.add(
-          BackendDuration(generation, durationMs: (duration * 1000).round()),
-        );
-      }
-      final offset = _pendingOffsetMs;
-      if (offset != null) {
-        _pendingOffsetMs = null;
-        element.currentTime = offset / 1000;
-        if (_playWhenReady) _play(generation);
-      }
     });
     _listen(element, 'error', (_) {
       if (element.src.isEmpty) return; // fired by the reset in stop()
@@ -149,6 +151,8 @@ class HtmlAudioBackend implements RendererAudioBackend {
         ),
       );
     });
+    element.src = uri;
+    if (_playWhenReady) _play(generation);
   }
 
   void _listen(
@@ -161,39 +165,47 @@ class HtmlAudioBackend implements RendererAudioBackend {
     element.addEventListener(type, js);
   }
 
-  void _removeListeners(web.HTMLAudioElement element) {
+  void _retireLive() {
+    final element = _live;
+    if (element == null) return;
+    _live = null;
     for (final entry in _listeners.entries) {
       element.removeEventListener(entry.key, entry.value);
     }
     _listeners.clear();
+    element.pause();
+    element.removeAttribute('src');
+    element.load();
   }
 
-  void _retireElement({required bool replace, int generation = 0}) {
-    _dsd?.dispose();
-    _dsd = null;
-    final old = _element;
-    _removeListeners(old);
-    old.pause();
-    old.removeAttribute('src');
-    old.load();
-    if (replace) {
-      _element = web.HTMLAudioElement();
-      _configureElement(generation);
-    }
+  @override
+  void prepareNext(PlaybackItem? item) {
+    _scheduled?.prepareNext(
+      item == null
+          ? null
+          : (
+              uri: item.uri,
+              mimeType: _container(item.mimeType),
+              range: item.range,
+              startOffsetMs: item.startOffsetMs,
+            ),
+    );
   }
 
-  void _beginGeneration(int generation) {
-    _retireElement(replace: true, generation: generation);
+  void _discardSchedule() {
+    _scheduled?.dispose();
+    _scheduled = null;
   }
 
   @override
   Stream<BackendEvent> get events => _events.stream;
 
   @override
-  int get positionMs => (_element.currentTime * 1000).round();
+  int get positionMs =>
+      _scheduled?.positionMs ?? ((_live?.currentTime ?? 0) * 1000).round();
 
   @override
-  bool get isPaused => _element.paused;
+  bool get isPaused => _scheduled?.isPaused ?? _live?.paused ?? true;
 
   @override
   void play({
@@ -201,76 +213,80 @@ class HtmlAudioBackend implements RendererAudioBackend {
     required String mimeType,
     required int startOffsetMs,
     required int generation,
+    PlaybackRange? range,
+    bool advance = false,
   }) {
     _attempt++;
     _playWhenReady = true;
-    _beginGeneration(generation);
-    if (isDsdMediaType(mimeType) && DsdMediaSource.supported) {
-      try {
-        _dsd = DsdMediaSource(
-          _element,
-          uri: uri,
-          startMs: startOffsetMs,
-          onFailed: (kind, message) =>
-              _events.add(BackendFailed(generation, kind, message)),
-        );
-      } catch (e) {
-        _events.add(
-          BackendFailed(
-            generation,
-            BackendErrorKind.internal,
-            'the DSD converter could not start: $e',
-          ),
-        );
-        return;
-      }
-      // The media source loads by itself: the offset waits for its metadata.
-      _pendingOffsetMs = startOffsetMs > 0 ? startOffsetMs : null;
-      if (_pendingOffsetMs == null) _play(generation);
+    _generation = generation;
+    _retireLive();
+    if (!advance) _discardSchedule();
+    if (!_canSchedule || (isDsdMediaType(mimeType) && !canConvertDsd)) {
+      _events.add(
+        BackendFailed(
+          generation,
+          BackendErrorKind.decode,
+          'This browser cannot run the Web Audio decoder',
+        ),
+      );
       return;
     }
-    _element.src = uri;
-    if (startOffsetMs > 0) {
-      _pendingOffsetMs = startOffsetMs;
-      _element.load();
-    } else {
-      _pendingOffsetMs = null;
-      _play(generation);
-    }
+    final player = _scheduled ??= ScheduledAudio(
+      _formatContext!,
+      _events.add,
+      _playLive,
+      () => settings.values,
+      _volume,
+    );
+    player.play(
+      (
+        uri: uri,
+        mimeType: _container(mimeType),
+        startOffsetMs: startOffsetMs,
+        range: range,
+      ),
+      generation,
+      advance: advance,
+    );
   }
 
   @override
   void pause() {
     _attempt++;
     _playWhenReady = false;
-    _element.pause();
+    _scheduled?.pause();
+    _live?.pause();
   }
 
   @override
   void resume() {
     _attempt++;
     _playWhenReady = true;
-    // Wait for metadata before applying a non-zero start offset.
-    if (_pendingOffsetMs == null) _play(_generation);
+    if (_scheduled != null) {
+      _scheduled!.resume();
+      return;
+    }
+    if (_live != null) _play(_generation);
   }
 
   @override
   void stop() {
     _attempt++;
     _playWhenReady = false;
-    _pendingOffsetMs = null;
-    _retireElement(replace: true);
+    _discardSchedule();
+    _retireLive();
   }
 
   @override
   void seek(int positionMs) {
-    _element.currentTime = positionMs / 1000;
+    _scheduled?.seek(positionMs);
   }
 
   @override
   void setVolume(double fraction) {
     _volume = fraction.clamp(0, 1);
-    _element.volume = _volume;
+    _live?.volume = _volume;
+    _scheduled?.setVolume(_volume);
   }
 
   /// play() rejects instead of firing 'error' when the browser refuses —
@@ -278,7 +294,7 @@ class HtmlAudioBackend implements RendererAudioBackend {
   /// with the page.
   void _play(int generation) {
     final attempt = _attempt;
-    _element.play().toDart.then(
+    _live!.play().toDart.then(
       (_) {},
       onError: (Object e) {
         if (attempt != _attempt) return;
@@ -299,8 +315,8 @@ class HtmlAudioBackend implements RendererAudioBackend {
     _disposed = true;
     _attempt++;
     _playWhenReady = false;
-    _pendingOffsetMs = null;
-    _retireElement(replace: false);
+    _discardSchedule();
+    _retireLive();
     _formatContext?.close();
     _formatContext = null;
     _events.close();

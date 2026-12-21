@@ -31,11 +31,15 @@ class SilentBackend implements RendererAudioBackend {
   @override
   bool get isPaused => false;
   @override
+  void prepareNext(PlaybackItem? item) {}
+  @override
   void play({
     required String uri,
     required String mimeType,
     required int startOffsetMs,
     required int generation,
+    PlaybackRange? range,
+    bool advance = false,
   }) {}
   @override
   void pause() {}

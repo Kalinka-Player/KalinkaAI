@@ -64,6 +64,8 @@ Download [`kalinka-macos-beta.dmg`](https://github.com/Kalinka-Player/KalinkaAI/
 
 Nothing to install: open `http://<server-address>:8000`. The server serves the web player itself, and the browser can play the music too.
 
+See [browser playback and gapless transitions](docs/browser-audio.md) for supported sources and limitations.
+
 ## Getting started
 
 1. [Install the server](https://github.com/Kalinka-Player/KalinkaPlayer#installation). The quickest way is a ready-made image for a Raspberry Pi or a PC, which starts straight into a working player.

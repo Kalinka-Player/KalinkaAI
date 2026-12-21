@@ -9,22 +9,44 @@ class PlayableContainer {
   final String mediaType;
   final List<String> codecs;
 
-  const PlayableContainer(this.mediaType, [this.codecs = const []]);
+  final bool frameRanges;
+
+  const PlayableContainer(
+    this.mediaType, [
+    this.codecs = const [],
+    this.frameRanges = false,
+  ]);
 }
+
+/// Half-open, in decoded frames of the original disc.
+typedef PlaybackRange = ({int start, int end, int rate});
+
+typedef PlaybackItem = ({
+  String uri,
+  String mimeType,
+  int startOffsetMs,
+  PlaybackRange? range,
+});
 
 abstract interface class RendererAudioBackend {
   /// Every container this backend decodes; empty when it cannot tell.
   List<PlayableContainer> get formats;
 
+  /// The queue head after the current source. Null withdraws it.
+  void prepareNext(PlaybackItem? item);
+
   /// Load [uri] and start playing it, replacing whatever was loaded.
   /// [mimeType] is the type the source was declared as, which picks how it
   /// is decoded. [startOffsetMs] begins the source partway in; positions
-  /// reported stay absolute in the stream.
+  /// and seeks are relative to [range]. Only [advance] may take over audio
+  /// already scheduled at the end of the preceding track.
   void play({
     required String uri,
     required String mimeType,
     required int startOffsetMs,
     required int generation,
+    PlaybackRange? range,
+    bool advance = false,
   });
 
   void pause();
