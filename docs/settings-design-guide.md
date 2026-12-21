@@ -15,7 +15,7 @@ its available subpages.
 | --- | --- |
 | Music sources and HiFi control | Source and control plugins respectively. Separate installed entries from available installs. |
 | Playback queue | Queue behaviour when `base_config.queue` has fields. |
-| Audio output | Active renderer, output device, speaker routing, sound processing and volume. Keep Output expert settings last in the subpages and below Speaker test. It edits the selected output. |
+| Audio output | Active renderer, output device, speaker routing, sound processing and volume. Keep All output settings last in the subpages and below Speaker test. It lists every setting for the selected output, including the ones on the main page, with a search by label or key name. |
 | This display | Local Now Playing appearance, clock, date format and idle behaviour. |
 | General | Streamer details, time zone, updates, diagnostics and remaining server sections. |
 | Network | Requires both a Supervisor API and box status. Gate host name, Wi-Fi and per-interface IP controls independently. |
@@ -77,7 +77,7 @@ sections. Give each control one owner so plugin enable switches and status views
 
 - Add the visible title, parent context and useful aliases in the
   [search provider](../lib/providers/settings_search_provider.dart). Include section headings.
-  Index **Expert settings** and **Output expert settings** separately when the selected
+  Index **Expert settings** and **All output settings** separately when the selected
   output exposes fields. Keep raw paths in each editor's own filter and values out of search.
 - Size the [search sheet](../lib/widgets/settings_search.dart) within the space left
   by the system bars and keyboard. Keep the field above the results when space permits.

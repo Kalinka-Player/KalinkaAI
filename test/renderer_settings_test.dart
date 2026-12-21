@@ -1373,9 +1373,7 @@ void main() {
       await tester.pumpAndSettle();
     }
 
-    testWidgets('output expert settings stay under Audio output', (
-      tester,
-    ) async {
+    testWidgets('all output settings stay under Audio output', (tester) async {
       await tester.binding.setSurfaceSize(const Size(1200, 800));
       addTearDown(() => tester.binding.setSurfaceSize(null));
       final config = jsonDecode(_configPayload);
@@ -1417,7 +1415,7 @@ void main() {
       expect(entry('speakers'), findsOneWidget);
       expect(entry('room-eq'), findsOneWidget);
       expect(
-        find.widgetWithText(SettingsTopBar, 'Output expert settings'),
+        find.widgetWithText(SettingsTopBar, 'All output settings'),
         findsOneWidget,
       );
       expect(
@@ -2047,9 +2045,12 @@ void main() {
         ]),
       );
       await tester.pumpAndSettle();
-      expect(find.text('View all settings for Studio.'), findsOneWidget);
+      expect(
+        find.text('Search settings for Studio by label or key name.'),
+        findsOneWidget,
+      );
       await tester.tap(
-        find.widgetWithText(SettingsActionRow, 'Output expert settings'),
+        find.widgetWithText(SettingsActionRow, 'All output settings'),
       );
       await tester.pumpAndSettle();
       expect(find.text('clock.resync_ms'), findsOneWidget);
@@ -2061,7 +2062,7 @@ void main() {
     ) async {
       await tester.pumpWidget(wrap(_FakeApi(payload: '{"sections":[]}')));
       await tester.pumpAndSettle();
-      expect(find.text('Output expert settings'), findsNothing);
+      expect(find.text('All output settings'), findsNothing);
       await tester.tap(find.byKey(const ValueKey('settings-search')));
       await tester.pumpAndSettle();
       await tester.enterText(
@@ -2072,7 +2073,7 @@ void main() {
       expect(find.text('No matching settings'), findsOneWidget);
     });
 
-    testWidgets('expert lists every setting by path, both tiers', (
+    testWidgets('the output list is searchable by label and key', (
       tester,
     ) async {
       await tester.pumpWidget(wrap(_FakeApi()));
@@ -2100,6 +2101,19 @@ void main() {
         ),
       );
       expect(find.text('output.latency_ms'), findsOneWidget);
+
+      // A display label and a key can each narrow the same list.
+      final search = find.byType(TextField).first;
+      await tester.enterText(search, 'Resync window');
+      await tester.pump(const Duration(milliseconds: 200));
+      await tester.pumpAndSettle();
+      expect(find.text('clock.resync_ms'), findsOneWidget);
+      expect(find.text('output.device'), findsNothing);
+      await tester.enterText(search, 'output.device');
+      await tester.pump(const Duration(milliseconds: 200));
+      await tester.pumpAndSettle();
+      expect(find.text('Device'), findsOneWidget);
+      expect(find.text('clock.resync_ms'), findsNothing);
     });
 
     testWidgets('on the demo server Apply explains instead of writing', (

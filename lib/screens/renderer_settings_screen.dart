@@ -593,7 +593,7 @@ class RendererSettingsScreenState
         ? null
         : SettingsActionRow(
             label: outputExpertPage.title,
-            sublabel: 'View all settings for $name.',
+            sublabel: 'Search settings for $name by label or key name.',
             onTap: () => openExpert(''),
           );
     if (state.sections.isEmpty && eqFields.isEmpty) {

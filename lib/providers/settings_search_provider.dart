@@ -404,7 +404,7 @@ void _output(SettingsIndex index, RendererSettingsState state) {
       output,
       outputExpertPage.title,
       rendererPage: outputExpertPage.id,
-      aliases: 'advanced renderer',
+      aliases: 'expert advanced renderer',
     );
   }
   if (state.sections.isEmpty && !state.hasRoomEq) return;
