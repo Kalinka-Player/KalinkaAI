@@ -1,3 +1,4 @@
+import 'package:flutter/widgets.dart' show StringCharacters;
 import 'package:unorm_dart/unorm_dart.dart' as unorm;
 
 import '../data_model/data_model.dart';
@@ -42,8 +43,7 @@ String? _initial(BrowseItem item) {
       item.playlist?.name ??
       '';
   final normalized = unorm.nfkd(title).replaceAll(_marks, '');
-  final initial = _word.firstMatch(normalized)?.group(0);
+  final initial = normalized.characters.where(_word.hasMatch).firstOrNull;
   if (initial == null || _digit.hasMatch(initial)) return '#';
-  return String.fromCharCode(catalogCaseFold(initial).runes.first)
-      .toUpperCase();
+  return catalogCaseFold(initial).characters.first.toUpperCase();
 }
