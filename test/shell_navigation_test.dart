@@ -1736,6 +1736,111 @@ void main() {
     });
   }
 
+  for (final size in [
+    const Size(390, 844),
+    const Size(1024, 600),
+    const Size(1440, 900),
+  ]) {
+    testWidgets('output and Streamer expert settings stay separate at $size', (
+      tester,
+    ) async {
+      final key = GlobalKey();
+      final container = await _pump(
+        tester,
+        api: _SearchRendererApi(),
+        size: size,
+        captureKey: key,
+        extra: [
+          serverExpertFieldsProvider.overrideWithValue([
+            const FieldSpec(
+              path: 'server.enabled',
+              label: 'Enabled',
+              widget: WidgetKind.toggle,
+              type: 'bool',
+              importance: Importance.expert,
+            ),
+          ]),
+        ],
+      );
+      container.read(settingsOverviewRequestProvider.notifier).open();
+      await tester.pumpAndSettle();
+
+      const title = 'Output expert settings';
+      final width = size.width.toInt();
+      await tester.tap(
+        find.byKey(const ValueKey('settings-search')).hitTestable(),
+      );
+      await tester.pumpAndSettle();
+      await tester.enterText(
+        find.byKey(const ValueKey('settings-search-query')),
+        'expert',
+      );
+      await tester.pumpAndSettle();
+      expect(find.widgetWithText(ListTile, 'Streamer'), findsOneWidget);
+      expect(find.widgetWithText(ListTile, 'Audio output'), findsOneWidget);
+      expect(find.widgetWithText(ListTile, 'Expert settings'), findsOneWidget);
+      await capture(tester, key, 'expert-search-$width');
+      await tester.tap(find.widgetWithText(ListTile, title));
+      await tester.pumpAndSettle();
+      expect(find.text('output.channel_map'), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey('settings-renderer-label')),
+        findsOneWidget,
+      );
+      await capture(tester, key, 'output-expert-$width');
+
+      final parent = find
+          .byKey(const ValueKey('settings-parent'))
+          .hitTestable();
+      if (parent.evaluate().isEmpty) {
+        await tester.binding.handlePopRoute();
+      } else {
+        await tester.tap(parent);
+      }
+      await tester.pumpAndSettle();
+      final link = find.widgetWithText(SettingsActionRow, title);
+      await tester.ensureVisible(link);
+      await tester.pumpAndSettle();
+      await capture(tester, key, 'output-link-$width');
+      if (width == 1024) {
+        traversableFocusNodesIn(link).single.requestFocus();
+        await tester.pump();
+        await tester.sendKeyEvent(LogicalKeyboardKey.select);
+      } else {
+        await tester.tap(
+          link,
+          kind: width == 390
+              ? ui.PointerDeviceKind.touch
+              : ui.PointerDeviceKind.mouse,
+        );
+      }
+      await tester.pumpAndSettle();
+      expect(find.text('output.channel_map'), findsOneWidget);
+
+      // Moving to the server crosses the output's unsaved changes guard.
+      final output = rendererSettingsProvider('living');
+      container.read(output.notifier).stage('output.device', 'USB DAC');
+      await tester.pumpAndSettle();
+      final menu = find
+          .byKey(const ValueKey('settings-sections'))
+          .hitTestable();
+      if (menu.evaluate().isNotEmpty) {
+        await tester.tap(menu);
+        await tester.pumpAndSettle();
+      }
+      final server = find.byKey(const ValueKey('settings-nav-expert')).last;
+      await tester.ensureVisible(server);
+      await tester.pumpAndSettle();
+      await tester.tap(server);
+      await tester.pumpAndSettle();
+      expect(find.text('Apply your changes?'), findsOneWidget);
+      await tester.tap(_dialogDiscard);
+      await tester.pumpAndSettle();
+      expect(find.byType(RendererSettingsScreen), findsNothing);
+      expect(find.text('server.enabled'), findsOneWidget);
+    });
+  }
+
   testWidgets(
     'Search navigates from Overview into the active renderer and back to a server heading',
     (tester) async {

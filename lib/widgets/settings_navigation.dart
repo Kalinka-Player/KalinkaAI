@@ -84,10 +84,7 @@ class SettingsWorkspace extends ConsumerWidget {
         ? null
         : ref.watch(configurationSectionsProvider);
     bool available(SettingsDestination item) {
-      if (sections == null) {
-        return item == SettingsDestination.output ||
-            item == SettingsDestination.expert;
-      }
+      if (sections == null) return item == SettingsDestination.output;
       return switch (item) {
         SettingsDestination.queue => sections.queue.isNotEmpty,
         SettingsDestination.output =>
@@ -159,8 +156,7 @@ class SettingsNavigation extends InheritedWidget {
   bool shortLayout(BuildContext context) =>
       wide && MediaQuery.sizeOf(context).height <= 620;
 
-  // Standalone output settings have just Audio output and its expert editor.
-  // Both belong to the renderer, so omit the streamer navigation groups.
+  // Standalone output settings have just Audio output and its subpages.
   bool get hasServerSettings => entries.contains(SettingsDestination.server);
   SettingsSubpage? get activeSubpage =>
       subpages.where((page) => page.active).firstOrNull;
@@ -223,11 +219,7 @@ class SettingsNavigation extends InheritedWidget {
         : '$count ${count == 1 ? 'update' : 'updates'} available';
   }
 
-  String detailFor(SettingsDestination item) =>
-      updateFor(item) ??
-      (item == SettingsDestination.expert && rendererName != null
-          ? 'All settings for $rendererName'
-          : item.detail);
+  String detailFor(SettingsDestination item) => updateFor(item) ?? item.detail;
 
   Future<void> search(BuildContext context) async {
     final dest = await showKalinkaBottomSheet<SettingsSearchResult>(

@@ -44,6 +44,7 @@ class RendererSettingsDashboard extends ConsumerStatefulWidget {
   final ValueChanged<String> onSection;
   final ValueChanged<RoomEqSection?> onRoomEq;
   final ValueChanged<String> onExpertField;
+  final Widget? expertLink;
   final VoidCallback onSpeakerTest;
   final Widget? soundcard;
   final Widget? error;
@@ -59,6 +60,7 @@ class RendererSettingsDashboard extends ConsumerStatefulWidget {
     required this.firPath,
     required this.onRoomEq,
     required this.onExpertField,
+    required this.expertLink,
     required this.onSpeakerTest,
     this.soundcard,
     this.error,
@@ -201,7 +203,7 @@ class _RendererSettingsDashboardState
       error: widget.error,
       identity: RendererSettingsPicker(
         info: info,
-        name: state.configuredName ?? info?.friendlyName ?? widget.rendererName,
+        name: widget.rendererName,
         device: info?.audioBackend.isNotEmpty == true
             ? widget.optionLabel('output.device')
             : null,
@@ -295,6 +297,7 @@ class _RendererSettingsDashboardState
                   onTap: widget.onSpeakerTest,
                 ),
               ),
+              ?widget.expertLink,
             ],
           ),
         ],
