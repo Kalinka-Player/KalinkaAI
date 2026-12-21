@@ -3,7 +3,7 @@ import 'package:flutter/material.dart';
 import 'plugin_catalog.dart';
 
 /// An Audio output subpage. The Streamer expert destination always edits the server.
-const outputExpertPage = (id: 'output-expert', title: 'Output expert settings');
+const outputExpertPage = (id: 'output-expert', title: 'All output settings');
 
 enum SettingsDestination {
   overview('Overview', Icons.grid_view_rounded, '', ''),

@@ -1741,7 +1741,7 @@ void main() {
     const Size(1024, 600),
     const Size(1440, 900),
   ]) {
-    testWidgets('output and Streamer expert settings stay separate at $size', (
+    testWidgets('output and Streamer settings stay separate at $size', (
       tester,
     ) async {
       final key = GlobalKey();
@@ -1765,7 +1765,7 @@ void main() {
       container.read(settingsOverviewRequestProvider.notifier).open();
       await tester.pumpAndSettle();
 
-      const title = 'Output expert settings';
+      const title = 'All output settings';
       final width = size.width.toInt();
       await tester.tap(
         find.byKey(const ValueKey('settings-search')).hitTestable(),
