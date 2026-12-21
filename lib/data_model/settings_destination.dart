@@ -2,6 +2,9 @@ import 'package:flutter/material.dart';
 
 import 'plugin_catalog.dart';
 
+/// An Audio output subpage. The Streamer expert destination always edits the server.
+const outputExpertPage = (id: 'output-expert', title: 'Output expert settings');
+
 enum SettingsDestination {
   overview('Overview', Icons.grid_view_rounded, '', ''),
   sources(
@@ -100,6 +103,9 @@ class SettingsSearchResult {
       parents.isEmpty &&
       plugin == null &&
       rendererPage == null;
-  String get location =>
-      isSection ? '' : [section.title, ...parents].join(' › ');
+  String get location {
+    if (!isSection) return [section.title, ...parents].join(' › ');
+    // Show the owner of both expert editors when they appear together.
+    return section == SettingsDestination.expert ? section.group : '';
+  }
 }

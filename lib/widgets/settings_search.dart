@@ -131,7 +131,7 @@ class _ResultsState extends State<_Results> {
     minTileHeight: 48,
     leading: Icon(result.section.icon, size: 20),
     title: Text(result.title, style: KalinkaTextStyles.trayRowLabel),
-    subtitle: result.isSection
+    subtitle: result.location.isEmpty
         ? null
         : Text(result.location, style: KalinkaTextStyles.trayRowSublabel),
     onTap: () => Navigator.pop(context, result),

@@ -162,7 +162,7 @@ SettingsIndex settingsIndex(
           SettingsDestination.output => 'renderer',
           SettingsDestination.drives => 'mounts USB disk NAS',
           SettingsDestination.power => 'shutdown reboot',
-          SettingsDestination.expert => 'advanced',
+          SettingsDestination.expert => 'advanced server',
           _ => '',
         },
       ].join(' '),
@@ -398,7 +398,16 @@ void _plugins(SettingsIndex index, WidgetRef ref) {
 
 void _output(SettingsIndex index, RendererSettingsState state) {
   const output = SettingsDestination.output;
-  if (!state.loaded || (state.sections.isEmpty && !state.hasRoomEq)) return;
+  if (!state.loaded) return;
+  if (state.expertFields.isNotEmpty) {
+    index.add(
+      output,
+      outputExpertPage.title,
+      rendererPage: outputExpertPage.id,
+      aliases: 'advanced renderer',
+    );
+  }
+  if (state.sections.isEmpty && !state.hasRoomEq) return;
   final groups = rendererDashboardSections(state);
   void group(String title, Iterable<FieldSpec> fields, {bool visible = false}) {
     if (!visible && fields.isEmpty) return;

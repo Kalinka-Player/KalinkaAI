@@ -29,6 +29,7 @@ import 'package:kalinka/providers/source_modules_provider.dart';
 import 'support/focus.dart';
 
 import 'package:kalinka/widgets/kalinka_back_button.dart';
+import 'package:kalinka/widgets/settings_controls/settings_action_row.dart';
 import 'package:kalinka/widgets/settings_controls/settings_jump_target.dart';
 
 import 'support/home_shell.dart' show SettableQueue, homeTrack;
@@ -249,7 +250,7 @@ Future<void> _openExpert(WidgetTester tester) async {
     await tester.tap(menu);
     await tester.pumpAndSettle();
   }
-  final expert = find.byKey(const ValueKey('settings-nav-expert')).last;
+  final expert = find.byKey(const ValueKey('settings-nav-output-expert')).last;
   await tester.ensureVisible(expert);
   await tester.pumpAndSettle();
   await tester.tap(expert);
@@ -1372,7 +1373,7 @@ void main() {
       await tester.pumpAndSettle();
     }
 
-    testWidgets('only the active section lists its available subpages', (
+    testWidgets('output expert settings stay under Audio output', (
       tester,
     ) async {
       await tester.binding.setSurfaceSize(const Size(1200, 800));
@@ -1411,14 +1412,18 @@ void main() {
       );
       await choose(find.byKey(const ValueKey('settings-parent')));
       expect(find.byType(RendererSettingsDashboard), findsOneWidget);
-      await choose(entry('expert'));
-      expect(entry('speakers'), findsNothing);
-      expect(entry('room-eq'), findsNothing);
+      expect(entry('expert'), findsNothing);
+      await choose(entry('output-expert'));
+      expect(entry('speakers'), findsOneWidget);
+      expect(entry('room-eq'), findsOneWidget);
       expect(
-        find.widgetWithText(SettingsTopBar, 'Expert settings'),
+        find.widgetWithText(SettingsTopBar, 'Output expert settings'),
         findsOneWidget,
       );
-      expect(find.widgetWithText(SettingsTopBar, 'Living Room'), findsNothing);
+      expect(
+        find.widgetWithText(SettingsTopBar, 'Living Room'),
+        findsOneWidget,
+      );
       await choose(entry('output'));
 
       await tester.binding.setSurfaceSize(const Size(390, 844));
@@ -2025,6 +2030,46 @@ void main() {
       expect(find.text('Latency'), findsNothing);
       expect(find.text('CLOCK'), findsNothing);
       expect(find.text('Resync window'), findsNothing);
+    });
+
+    testWidgets('an expert-only output links directly to its settings', (
+      tester,
+    ) async {
+      final config = jsonDecode(_configPayload);
+      (config['sections'] as List).removeAt(0);
+      await tester.pumpWidget(
+        wrapWithList(_FakeApi(payload: jsonEncode(config)), const [
+          RendererInfo(
+            rendererId: rendererId,
+            friendlyName: 'Studio',
+            status: 'connected',
+          ),
+        ]),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('View all settings for Studio.'), findsOneWidget);
+      await tester.tap(
+        find.widgetWithText(SettingsActionRow, 'Output expert settings'),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('clock.resync_ms'), findsOneWidget);
+      expect(find.widgetWithText(SettingsTopBar, 'Studio'), findsOneWidget);
+    });
+
+    testWidgets('an output without fields offers no expert editor', (
+      tester,
+    ) async {
+      await tester.pumpWidget(wrap(_FakeApi(payload: '{"sections":[]}')));
+      await tester.pumpAndSettle();
+      expect(find.text('Output expert settings'), findsNothing);
+      await tester.tap(find.byKey(const ValueKey('settings-search')));
+      await tester.pumpAndSettle();
+      await tester.enterText(
+        find.byKey(const ValueKey('settings-search-query')),
+        'expert',
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('No matching settings'), findsOneWidget);
     });
 
     testWidgets('expert lists every setting by path, both tiers', (

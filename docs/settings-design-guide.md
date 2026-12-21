@@ -9,19 +9,19 @@ the value, when the edit takes effect and which capability exposes it.
 Use [SettingsDestination](../lib/data_model/settings_destination.dart) for labels, order and
 grouping. Match the [workspace availability checks](../lib/widgets/settings_navigation.dart)
 in Overview, navigation and search. A standalone renderer exposes only Audio output and
-Expert settings.
+its available subpages.
 
 | Destination | What belongs here |
 | --- | --- |
 | Music sources and HiFi control | Source and control plugins respectively. Separate installed entries from available installs. |
 | Playback queue | Queue behaviour when `base_config.queue` has fields. |
-| Audio output | Active renderer, output device, speaker routing, sound processing and volume. |
+| Audio output | Active renderer, output device, speaker routing, sound processing and volume. Keep Output expert settings last in the subpages and below Speaker test. It edits the selected output. |
 | This display | Local Now Playing appearance, clock, date format and idle behaviour. |
 | General | Streamer details, time zone, updates, diagnostics and remaining server sections. |
 | Network | Requires both a Supervisor API and box status. Gate host name, Wi-Fi and per-interface IP controls independently. |
 | Drives & shares | Storage settings and any available live drive and share list. |
 | Power & restart | Server restart plus device restart, shutdown and inactivity timer where Supervisor supports them. |
-| Expert settings | Last entry. Use the renderer schema in Audio output and the server schema elsewhere. Keep the same title for both, without the renderer name. |
+| Expert settings | Last entry under Streamer. Always use the server schema, including when opened from Audio output. |
 
 For schema changes, check [server grouping](../lib/data_model/configuration_sections.dart),
 [renderer grouping](../lib/providers/renderer_dashboard_sections.dart) and the
@@ -77,7 +77,8 @@ sections. Give each control one owner so plugin enable switches and status views
 
 - Add the visible title, parent context and useful aliases in the
   [search provider](../lib/providers/settings_search_provider.dart). Include section headings.
-  Index **Expert settings** once. Keep raw paths in Expert's own filter and values out of search.
+  Index **Expert settings** and **Output expert settings** separately when the selected
+  output exposes fields. Keep raw paths in each editor's own filter and values out of search.
 - Size the [search sheet](../lib/widgets/settings_search.dart) within the space left
   by the system bars and keyboard. Keep the field above the results when space permits.
   If the keyboard leaves too little room for one result, scroll both together.
