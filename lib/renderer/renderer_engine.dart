@@ -8,6 +8,7 @@ import 'dart:async';
 import 'package:fixnum/fixnum.dart';
 
 import '../generated/kalinka/renderer/v1/renderer.pb.dart' as pb;
+import 'browser_settings.dart';
 import 'renderer_backend.dart';
 
 class _Session {
@@ -30,6 +31,11 @@ class RendererOutbound {
 
 class RendererEngine {
   final RendererAudioBackend _backend;
+
+  late final BrowserSettings settings = switch (_backend) {
+    ConfigurableRenderer(:final settings) => settings,
+    _ => BrowserSettings.empty(),
+  };
 
   /// How long a session survives without a route to its owner.
   final Duration ownerGrace;
@@ -69,7 +75,11 @@ class RendererEngine {
     dsd: _backend.formats.any((format) => format.mediaType == 'audio/dsd'),
     formats: [
       for (final format in _backend.formats)
-        pb.MediaFormat(mediaType: format.mediaType, codecs: format.codecs),
+        pb.MediaFormat(
+          mediaType: format.mediaType,
+          codecs: format.codecs,
+          frameRanges: format.frameRanges,
+        ),
     ],
   );
 
@@ -245,7 +255,12 @@ class RendererEngine {
         _start(command.setSource.source);
       case pb.Command_Op.enqueueSource:
         final source = command.enqueueSource.source;
-        _current == null ? _start(source) : _queued.add(source);
+        if (_current == null) {
+          _start(source);
+        } else {
+          _queued.add(source);
+          if (_queued.length == 1) _prepareNext();
+        }
       case pb.Command_Op.removeSource:
         _remove(command.removeSource.sourceToken);
       case pb.Command_Op.clearQueue:
@@ -328,11 +343,37 @@ class RendererEngine {
         _emitState(pb.PlaybackState.PLAYBACK_STATE_FINISHED, token);
       }
     } else {
+      final first = _queued.firstOrNull;
       _queued.removeWhere((source) => source.sourceToken == token);
+      if (!identical(first, _queued.firstOrNull)) _prepareNext();
     }
   }
 
-  void _start(pb.Source source, {String? previousToken}) {
+  PlaybackRange? _range(pb.Source source) {
+    if (!source.hasFrameRange()) return null;
+    final range = source.frameRange;
+    return (
+      start: range.startFrame.toInt(),
+      end: range.endFrame.toInt(),
+      rate: range.sampleRateHz,
+    );
+  }
+
+  void _prepareNext() {
+    final source = _queued.firstOrNull;
+    _backend.prepareNext(
+      source == null
+          ? null
+          : (
+              uri: source.uri,
+              mimeType: source.mimeType,
+              startOffsetMs: source.startOffsetMs.toInt(),
+              range: _range(source),
+            ),
+    );
+  }
+
+  void _start(pb.Source source, {String? previousToken, bool advance = false}) {
     final previous = previousToken ?? _current?.sourceToken;
     _current = source;
     _deviceInfo = null;
@@ -345,7 +386,10 @@ class RendererEngine {
       mimeType: source.mimeType,
       startOffsetMs: source.startOffsetMs.toInt(),
       generation: generation,
+      range: _range(source),
+      advance: advance,
     );
+    if (_queued.isNotEmpty) _prepareNext();
     final changed = pb.SourceChanged()
       ..sourceToken = source.sourceToken
       ..atUnixMs = _now();
@@ -403,7 +447,7 @@ class RendererEngine {
       case BackendEnded():
         if (token == null) return;
         if (_queued.isNotEmpty) {
-          _start(_queued.removeAt(0), previousToken: token);
+          _start(_queued.removeAt(0), previousToken: token, advance: true);
         } else {
           _current = null;
           _activeGeneration = null;

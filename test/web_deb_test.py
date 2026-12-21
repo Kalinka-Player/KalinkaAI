@@ -30,6 +30,12 @@ class WebDebTest(unittest.TestCase):
         for name in ("scripts/build_web_deb.sh", "packaging/web/debian/control"):
             (self.root / name).parent.mkdir(parents=True)
             shutil.copy(ROOT / name, self.root / name)
+        # Package tests should never reach the network.
+        sources = self.root / "scripts/gen_file_wasm.sh"
+        sources.write_text(
+            '#!/bin/sh\nset -eu\ntest "$1" = --sources\nmkdir -p "$2"\ntouch "$2/ffmpeg.tar.xz"\n'
+        )
+        sources.chmod(0o755)
         (self.root / "pubspec.yaml").write_text("version: 1.0.0+1\n")
         self.web = self.root / "build/web"
         shutil.copytree(ROOT / "web", self.web)
@@ -88,6 +94,18 @@ class WebDebTest(unittest.TestCase):
         self.assertEqual((web / "main.dart.wasm").read_text(), "main.dart.wasm")
         self.assertTrue((web / "canvaskit/skwasm.wasm").is_file())
         self.assertTrue((web / "activate.html").is_file())
+        self.assertTrue((web / "audio/source/ffmpeg.tar.xz").is_file())
+        for name in (
+            "audio/files.js",
+            "audio/files.wasm",
+            "cue/worker.js",
+            "cue/decoder.js",
+            "cue/decoder.wasm",
+            "dsd/dsd_worker.js",
+            "dsd/kalinka_dsd.js",
+            "dsd/kalinka_dsd.wasm",
+        ):
+            self.assertEqual((web / name).read_bytes(), (self.web / name).read_bytes())
 
 
 if __name__ == "__main__":

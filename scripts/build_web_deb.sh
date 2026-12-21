@@ -29,7 +29,9 @@ fi
 [ -d build/web ] || { echo "build/web missing — run without --no-build first" >&2; exit 1; }
 # The supervisor also serves the setup hotspot's activation page from this package.
 for f in index.html version.json flutter_bootstrap.js main.dart.js canvaskit/canvaskit.{js,wasm} \
-         assets/FontManifest.json activate.html activate.css; do
+         assets/FontManifest.json activate.html activate.css \
+         audio/{files.js,files.wasm,FFmpeg-LICENSE.txt,Musepack-LICENSE.txt,README.txt} \
+         cue/{worker.js,decoder.js,decoder.wasm} dsd/{dsd_worker.js,kalinka_dsd.js,kalinka_dsd.wasm}; do
   [ -f "build/web/$f" ] || { echo "build/web/$f missing — rebuild build/web" >&2; exit 1; }
 done
 
@@ -40,6 +42,8 @@ WEB="$STAGE/usr/share/kalinka-web"
 mkdir -p "$STAGE/DEBIAN" "$WEB"
 
 cp -r build/web/. "$WEB/"
+# These files are only fetched by someone requesting decoder sources.
+scripts/gen_file_wasm.sh --sources "$WEB/audio/source"
 (
   cd "$WEB"
   grep -Fxq 'const bundle = new URL("./", document.baseURI);' flutter_bootstrap.js || {

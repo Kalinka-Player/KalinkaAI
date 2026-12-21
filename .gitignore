@@ -23,6 +23,8 @@ doc/api/
 *.js
 !web/flutter_bootstrap.js
 !web/dsd/*.js
+!web/cue/*.js
+!web/audio/*.js
 *.js_
 *.js.deps
 *.js.map
