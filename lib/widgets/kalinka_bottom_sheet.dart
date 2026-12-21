@@ -401,6 +401,10 @@ class SheetRow extends StatelessWidget {
   /// rather than a destination, and then the label starts at the gutter.
   final IconData? icon;
 
+  /// [menuIconSize] in a ⋮ menu, whose rows are told apart by their icons.
+  final double iconSize;
+  static const double menuIconSize = 22;
+
   final Color? iconBackground;
   final Color? iconColor;
   final String label;
@@ -428,6 +432,7 @@ class SheetRow extends StatelessWidget {
   const SheetRow({
     super.key,
     this.icon,
+    this.iconSize = 16,
     this.iconBackground,
     this.iconColor,
     required this.label,
@@ -475,7 +480,7 @@ class SheetRow extends StatelessWidget {
                   color: iconBackground,
                   borderRadius: BorderRadius.circular(10),
                 ),
-                child: Icon(icon, size: 16, color: iconColor),
+                child: Icon(icon, size: iconSize, color: iconColor),
               ),
               const SizedBox(width: 14),
             ],

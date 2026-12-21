@@ -22,9 +22,9 @@ class CollectionIdentity extends ConsumerWidget {
   /// Drawn as the one taken: the name warms to match the row under it.
   final bool chosen;
 
-  /// Laid over the cover, where that is how the row is marked. A row that
-  /// says so some other way — a control at its end — passes none.
-  final IconData? coverMark;
+  /// Laid over the cover's [Stack], where that is how the row is marked. A row
+  /// that says so some other way — a control at its end — passes none.
+  final Widget? coverMark;
 
   /// How far a long press that would take it has run, 0 when none is.
   final double pressProgress;
@@ -81,16 +81,7 @@ class CollectionIdentity extends ConsumerWidget {
                     ),
                   ),
                 ),
-              if (coverMark != null)
-                Positioned.fill(
-                  child: Container(
-                    decoration: BoxDecoration(
-                      color: KalinkaColors.accent.withValues(alpha: 0.4),
-                      borderRadius: BorderRadius.circular(10),
-                    ),
-                    child: Icon(coverMark, color: Colors.white, size: 24),
-                  ),
-                ),
+              ?coverMark,
             ],
           ),
         ),

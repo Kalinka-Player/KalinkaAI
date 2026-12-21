@@ -11,6 +11,7 @@ import '../modifier_click.dart';
 import '../tap_highlight.dart';
 import 'long_press_ring_painter.dart';
 import 'row_columns.dart';
+import 'selection_mark.dart';
 import 'track_row_support.dart';
 
 /// A folder of a file-backed source: its cover — composed from the covers
@@ -110,22 +111,8 @@ class _SearchFolderRowState extends ConsumerState<SearchFolderRow>
                                     ),
                                   ),
                                 ),
-                              if (selected)
-                                Positioned.fill(
-                                  child: DecoratedBox(
-                                    decoration: BoxDecoration(
-                                      color: KalinkaColors.accent.withValues(
-                                        alpha: 0.4,
-                                      ),
-                                      borderRadius: BorderRadius.circular(8),
-                                    ),
-                                    child: const Icon(
-                                      Icons.check,
-                                      color: Colors.white,
-                                      size: 24,
-                                    ),
-                                  ),
-                                ),
+                              if (selectionMode)
+                                SelectionMark(selected: selected, radius: 8),
                             ],
                           ),
                         ),

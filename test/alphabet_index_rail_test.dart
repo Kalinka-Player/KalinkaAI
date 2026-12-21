@@ -152,16 +152,16 @@ void main() {
       ]) {
         expect(_font(tester, index), size);
       }
-      // Left of the strip, level with the finger.
+      // Left of the strip and above the finger.
       expect(
         find.descendant(of: _bubble, matching: find.text('6')),
         findsOneWidget,
       );
       expect(
         tester.getTopRight(_bubble).dx,
-        lessThanOrEqualTo(tester.getTopLeft(_rail).dx - 8),
+        lessThanOrEqualTo(tester.getTopLeft(_rail).dx - 20),
       );
-      expect(tester.getCenter(_bubble).dy, closeTo(origin.dy, .5));
+      expect(tester.getBottomLeft(_bubble).dy, closeTo(origin.dy - 12, .5));
 
       await finger.moveTo(before[9]);
       await tester.pump();
@@ -170,7 +170,7 @@ void main() {
         find.descendant(of: _bubble, matching: find.text('9')),
         findsOneWidget,
       );
-      expect(tester.getCenter(_bubble).dy, closeTo(before[9].dy, .5));
+      expect(tester.getBottomLeft(_bubble).dy, closeTo(before[9].dy - 12, .5));
       await finger.cancel();
       await tester.pumpAndSettle();
       expect(_bubble, findsNothing);
