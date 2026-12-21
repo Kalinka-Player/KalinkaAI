@@ -5,6 +5,7 @@ import 'dart:typed_data';
 import 'package:fake_async/fake_async.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter/material.dart';
+import 'package:kalinka/data_model/box_network.dart';
 import 'package:kalinka/providers/box_control_provider.dart';
 import 'package:kalinka/providers/provisioning_controller.dart';
 import 'package:kalinka/providers/provisioning_protocol.dart';
@@ -43,6 +44,8 @@ class FakeTransport implements ProvisioningTransport {
   bool holdJoin = false;
   bool holdNetworkChange = false;
   bool changeSupported = false;
+  bool fixedAddressSupported = false;
+  int failReason = 2;
   int? currentStage;
   final progressStages = <int>[];
   int scanId = 0;
@@ -130,7 +133,8 @@ class FakeTransport implements ProvisioningTransport {
       1 |
           (canScan ? 4 : 0) |
           (progressStages.isNotEmpty || currentStage != null ? 8 : 0) |
-          (changeSupported ? 16 : 0),
+          (changeSupported ? 16 : 0) |
+          (fixedAddressSupported ? 32 : 0),
       state.index,
       reason,
       192,
@@ -177,7 +181,7 @@ class FakeTransport implements ProvisioningTransport {
           : holdJoin
           ? BoxState.joining
           : BoxState.joined;
-      reason = failJoin ? 2 : 0;
+      reason = failJoin ? failReason : 0;
       if (dropJoinAcknowledgement) {
         dropJoinAcknowledgement = false;
         throw StateError('final acknowledgement lost');
@@ -1032,6 +1036,8 @@ void main() {
       KalinkaColors.textPrimary,
     );
     await tester.ensureVisible(find.text('Wi-Fi region'));
+    await tester.ensureVisible(find.text('Wi-Fi region'));
+    await tester.pump();
     await tester.tap(find.text('Wi-Fi region'));
     await tester.pumpAndSettle();
     final search = find.byKey(const ValueKey('country-search'));
@@ -1376,6 +1382,173 @@ void main() {
       expect(transport.commands.map((c) => c['op']), ['scan']);
     },
   );
+
+  group('a fixed address', () {
+    const fixed = Ipv4Settings.fixed(
+      Ipv4Config(
+        address: '192.168.1.50',
+        prefix: 24,
+        gateway: '192.168.1.1',
+        dns: ['192.168.1.1'],
+      ),
+    );
+
+    Future<ProvisioningController> connected(FakeTransport transport) async {
+      final setup = ProvisioningController(
+        transport,
+        (_, _) async => null,
+        pollInterval: Duration.zero,
+        handoffTimeout: Duration.zero,
+      );
+      addTearDown(setup.dispose);
+      await setup.select(const NearbyBox('radio', 'Box'));
+      return setup;
+    }
+
+    test('goes with the join to a streamer that takes one', () async {
+      final transport = FakeTransport()..fixedAddressSupported = true;
+      final setup = await connected(transport);
+      await setup.join('Home', 'test-password', 'GB', ipv4: fixed);
+      expect(transport.commands.single['ipv4'], {
+        'method': 'manual',
+        'address': '192.168.1.50',
+        'prefix': 24,
+        'gateway': '192.168.1.1',
+        'dns': ['192.168.1.1'],
+      });
+      expect(setup.error, contains('could not be reached there'));
+    });
+
+    test('sends nothing to a streamer that would ignore it', () async {
+      final transport = FakeTransport();
+      final setup = await connected(transport);
+      await setup.join('Home', 'test-password', 'GB', ipv4: fixed);
+      expect(transport.writtenFrames, 0);
+      expect(setup.error, fixedAddressUnsupported);
+      expect(setup.phase, SetupPhase.credentials);
+      await setup.join('Home', 'test-password', 'GB');
+      expect(transport.commands.single.containsKey('ipv4'), isFalse);
+    });
+
+    test('the network refuses names the address', () async {
+      final transport = FakeTransport()
+        ..fixedAddressSupported = true
+        ..failJoin = true
+        ..failReason = 3;
+      final setup = await connected(transport);
+      await setup.join('Home', 'test-password', 'GB', ipv4: fixed);
+      expect(setup.error, contains('could not use 192.168.1.50'));
+      await setup.join('Home', 'test-password', 'GB');
+      expect(setup.error, contains('did not provide an address'));
+    });
+
+    Future<void> openPassword(
+      WidgetTester tester,
+      FakeTransport transport, {
+      bool custom = false,
+    }) async {
+      tester.view
+        ..physicalSize = const Size(400, 1600)
+        ..devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      tester.platformDispatcher.localesTestValue = const [Locale('en', 'GB')];
+      addTearDown(tester.platformDispatcher.clearLocalesTestValue);
+      await tester.pumpWidget(
+        await withPrefs(
+          MaterialApp(
+            theme: AppTheme.dark(),
+            home: ProvisioningScreen(
+              transport: transport,
+              reach: (_, _) async => null,
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+      transport.stream.add(const NearbyBox('radio', 'Box'));
+      await tester.pump();
+      await tester.tap(find.text('Connect'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text(custom ? 'Enter custom SSID' : 'Home'));
+      await tester.pumpAndSettle();
+      if (custom) {
+        await tester.enterText(
+          find.byKey(const ValueKey('custom-ssid')),
+          'Hidden',
+        );
+      }
+      await tester.enterText(
+        find.byKey(const ValueKey('wifi-password')),
+        'test-password',
+      );
+    }
+
+    Iterable<Map<String, dynamic>> joins(FakeTransport transport) =>
+        transport.commands.where((c) => c['op'] == 'join');
+
+    for (final custom in [false, true]) {
+      testWidgets('is checked, then sent (typed network: $custom)', (
+        tester,
+      ) async {
+        final transport = FakeTransport()
+          ..canScan = true
+          ..fixedAddressSupported = true
+          ..holdJoin = true;
+        await openPassword(tester, transport, custom: custom);
+        expect(find.byKey(const ValueKey('ip-address')), findsNothing);
+        await tester.tap(find.text('Fixed address'));
+        await tester.pump();
+        await tester.tap(find.text('Connect to Wi-Fi'));
+        await tester.pump();
+        expect(
+          find.text('Enter the address the streamer should use.'),
+          findsOne,
+        );
+        expect(joins(transport), isEmpty);
+        await tester.enterText(
+          find.byKey(const ValueKey('ip-address')),
+          '192.168.1.50',
+        );
+        await tester.pump();
+        await tester.tap(find.text('Connect to Wi-Fi'));
+        await tester.pump();
+        await tester.pump();
+        expect(joins(transport).single['ssid'], custom ? 'Hidden' : 'Home');
+        expect(joins(transport).single['ipv4'], {
+          'method': 'manual',
+          'address': '192.168.1.50',
+          'prefix': 24,
+          'dns': [],
+        });
+        await tester.pumpWidget(const SizedBox.shrink());
+        await tester.pump(const Duration(seconds: 3));
+      });
+    }
+
+    testWidgets('an older streamer cannot take is explained, and held back', (
+      tester,
+    ) async {
+      final transport = FakeTransport()
+        ..canScan = true
+        ..holdJoin = true;
+      await openPassword(tester, transport);
+      await tester.tap(find.text('Fixed address'));
+      await tester.pump();
+      expect(find.text(fixedAddressUnsupported), findsOne);
+      expect(find.byKey(const ValueKey('ip-address')), findsNothing);
+      await tester.tap(find.text('Connect to Wi-Fi'));
+      await tester.pump();
+      expect(joins(transport), isEmpty);
+      await tester.tap(find.text('Automatic'));
+      await tester.pump();
+      await tester.tap(find.text('Connect to Wi-Fi'));
+      await tester.pump();
+      await tester.pump();
+      expect(joins(transport).single.containsKey('ipv4'), isFalse);
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pump(const Duration(seconds: 3));
+    });
+  });
 
   test('wrong password stops on failed join and allows retry', () async {
     final transport = FakeTransport()..failJoin = true;

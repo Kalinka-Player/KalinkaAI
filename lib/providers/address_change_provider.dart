@@ -88,8 +88,10 @@ class AddressChange extends Notifier<AddressChangeProgress?> {
         ref
             .read(toastProvider.notifier)
             .show(
-              'Saved. The streamer uses these settings once a cable is '
-              'connected.',
+              iface.cable
+                  ? 'Saved. The streamer uses these settings now.'
+                  : 'Saved. The streamer uses these settings once a cable is '
+                        'connected.',
               inPanel: inPanel,
             );
       case final AddressTrial trial:

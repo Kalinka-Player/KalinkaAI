@@ -22,6 +22,7 @@ import '../widgets/kalinka_back_button.dart';
 import '../widgets/onboarding/onboarding_step_scaffold.dart';
 import '../widgets/onboarding/setup_discovery.dart';
 import '../widgets/keyboard/app_keyboard_navigation.dart';
+import '../widgets/network/ipv4_fields.dart';
 import '../widgets/wifi_country_selector.dart';
 
 class ProvisioningScreen extends ConsumerStatefulWidget {
@@ -38,6 +39,8 @@ class _ProvisioningScreenState extends ConsumerState<ProvisioningScreen> {
   final _form = GlobalKey<FormState>();
   final _ssid = TextEditingController();
   final _password = TextEditingController();
+  var _ipv4 = Ipv4Draft();
+  String? _ipv4Error;
   late final SharedPreferences _prefs = ref.read(sharedPrefsProvider);
   late final String? _localeCountry;
   String? _chosenCountry;
@@ -112,6 +115,19 @@ class _ProvisioningScreenState extends ConsumerState<ProvisioningScreen> {
     await _scanWifi();
   }
 
+  Future<void> _join() =>
+      _setup.join(_ssid.text, _password.text, _country!, ipv4: _ipv4.settings);
+
+  /// Forgets the address typed for one streamer before another is set up.
+  void _resetAddress() {
+    _ipv4.dispose();
+    _ipv4 = Ipv4Draft();
+    _ipv4Error = null;
+  }
+
+  bool get _addressUnsupported =>
+      _ipv4.fixed && _setup.status?.canJoinWithFixedAddress != true;
+
   Future<void> _retry() async {
     if (_setup.error == null) return;
     if (_setup.phase == SetupPhase.reaching) {
@@ -119,7 +135,7 @@ class _ProvisioningScreenState extends ConsumerState<ProvisioningScreen> {
     } else if (_setup.phase == SetupPhase.joining &&
         _setup.status?.state == BoxState.failed &&
         _ssid.text.isNotEmpty) {
-      await _setup.join(_ssid.text, _password.text, _country!);
+      await _join();
     } else {
       await _reconnect();
     }
@@ -205,6 +221,7 @@ class _ProvisioningScreenState extends ConsumerState<ProvisioningScreen> {
     _scroll.dispose();
     _ssid.dispose();
     _password.dispose();
+    _ipv4.dispose();
     _client.close(force: true);
     super.dispose();
   }
@@ -264,6 +281,7 @@ class _ProvisioningScreenState extends ConsumerState<ProvisioningScreen> {
       _chosenBox = null;
       _networkChosen = false;
       _customSsid = false;
+      setState(_resetAddress);
       unawaited(_setup.scan());
     }
   }
@@ -276,9 +294,11 @@ class _ProvisioningScreenState extends ConsumerState<ProvisioningScreen> {
       );
       return;
     }
-    if (_form.currentState?.validate() != true) return;
+    final valid = _form.currentState?.validate() == true;
+    setState(() => _ipv4Error = _ipv4.problem);
+    if (!valid || _ipv4Error != null || _addressUnsupported) return;
     FocusScope.of(context).unfocus();
-    unawaited(_setup.join(_ssid.text, _password.text, _country!));
+    unawaited(_join());
   }
 
   TextStyle get _bodyStyle =>
@@ -594,7 +614,8 @@ class _ProvisioningScreenState extends ConsumerState<ProvisioningScreen> {
       ),
     ] else
       _credentials(),
-    if (_setup.error != null) _note(_setup.error!, error: true),
+    if (_setup.error != null && !_addressUnsupported)
+      _note(_setup.error!, error: true),
     if (_setup.status?.isTest == true)
       _note(
         'Test streamer · Sample networks. Your laptop’s Wi-Fi stays unchanged.',
@@ -725,6 +746,24 @@ class _ProvisioningScreenState extends ConsumerState<ProvisioningScreen> {
             ),
           ],
         ),
+        const SizedBox(height: 24),
+        Text('IP configuration', style: KalinkaTextStyles.trayRowLabel),
+        const SizedBox(height: 8),
+        Ipv4Fields(
+          draft: _ipv4,
+          onChanged: () => setState(() => _ipv4Error = null),
+          unsupported: _addressUnsupported
+              ? _note(fixedAddressUnsupported, error: true)
+              : null,
+        ),
+        if (!_addressUnsupported)
+          if (_ipv4Error case final error?)
+            Semantics(liveRegion: true, child: _note(error, error: true))
+          else if (_ipv4.warning case final warning?)
+            Padding(
+              padding: const EdgeInsets.only(top: 16),
+              child: Text(warning, style: _bodyStyle.copyWith(fontSize: 13)),
+            ),
         const SizedBox(height: 16),
         WifiCountrySelector(country: _country, onChanged: _chooseCountry),
       ],
@@ -886,7 +925,7 @@ class _ProvisioningScreenState extends ConsumerState<ProvisioningScreen> {
       hint = 'First your connection. Then your music.';
     } else if (phase == SetupPhase.credentials) {
       label = _networkChosen ? 'Connect to Wi-Fi' : 'Enter custom SSID';
-      if (!_setup.scanningWifi) {
+      if (!_setup.scanningWifi && !(_networkChosen && _addressUnsupported)) {
         action = _networkChosen ? _submit : () => _chooseNetwork(null);
       }
       hint = _networkChosen ? null : 'Can’t find your network?';

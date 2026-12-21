@@ -47,6 +47,10 @@ class ProvisioningStatus {
   bool get canReportProgress => capabilities & 8 != 0;
   bool get canChangeNetwork => capabilities & 16 != 0;
 
+  /// Whether a join may carry a fixed address. A streamer that does not say so
+  /// may ignore the address and join by DHCP.
+  bool get canJoinWithFixedAddress => capabilities & 32 != 0;
+
   factory ProvisioningStatus.decode(Uint8List bytes) {
     if (bytes.length != 10 ||
         bytes[0] != 1 ||
@@ -73,12 +77,9 @@ class ProvisioningStatus {
     1 => 'The streamer could not accept these network details.',
     2 => 'The Wi-Fi password was rejected. Check it and try again.',
     3 => 'Wi-Fi connected, but the router did not provide an address.',
-    4 =>
-      'Could not join Wi-Fi. Check the network name and password, and move the streamer closer to the router.',
-    5 =>
-      'Wi-Fi is unavailable on this streamer. Check its adapter or use Ethernet.',
-    6 =>
-      'The streamer could not save this network. Its saved networks were restored.',
+    4 => 'Could not join Wi-Fi. Check the network name and password, and move the streamer closer to the router.',
+    5 => 'Wi-Fi is unavailable on this streamer. Check its adapter or use Ethernet.',
+    6 => 'The streamer could not save this network. Its saved networks were restored.',
     7 => 'Another phone is setting up this streamer. Try again shortly.',
     _ => 'Wi-Fi setup failed. Try again.',
   };

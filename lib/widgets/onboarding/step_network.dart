@@ -3,6 +3,8 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../data_model/box_network.dart';
+import '../../providers/address_change_provider.dart';
 import '../../providers/connection_settings_provider.dart';
 import '../../providers/network_setup_api.dart';
 import '../../providers/wifi_setup_controller.dart';
@@ -14,6 +16,7 @@ import '../kalinka_button.dart';
 import '../kalinka_back_button.dart';
 import '../kalinka_dialog.dart';
 import 'hotspot_handoff_card.dart';
+import 'setup_connections.dart';
 import 'setup_discovery.dart';
 import 'streamer_name_dialog.dart';
 import '../network/wifi_field.dart';
@@ -38,6 +41,10 @@ class NetworkSetupPanel extends ConsumerStatefulWidget {
   /// Told once the server took a new name, so what was read of it can be read again.
   final VoidCallback? onServerRenamed;
 
+  /// Whether [endpoint] is the connected server's streamer, so each of its
+  /// connections is listed with its IP settings. Never on its setup hotspot.
+  final bool editsAddresses;
+
   /// Looks for the streamer once it has left its hotspot; the hand-off card
   /// says how far it has got.
   final StreamerFinder? finder;
@@ -51,6 +58,7 @@ class NetworkSetupPanel extends ConsumerStatefulWidget {
     this.onLost,
     this.onServerRenamed,
     this.finder,
+    this.editsAddresses = false,
   });
 
   @override
@@ -76,7 +84,10 @@ class _NetworkSetupPanelState extends ConsumerState<NetworkSetupPanel> {
     country: localeWifiCountry(
       WidgetsBinding.instance.platformDispatcher.locales,
     ),
-    onStatus: (status) => widget.onStatus?.call(status),
+    onStatus: (status) {
+      _refreshConnections();
+      widget.onStatus?.call(status);
+    },
     onBusy: (busy) => widget.onBusy?.call(busy),
     onLost: () => widget.onLost?.call(),
     onServerRenamed: () => widget.onServerRenamed?.call(),
@@ -98,6 +109,13 @@ class _NetworkSetupPanelState extends ConsumerState<NetworkSetupPanel> {
   }
 
   void _changed() => setState(() {});
+
+  /// Follows cables and leases, which the setup status does not tell apart.
+  void _refreshConnections() {
+    if (widget.editsAddresses && !ref.read(boxNetworkProvider).isLoading) {
+      ref.invalidate(boxNetworkProvider);
+    }
+  }
 
   Future<void> _join() async {
     if (!_wifi.checkCountry('connecting')) return;
@@ -332,12 +350,22 @@ class _NetworkSetupPanelState extends ConsumerState<NetworkSetupPanel> {
         ? network['ssid'] as String?
         : null;
     final targetSsid = _wifi.targetSsid;
+    final connections = widget.editsAddresses && !_wifi.hotspot
+        ? setupConnections(ref.watch(boxNetworkProvider).value)
+        : const <BoxInterface>[];
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 20),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          if (data != null)
+          if (data != null && connections.isNotEmpty)
+            SetupConnections(
+              connections: connections,
+              titleStyle: _label,
+              subtitleStyle: _hint,
+              enabled: !_busy && !_wifi.changingNetwork,
+            )
+          else if (data != null)
             ListTile(
               contentPadding: EdgeInsets.zero,
               titleTextStyle: _label,
