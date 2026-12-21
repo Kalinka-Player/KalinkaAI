@@ -6,6 +6,7 @@ import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import '../data_model/box_network.dart';
 import '../data_model/wifi_countries.dart';
 import '../utils/streamer_finder.dart';
 import '../utils/streamer_names.dart';
@@ -36,8 +37,9 @@ class WifiSetupController extends ChangeNotifier {
   final ValueChanged<Map<String, dynamic>>? onStatus;
   final ValueChanged<bool>? onBusy;
 
-  /// Told each time the streamer cannot be reached after it accepted a join.
-  final VoidCallback? onLost;
+  /// Told each time the streamer cannot be reached after it accepted a join,
+  /// with where its player will be.
+  final ValueChanged<Uri>? onLost;
 
   /// Told once the server took a new name.
   final VoidCallback? onServerRenamed;
@@ -68,6 +70,9 @@ class WifiSetupController extends ChangeNotifier {
   WifiScan _scan = WifiScan.idle;
   int _revision = 0;
   String? _joining;
+
+  /// The fixed address the last join asked for; null for an automatic one.
+  String? _fixedAddress;
   late final _followRename = StreamerFinder(
     open: (page) => launchUrl(page, webOnlyWindowName: '_self'),
   );
@@ -110,7 +115,21 @@ class WifiSetupController extends ChangeNotifier {
 
   /// Where a browser opens the player once the streamer has left its hotspot;
   /// the native app finds the streamer by discovery instead.
-  Uri? get browserPlayer => kIsWeb ? playerAddressByName(_data) : null;
+  Uri? get browserPlayer => kIsWeb ? playerAfterJoin(_fixedAddress) : null;
+
+  /// Where the player is once the streamer joined: at [fixedAddress], or by
+  /// name where the router gives it one.
+  Uri playerAfterJoin(String? fixedAddress) {
+    final byName = playerAddressByName(_data);
+    return fixedAddress == null ? byName : byName.replace(host: fixedAddress);
+  }
+
+  /// Where the player of the join under way will be.
+  Uri get nextPlayer => playerAfterJoin(_fixedAddress);
+
+  /// Whether a join may carry a fixed address; a streamer that does not say so
+  /// may ignore it and join by DHCP.
+  bool get canJoinWithFixedAddress => setup['fixed_address'] == true;
 
   bool get busy =>
       _sending || setup['state'] == 1 || setup['scan_state'] == 'scanning';
@@ -169,7 +188,10 @@ class WifiSetupController extends ChangeNotifier {
       if (state == 3) {
         _submitted = false;
         _succeeded = false;
-        _message = joinFailure(setup['reason']);
+        _message = switch ((_fixedAddress, setup['reason'])) {
+          (final address?, 3) => fixedAddressFailure(address),
+          (_, final reason) => joinFailure(reason),
+        };
       } else if (state == 2) {
         if (!_completed) {
           _submitted = true;
@@ -198,7 +220,7 @@ class WifiSetupController extends ChangeNotifier {
         _message = unreachable;
         _changed();
       } else {
-        onLost?.call();
+        onLost?.call(nextPlayer);
       }
     } finally {
       _refreshing = false;
@@ -243,9 +265,22 @@ class WifiSetupController extends ChangeNotifier {
     });
   }
 
-  /// Joins [ssid]; true once the streamer accepted it and started joining.
-  Future<bool> join(String ssid, String password) async {
+  /// Joins [ssid]; true once the streamer accepted it and started joining. A
+  /// fixed address in [ipv4] is sent only to a streamer that takes one; any
+  /// other gets nothing, not even the password.
+  Future<bool> join(
+    String ssid,
+    String password, {
+    Ipv4Settings ipv4 = const Ipv4Settings.automatic(),
+  }) async {
     if (!checkCountry('connecting')) return false;
+    final fixed = ipv4.method == Ipv4Method.fixed;
+    if (fixed && !canJoinWithFixedAddress) {
+      _message = fixedAddressUnsupported;
+      _changed();
+      return false;
+    }
+    _fixedAddress = fixed ? ipv4.config.address : null;
     _joining = ssid;
     _sendingJoin = true;
     _changed();
@@ -256,6 +291,7 @@ class WifiSetupController extends ChangeNotifier {
         'ssid': ssid,
         'password': password,
         'country': _country!,
+        if (fixed) 'ipv4': ipv4.toJson(),
       });
       if (_disposed) return;
       _submitted = true;

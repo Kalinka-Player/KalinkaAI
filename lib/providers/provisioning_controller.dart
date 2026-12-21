@@ -25,12 +25,6 @@ class ProvisionedEndpoint {
   const ProvisionedEndpoint(this.name, this.host, this.port, this.serverId);
 }
 
-/// Why a fixed address cannot be sent to the selected streamer.
-const fixedAddressUnsupported =
-    'This streamer’s software cannot join Wi-Fi with a fixed address. Choose '
-    'Automatic to connect it now, or connect it by Ethernet and update it. '
-    'Nothing has been sent to it.';
-
 /// Transport and network handoff are injected so a fake exercises the same flow.
 class ProvisioningController extends ChangeNotifier {
   final ProvisioningTransport transport;
@@ -329,8 +323,7 @@ class ProvisioningController extends ChangeNotifier {
       if (status!.state == BoxState.failed) {
         final address = _fixedAddress;
         error = address != null && status!.reason == 3
-            ? 'The streamer could not use $address on this network. Another '
-                  'device may have it. Go back to change the address.'
+            ? fixedAddressFailure(address)
             : status!.failureMessage;
         // The failure reason identifies a missed final progress update too.
         wifiStage = switch (status!.reason) {

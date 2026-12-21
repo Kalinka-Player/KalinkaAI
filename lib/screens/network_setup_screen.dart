@@ -125,12 +125,9 @@ class _NetworkSetupScreenState extends ConsumerState<NetworkSetupScreen> {
             onBusy: (busy) {
               if (mounted) setState(() => _busy = busy);
             },
-            onLost: () {
+            onLost: (player) {
               if (!_connected) {
-                _finder?.find(
-                  _player(playerAddressByName(_status)),
-                  serverId: _serverId,
-                );
+                _finder?.find(_player(player), serverId: _serverId);
               }
             },
             onStatus: (status) {

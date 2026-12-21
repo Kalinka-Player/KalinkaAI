@@ -5,6 +5,7 @@ import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:kalinka/data_model/box_network.dart';
 import 'package:kalinka/providers/kiosk_provider.dart';
 import 'package:kalinka/providers/network_setup_api.dart';
 import 'package:kalinka/providers/onboarding_provider.dart';
@@ -66,7 +67,7 @@ Future<void> mountPanel(
   FakeSetupApi api, {
   ValueChanged<bool>? onBusy,
   ValueChanged<Uri>? onReconnect,
-  VoidCallback? onLost,
+  ValueChanged<Uri>? onLost,
   VoidCallback? onServerRenamed,
   List<Locale> locales = const [Locale('en', 'GB')],
   SharedPreferences? prefs,
@@ -1482,12 +1483,99 @@ void main() {
       await tester.pumpWidget(const SizedBox());
     });
 
+    Map<String, dynamic> takingFixed() => {
+      ...onHotspot(),
+      'setup': {...status()['setup'] as Map, 'fixed_address': true},
+    };
+    final ipField = find.byKey(const ValueKey('ip-address'));
+
+    Future<void> chooseFixed(WidgetTester tester) async {
+      await tester.ensureVisible(find.text('Fixed address'));
+      await tester.tap(find.text('Fixed address'));
+      await tester.pump();
+    }
+
+    Map<String, Object> joinSent(FakeSetupApi api) =>
+        api.payloads[api.commands.indexOf('join')];
+
+    testWidgets('a fixed address is checked, sent, and followed', (
+      tester,
+    ) async {
+      final api = FakeSetupApi(takingFixed());
+      final lost = <Uri>[];
+      await mountPanel(tester, api, onLost: lost.add);
+      await finishScan(tester);
+      await manualCredentials(tester);
+      await chooseFixed(tester);
+      await join(tester);
+      expect(
+        find.text('Enter the address the streamer should use.'),
+        findsOneWidget,
+      );
+      expect(api.commands, isNot(contains('join')));
+      await tester.enterText(ipField, '192.168.1.50');
+      await join(tester);
+      expect(joinSent(api)['ipv4'], {
+        'method': 'manual',
+        'address': '192.168.1.50',
+        'prefix': 24,
+        'dns': [],
+      });
+      expect(find.text('Your streamer is joining Home'), findsOneWidget);
+      api.readStatus = () async => throw DioException(
+        requestOptions: RequestOptions(path: '/v1/setup'),
+        type: DioExceptionType.connectionTimeout,
+      );
+      await finishScan(tester);
+      expect(lost.first, Uri.parse('http://192.168.1.50:8000'));
+      await tester.pumpWidget(const SizedBox());
+    });
+
+    testWidgets('a fixed address that failed can be corrected', (tester) async {
+      final api = FakeSetupApi(takingFixed());
+      await mountPanel(tester, api);
+      await finishScan(tester);
+      await manualCredentials(tester);
+      await chooseFixed(tester);
+      await tester.enterText(ipField, '192.168.1.50');
+      await join(tester);
+      api.response['setup'] = {
+        ...api.response['setup'] as Map,
+        'state': 3,
+        'reason': 3,
+      };
+      await finishScan(tester);
+      expect(find.textContaining('could not use 192.168.1.50'), findsOneWidget);
+      expect(
+        tester.widget<TextField>(ipField).controller!.text,
+        '192.168.1.50',
+      );
+      await tester.pumpWidget(const SizedBox());
+    });
+
+    testWidgets('an older streamer is sent no fixed address', (tester) async {
+      final api = FakeSetupApi(onHotspot());
+      await mountPanel(tester, api);
+      await finishScan(tester);
+      await manualCredentials(tester);
+      await chooseFixed(tester);
+      expect(find.text(fixedAddressUnsupported), findsOneWidget);
+      expect(ipField, findsNothing);
+      await join(tester);
+      expect(api.commands, isNot(contains('join')));
+      await tester.tap(find.text('Automatic'));
+      await tester.pump();
+      await join(tester);
+      expect(joinSent(api).containsKey('ipv4'), isFalse);
+      await tester.pumpWidget(const SizedBox());
+    });
+
     testWidgets('losing the streamer after the join is reported', (
       tester,
     ) async {
       final api = FakeSetupApi(onHotspot());
       var lost = 0;
-      await mountPanel(tester, api, onLost: () => lost++);
+      await mountPanel(tester, api, onLost: (_) => lost++);
       await finishScan(tester);
       await manualCredentials(tester);
       expect(lost, 0);

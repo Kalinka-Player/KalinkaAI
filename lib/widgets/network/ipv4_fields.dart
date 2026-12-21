@@ -144,6 +144,7 @@ class Ipv4Fields extends StatelessWidget {
         options: const [_automatic, _fixed],
         selected: draft.fixed ? _fixed : _automatic,
         onChanged: (choice) {
+          if (readOnly) return;
           draft.method = choice == _fixed
               ? Ipv4Method.fixed
               : Ipv4Method.automatic;

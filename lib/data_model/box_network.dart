@@ -36,6 +36,17 @@ class Ipv4Config {
   );
 }
 
+/// Why a fixed address cannot be sent to a streamer that does not take one.
+const fixedAddressUnsupported =
+    'This streamer’s software cannot join Wi-Fi with a fixed address. Choose '
+    'Automatic to connect it now, or connect it by Ethernet and update it. '
+    'Nothing has been sent to it.';
+
+/// Why a join with the fixed [address] failed once Wi-Fi itself connected.
+String fixedAddressFailure(String address) =>
+    'The streamer could not use $address on this network. Check the address '
+    'and the gateway; another device may also have the address.';
+
 /// The supervisor's code for what is wrong with [config] as a fixed address, or
 /// null, by the rules the supervisor checks it with.
 String? fixedAddressProblem(Ipv4Config config) {
