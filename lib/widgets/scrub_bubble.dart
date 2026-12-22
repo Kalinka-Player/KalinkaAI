@@ -8,9 +8,9 @@ class ScrubBubble extends StatelessWidget {
   static const size = 56.0;
 
   /// Covers the scripts a library's initials come in.
-  static const fontFallback = [
+  static final fontFallback = [
     'Noto Sans',
-    'Noto Sans CJK SC',
+    ...KalinkaFonts.sans().fontFamilyFallback ?? const ['Noto Sans CJK SC'],
     'PingFang SC',
     'Microsoft YaHei',
   ];

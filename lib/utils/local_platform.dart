@@ -1,3 +1,6 @@
+import 'package:flutter/foundation.dart'
+    show TargetPlatform, defaultTargetPlatform, kIsWeb;
+
 import 'local_platform_io.dart'
     if (dart.library.js_interop) 'local_platform_web.dart'
     as impl;
@@ -14,3 +17,11 @@ String? localHostname() => impl.localHostname();
 bool connectionRefused(Object? error) => impl.connectionRefused(error);
 
 bool get isLinuxX64 => impl.isLinuxX64;
+
+/// The packaged flutter-pi client and development runs of its server launcher.
+/// This identifies the display even while it is browsing Home.
+bool get isFlutterPi =>
+    !kIsWeb &&
+    defaultTargetPlatform == TargetPlatform.linux &&
+    (const bool.fromEnvironment('KALINKA_FLUTTER_PI') ||
+        environmentValue('KALINKA_LOCAL_DISPLAY') == 'true');

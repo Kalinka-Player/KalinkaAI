@@ -46,6 +46,10 @@ Use IBM Plex Sans for controls and body text, IBM Plex Mono for paths and techni
 and Playfair Display for display titles. Keep section headings in sentence case on Settings
 pages. Reserve uppercase labels for navigation groups and other established small labels.
 
+On the integrated display, `KalinkaFonts` names the Noto CJK fallbacks installed by
+`kalinka-kiosk`. Keep these fallbacks when styling track credits, library names and paths.
+Flutter-pi cannot choose a system font automatically for a missing character.
+
 ## Shared controls
 
 - Use [KalinkaBackButton](lib/widgets/kalinka_back_button.dart) for navigation and
