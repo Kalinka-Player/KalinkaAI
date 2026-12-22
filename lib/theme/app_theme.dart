@@ -1,4 +1,8 @@
+import 'dart:ui' show PlatformDispatcher;
+
 import 'package:flutter/material.dart';
+
+import '../utils/local_platform.dart';
 
 /// Height of the player/search bar; minimum for settings bars, which grow
 /// when titles wrap or the user increases the system text size.
@@ -329,6 +333,38 @@ class KalinkaFonts {
   static const monoFamily = 'IBM Plex Mono';
   static const displayFamily = 'Playfair Display';
 
+  // flutter-pi scans /usr/share/fonts but can't pick a font by character.
+  // Name the faces installed by the kiosk's fonts-noto-cjk dependency.
+  // Styles can be constructed before the widget binding is initialized.
+  static final _fallbacks = isFlutterPi
+      ? cjkFallbacks(PlatformDispatcher.instance.locale)
+      : const <String, List<String>>{};
+
+  @visibleForTesting
+  static Map<String, List<String>> cjkFallbacks(Locale locale) {
+    // Each face covers all three scripts. The region selects the preferred
+    // shapes of shared Han characters when the display has a local language.
+    final region = switch (locale.languageCode) {
+      'ja' => 'JP',
+      'ko' => 'KR',
+      'zh' when locale.countryCode == 'HK' || locale.countryCode == 'MO' =>
+        'HK',
+      'zh' when locale.countryCode == 'TW' || locale.scriptCode == 'Hant' =>
+        'TC',
+      _ => 'SC',
+    };
+    final sans = 'Noto Sans CJK $region';
+    final serif = 'Noto Serif CJK $region';
+    // TextStyle.merge replaces the entire list. Keep Flutter's Linux fonts
+    // available for characters outside Noto CJK, such as Arabic and Hebrew.
+    final linux = Typography.whiteHelsinki.bodyMedium?.fontFamilyFallback;
+    return {
+      sansFamily: [sans, serif, ...?linux],
+      displayFamily: [serif, sans, ...?linux],
+      monoFamily: ['Noto Sans Mono CJK $region', serif, ...?linux],
+    };
+  }
+
   static TextStyle sans({
     TextStyle? textStyle,
     Color? color,
@@ -395,12 +431,14 @@ class KalinkaFonts {
   static TextTheme monoTextTheme([TextTheme? textTheme]) {
     return (textTheme ?? ThemeData.dark().textTheme).apply(
       fontFamily: monoFamily,
+      fontFamilyFallback: _fallbacks[monoFamily],
     );
   }
 
   static TextTheme sansTextTheme([TextTheme? textTheme]) {
     return (textTheme ?? ThemeData.dark().textTheme).apply(
       fontFamily: sansFamily,
+      fontFamilyFallback: _fallbacks[sansFamily],
     );
   }
 
@@ -414,8 +452,13 @@ class KalinkaFonts {
     double? letterSpacing,
     double? height,
   }) {
+    final fallbacks = _fallbacks[fontFamily];
+    final existing = textStyle?.fontFamilyFallback;
     return (textStyle ?? const TextStyle()).copyWith(
       fontFamily: fontFamily,
+      fontFamilyFallback: fallbacks != null && existing != null
+          ? {...fallbacks, ...existing}.toList()
+          : fallbacks,
       color: color,
       fontSize: fontSize,
       fontWeight: fontWeight,
