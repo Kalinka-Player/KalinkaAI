@@ -8,6 +8,13 @@ Do not hard-wrap the notes: GitHub renders a newline inside a release body as
 a line break, so a wrapped sentence arrives broken. One line per bullet or
 paragraph, however long; blank lines separate paragraphs.
 
+## 0.34.1
+
+This patch fixes text on the streamer's built-in display. It works with server 5.19.0 or later.
+
+### Fixed
+- Chinese characters, Japanese kanji and kana, and Korean Hangul now appear correctly in track titles, artist and album names, library lists and file paths. Previously, the display showed empty boxes in their place.
+
 ## 0.34.0
 
 A streamer can be set up with a fixed IP address, tracks, albums and playlists get a menu that also says where a file is, and an unplugged DAC shows as disconnected. Works with server 5.19.0 or later. File locations need server 5.27.0, the disconnected output needs server 5.27.0 with renderer 0.23.0, and a fixed address during setup needs supervisor 0.12.0.
