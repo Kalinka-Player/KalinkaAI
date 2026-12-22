@@ -14,7 +14,7 @@ The app for Kalinka, a self-hosted music system. It runs on Android, Windows, ma
 
 **[Google Play](https://play.google.com/store/apps/details?id=org.kalinka.kalinka) · [Downloads](https://github.com/Kalinka-Player/KalinkaAI/releases/latest) · [Kalinka server](https://github.com/Kalinka-Player/KalinkaPlayer) · [kalinkaplayer.com](https://kalinkaplayer.com)**
 
-<img src="docs/images/demo.gif" alt="Semantic search demo: searching for 'something melancholic for tonight'" width="280">
+<img src="docs/images/demo.gif" alt="Kalinka searches for dreamy synths for a night drive, browses Jean-Michel Jarre’s albums, and shows live VU meters in kiosk mode and Room EQ in Settings." width="1024">
 
 </div>
 
