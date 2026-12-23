@@ -409,7 +409,7 @@ class SheetRow extends StatelessWidget {
   final Color? iconColor;
   final String label;
 
-  /// A dot above the label, with its meaning in the row's accessible name.
+  /// A dot on the icon, with its meaning in the row's accessible name.
   final String? badgeDescription;
 
   /// A second line under the label. Empty leaves the row a single line.
@@ -480,7 +480,14 @@ class SheetRow extends StatelessWidget {
                   color: iconBackground,
                   borderRadius: BorderRadius.circular(10),
                 ),
-                child: Icon(icon, size: iconSize, color: iconColor),
+                child: badgeDescription == null
+                    ? Icon(icon, size: iconSize, color: iconColor)
+                    : Center(
+                        child: SettingsUpdateBadge.icon(
+                          background: iconBackground!,
+                          child: Icon(icon, size: iconSize, color: iconColor),
+                        ),
+                      ),
               ),
               const SizedBox(width: 14),
             ],
@@ -488,10 +495,7 @@ class SheetRow extends StatelessWidget {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  if (badgeDescription == null)
-                    title
-                  else
-                    SettingsUpdateBadge(child: title),
+                  title,
                   if (sublabel.isNotEmpty) ...[
                     const SizedBox(height: 2),
                     Text(sublabel, style: KalinkaTextStyles.trayRowSublabel),

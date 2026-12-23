@@ -2,7 +2,6 @@ import 'dart:convert';
 
 import 'package:flutter/gestures.dart' show PointerDeviceKind;
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
@@ -25,6 +24,7 @@ import 'package:kalinka/widgets/module_artwork.dart';
 import 'package:kalinka/widgets/plugin_catalog_entry.dart';
 import 'package:kalinka/widgets/source_badge.dart';
 
+import 'support/focus.dart';
 import 'support/receivers.dart';
 
 const _icons = ModuleIcons(
@@ -425,7 +425,8 @@ void main() {
       await mouse.removePointer();
       await tester.pumpAndSettle();
       expect(color(), KalinkaColors.textSecondary);
-      await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+      // The Settings gear precedes the first source on a phone.
+      expect(await tabTo(tester, button, stops: 2), isTrue);
       await tester.pumpAndSettle();
       expect(color(), KalinkaColors.textPrimary);
       FocusManager.instance.primaryFocus?.unfocus();

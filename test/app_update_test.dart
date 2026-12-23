@@ -9,15 +9,13 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:kalinka/providers/app_update_provider.dart';
 import 'package:kalinka/providers/app_version_provider.dart';
-import 'package:kalinka/providers/connection_settings_provider.dart';
 import 'package:kalinka/providers/kiosk_provider.dart';
 import 'package:kalinka/providers/settings_updates_provider.dart';
 import 'package:kalinka/providers/toast_provider.dart';
 import 'package:kalinka/providers/update_preview.dart';
-import 'package:kalinka/widgets/app_update_notice.dart';
+import 'package:kalinka/widgets/software_update_row.dart';
 import 'package:kalinka/utils/local_platform.dart';
 import 'package:package_info_plus/package_info_plus.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 
 PackageInfo installed(String version, {String? store}) => PackageInfo(
   appName: 'Kalinka',
@@ -53,6 +51,10 @@ void main() {
         installed('0.9.9'),
       )!;
       expect(offer.id, 'v0.30.0');
+      expect(
+        offer.releaseNotes.toString(),
+        'https://github.com/Kalinka-Player/KalinkaAI/releases/tag/v0.30.0',
+      );
       expect(
         offer.url.toString(),
         'https://github.com/Kalinka-Player/KalinkaAI/releases/download/v0.30.0/$asset',
@@ -233,28 +235,21 @@ void main() {
   );
 
   testWidgets(
-    'preview shows sample Settings and app updates and dismisses only for this run',
+    'preview respects the platform\'s app update channel',
     (tester) async {
       expect(
         updatePreviewOverrides().isNotEmpty,
         const bool.fromEnvironment('KALINKA_PREVIEW_UPDATES'),
       );
-      SharedPreferences.setMockInitialValues({
-        'Kalinka.client.dismissedAppUpdate': 'v0.30.0',
-      });
-      final prefs = await SharedPreferences.getInstance();
-      ProviderContainer start({required bool preview}) =>
-          ProviderContainer.test(
-            overrides: [
-              sharedPrefsProvider.overrideWithValue(prefs),
-              ...updatePreviewOverrides(enabled: preview),
-            ],
-          );
-      final first = start(preview: true);
+      final first = ProviderContainer.test(
+        overrides: updatePreviewOverrides(enabled: true),
+      );
+      final update = await first.read(appUpdateProvider.future);
       expect(first.read(settingsUpdatesProvider), (
         sources: 1,
         devices: 1,
         system: true,
+        app: update != null,
       ));
       if (kIsWeb ||
           first.read(flutterPiProvider) ||
@@ -271,10 +266,6 @@ void main() {
         expect(offer.action, 'Download update');
         expect(offer.url.toString(), 'https://kalinkaplayer.com/#get');
       }
-      await first.read(dismissedAppUpdateProvider.notifier).dismiss(offer.id);
-      expect(first.read(dismissedAppUpdateProvider), offer.id);
-      expect(start(preview: true).read(dismissedAppUpdateProvider), isNull);
-      expect(start(preview: false).read(dismissedAppUpdateProvider), 'v0.30.0');
       await tester.pump();
     },
     variant: TargetPlatformVariant({
@@ -286,16 +277,13 @@ void main() {
   );
 
   testWidgets(
-    'dismissal survives reopening, keeps the menu action and expires for a new release',
+    'Software updates opens only the requested link and reports launch failures',
     (tester) async {
-      SharedPreferences.setMockInitialValues({});
-      final prefs = await SharedPreferences.getInstance();
-      var update = AppUpdate(
-        'v2',
-        'Kalinka app 2.0.0 is available',
-        'Download update',
-        Uri.https('example.org', '/2'),
-      );
+      final update = publishedAppUpdate(
+        release('v2.0.0', 'kalinka-2.0.0-linux-x64.tar.gz'),
+        TargetPlatform.linux,
+        installed('1.0.0'),
+      )!;
       final calls = <String>[];
       const channel = MethodChannel('plugins.flutter.io/url_launcher');
       tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(channel, (
@@ -310,56 +298,28 @@ void main() {
           null,
         ),
       );
-      ProviderContainer buildContainer() => ProviderContainer(
-        overrides: [
-          sharedPrefsProvider.overrideWithValue(prefs),
-          appUpdateProvider.overrideWithBuild((ref, _) async => update),
-        ],
-      );
-      Future<void> show(
-        ProviderContainer container, {
-        bool menu = false,
-      }) async {
-        await tester.pumpWidget(
-          UncontrolledProviderScope(
-            container: container,
-            child: MaterialApp(
-              home: Scaffold(body: AppUpdateNotice(inMenu: menu)),
+      final container = ProviderContainer.test();
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: container,
+          child: MaterialApp(
+            home: Scaffold(
+              body: Consumer(
+                builder: (_, ref, _) => SoftwareUpdateRow.app(update, ref),
+              ),
             ),
           ),
-        );
-        await tester.pumpAndSettle();
-      }
-
-      final first = buildContainer();
-      await show(first);
-      expect(calls, isEmpty);
-      await tester.tap(find.byTooltip('Dismiss this update notice'));
-      await tester.pumpAndSettle();
-      expect(find.text('Download update'), findsNothing);
-      final second = buildContainer();
-      await show(second);
-      expect(find.text('Download update'), findsNothing);
-      await show(second, menu: true);
+        ),
+      );
       expect(find.text(update.title), findsOneWidget);
       expect(calls, isEmpty);
+      await tester.tap(find.text('Release notes'));
+      await tester.pump();
+      expect(calls, [update.releaseNotes.toString()]);
       await tester.tap(find.text('Download update'));
       await tester.pump();
-      expect(calls, [update.url.toString()]);
-      expect(second.read(toastProvider).single.isError, isTrue);
-      update = AppUpdate(
-        'v3',
-        'Kalinka app 3.0.0 is available',
-        'Download update',
-        Uri.https('example.org', '/3'),
-      );
-      second.invalidate(appUpdateProvider);
-      await show(second);
-      expect(find.text(update.title), findsOneWidget);
-      expect(find.byTooltip('Dismiss this update notice'), findsOneWidget);
-      await tester.pumpWidget(const SizedBox.shrink());
-      first.dispose();
-      second.dispose();
+      expect(calls, [update.releaseNotes.toString(), update.url.toString()]);
+      expect(container.read(toastProvider).last.isError, isTrue);
     },
   );
 }

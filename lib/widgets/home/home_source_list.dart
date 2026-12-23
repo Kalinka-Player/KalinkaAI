@@ -7,6 +7,7 @@ import '../../providers/connection_state_provider.dart';
 import '../../providers/receiver_provider.dart';
 import '../../providers/shell_nav_provider.dart';
 import '../../providers/settings_updates_provider.dart';
+import '../../theme/app_theme.dart';
 import '../../utils/schema_icons.dart';
 import '../edge_fading_rail.dart';
 import '../module_artwork.dart';
@@ -15,10 +16,8 @@ import '../search/search_zero_state.dart' show kHomeSideInset;
 import '../settings_update_badge.dart';
 import 'source_button_style.dart';
 
-/// Home's music sources as icons and names, ending with the gear that
-/// configures them: centred while it fits, else scrolled and faded at its
-/// edges as the search prompts are. A name opens its source — for a new
-/// listener, the way into the music.
+/// Home's music sources and Settings, centred while they fit and scrollable
+/// when they don't. Keep the gear in reach on phones even with many sources.
 class HomeSourceList extends ConsumerWidget {
   final ValueChanged<CatalogSource> onOpen;
   final bool showConnect;
@@ -43,7 +42,7 @@ class HomeSourceList extends ConsumerWidget {
         : 'Settings, $updates';
     final receivers = showConnect ? ref.watch(enabledReceiversProvider) : [];
     final sources = ref.watch(catalogSourcesProvider);
-    if (sources.isLoading && receivers.isEmpty && updates == null) {
+    if (sources.isLoading && receivers.isEmpty) {
       return const SizedBox(height: 48);
     }
     if ((sources.value?.isEmpty ?? true) &&
@@ -52,9 +51,7 @@ class HomeSourceList extends ConsumerWidget {
         !sources.hasError) {
       return const SizedBox.shrink();
     }
-    // On a phone a long source strip scrolls. Put the badged entry within
-    // reach before it scrolls out of view behind the sources.
-    final settingsFirst = updates != null && showConnect;
+    const gear = Icon(Icons.settings_outlined, size: 20);
     final settings = !configurable
         ? null
         : Tooltip(
@@ -63,12 +60,16 @@ class HomeSourceList extends ConsumerWidget {
             child: TextButton.icon(
               key: const ValueKey('music-sources-settings-button'),
               style: homeSourceButtonStyle,
-              icon: const Icon(Icons.settings_outlined, size: 20),
-              label: updates == null
-                  ? const Text('Settings')
-                  : SettingsUpdateBadge(
-                      child: Text('Settings', semanticsLabel: settingsHint),
+              icon: updates == null
+                  ? gear
+                  : const SettingsUpdateBadge.icon(
+                      background: KalinkaColors.background,
+                      child: gear,
                     ),
+              label: Text(
+                'Settings',
+                semanticsLabel: updates == null ? null : settingsHint,
+              ),
               onPressed: () =>
                   ref.read(settingsOverviewRequestProvider.notifier).open(),
             ),
@@ -78,7 +79,7 @@ class HomeSourceList extends ConsumerWidget {
       gutter: kHomeSideInset,
       spacing: 4,
       children: [
-        if (settingsFirst) ?settings,
+        if (showConnect) ?settings,
         if (receivers.isNotEmpty) const ConnectSourceButton(),
         for (final source in sources.value ?? <CatalogSource>[])
           _SourceName(
@@ -92,7 +93,7 @@ class HomeSourceList extends ConsumerWidget {
             icon: const Icon(Icons.refresh),
             label: const Text('Could not load sources. Retry'),
           ),
-        if (!settingsFirst) ?settings,
+        if (!showConnect) ?settings,
       ],
     );
   }

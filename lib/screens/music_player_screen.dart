@@ -33,7 +33,6 @@ import '../providers/supervisor_api.dart';
 import '../providers/toast_provider.dart';
 import '../providers/upgrade_provider.dart';
 import '../theme/app_theme.dart';
-import '../widgets/app_update_notice.dart';
 import '../widgets/box_actions.dart';
 import '../widgets/coach_marks_overlay.dart';
 import '../widgets/discovery_screen.dart';
@@ -429,10 +428,13 @@ class _MusicPlayerScreenState extends ConsumerState<MusicPlayerScreen>
   // ---------------------------------------------------------------------------
 
   Future<void> _showServerSheet() async {
+    final onHome =
+        ref.read(configurationAvailableProvider) &&
+        ref.read(searchSessionProvider).atHome;
     final result = await showKalinkaBottomSheet<ServerSheetAction>(
       context: _connectionDotKey.currentContext ?? context,
       dialogMaxWidth: 380,
-      contentBuilder: (_) => const ServerSheetContent(),
+      contentBuilder: (_) => ServerSheetContent(onHome: onHome),
     );
     if (!mounted) return;
     switch (result) {
@@ -535,6 +537,7 @@ class _MusicPlayerScreenState extends ConsumerState<MusicPlayerScreen>
     configurationOpen:
         _pluginsOpen || ref.watch(rendererSettingsRouteProvider) != null,
     changeServerOpen: _discoveryOpen,
+    playerOpen: _sheetOpen,
     // The picker can be left for another destination only where it could
     // be cancelled: with no server to go back to, it is the way on.
     enabled:
@@ -1396,12 +1399,6 @@ class _MusicPlayerScreenState extends ConsumerState<MusicPlayerScreen>
                       Expanded(
                         child: CustomScrollView(
                           slivers: [
-                            const SliverToBoxAdapter(
-                              child: Padding(
-                                padding: EdgeInsets.symmetric(horizontal: 16),
-                                child: AppUpdateNotice(),
-                              ),
-                            ),
                             SliverFillRemaining(
                               hasScrollBody: false,
                               child: _buildDisconnectedState(),

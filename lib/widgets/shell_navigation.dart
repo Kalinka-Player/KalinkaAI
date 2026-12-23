@@ -55,6 +55,9 @@ class ShellNavigation extends ConsumerStatefulWidget {
   /// The server picker shows: Change server is then the destination shown,
   /// over whatever it covers.
   final bool changeServerOpen;
+
+  /// On a single-pane tablet the player sheet leaves the rail visible.
+  final bool playerOpen;
   final bool enabled;
 
   /// Icons beside full names, rather than over short labels.
@@ -71,6 +74,7 @@ class ShellNavigation extends ConsumerStatefulWidget {
     super.key,
     this.configurationOpen = false,
     this.changeServerOpen = false,
+    this.playerOpen = false,
     this.enabled = true,
     this.extended = false,
     this.mode = NavigationRailMode.responsive,
@@ -333,7 +337,13 @@ class _ShellNavigationState extends ConsumerState<ShellNavigation> {
     ];
     // At the rail's foot.
     final configurable = ref.watch(configurationAvailableProvider);
-    final updates = ref.watch(settingsUpdateDescriptionProvider);
+    final updates =
+        shown == BrowseDestination.home &&
+            session.atHome &&
+            !widget.playerOpen &&
+            !ref.watch(homeCustomisationProvider)
+        ? ref.watch(settingsUpdateDescriptionProvider)
+        : null;
     final foot = <_Item>[
       if (configurable)
         destination(
@@ -750,8 +760,11 @@ class _NavigationButton extends StatelessWidget {
               ),
             )
           : count == null
-          ? (collapsed && updateBadge
-                ? SettingsUpdateBadge(child: artwork)
+          ? (updateBadge
+                ? SettingsUpdateBadge.icon(
+                    background: KalinkaColors.surfaceBase,
+                    child: artwork,
+                  )
                 : artwork)
           // Neutral: a tally on chrome, not a choice (PALETTE.md).
           : Badge(
@@ -775,7 +788,7 @@ class _NavigationButton extends StatelessWidget {
           ? KalinkaColors.textMuted
           : KalinkaColors.textSecondary,
     );
-    final plainText = ExcludeSemantics(
+    final text = ExcludeSemantics(
       child: extended && minutes != null
           ? Text.rich(
               TextSpan(
@@ -799,12 +812,6 @@ class _NavigationButton extends StatelessWidget {
               style: labelStyle,
             ),
     );
-    final text = updateBadge && !collapsed
-        ? Align(
-            alignment: extended ? Alignment.centerLeft : Alignment.center,
-            child: SettingsUpdateBadge(child: plainText),
-          )
-        : plainText;
     // The full name is on show beside the icon, so only an addition to it
     // makes a tooltip.
     final message = extended && !collapsed ? tooltip : tooltip ?? label;

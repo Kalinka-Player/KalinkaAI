@@ -2152,7 +2152,7 @@ void main() {
       await tester.pumpAndSettle();
       final card = find.byKey(const ValueKey('server-software-updates'));
       expect(
-        find.descendant(of: card, matching: find.text('Up to date')),
+        find.descendant(of: card, matching: find.text('Streamer up to date')),
         findsOneWidget,
       );
       expect(

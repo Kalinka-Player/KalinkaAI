@@ -25,7 +25,6 @@ import 'package:kalinka/providers/app_version_provider.dart';
 import 'package:kalinka/providers/settings_updates_provider.dart';
 import 'package:kalinka/providers/update_preview.dart';
 import 'package:kalinka/widgets/settings_update_badge.dart';
-import 'package:kalinka/widgets/settings_updates_button.dart';
 import 'package:kalinka/providers/box_control_provider.dart';
 import 'package:kalinka/providers/power_off_status_provider.dart';
 import 'package:kalinka/providers/supervisor_api.dart';
@@ -381,7 +380,7 @@ void main() {
   }
 
   testWidgets(
-    'the update preview shows separate server menu and Settings actions',
+    'the update preview keeps app actions inside Software updates',
     (tester) async {
       final key = GlobalKey();
       final phone = defaultTargetPlatform == TargetPlatform.android;
@@ -392,8 +391,8 @@ void main() {
         extra: updatePreviewOverrides(enabled: true),
       );
       expect(
-        find.text(phone ? 'Open Google Play' : 'Download update').hitTestable(),
-        findsOneWidget,
+        find.text(phone ? 'Open Google Play' : 'Download update'),
+        findsNothing,
       );
       final settings = phone
           ? find.byKey(const ValueKey('music-sources-settings-button'))
@@ -405,28 +404,10 @@ void main() {
         ),
         findsOneWidget,
       );
+      expect(settings.hitTestable(), findsOneWidget);
       await capture(tester, key, phone ? 'preview-android' : 'preview-home');
-      final alert = find.byType(SettingsUpdatesButton).hitTestable();
-      expect(alert, findsOneWidget);
-      expect(find.text('Updates available'), findsNothing);
-      final icon = tester.widget<Icon>(
-        find.descendant(
-          of: alert,
-          matching: find.byIcon(Icons.system_update_alt),
-        ),
-      );
-      expect(icon.color, KalinkaColors.accent);
-      expect(tester.getSize(alert), const Size.square(48));
-      expect(
-        tester.getRect(alert).right,
-        lessThanOrEqualTo(tester.getRect(find.byType(ServerChip)).left),
-      );
-      expect(
-        find.bySemanticsLabel(
-          'Streamer and plugin updates available. Open Settings',
-        ),
-        findsOneWidget,
-      );
+      expect(find.byIcon(Icons.system_update_alt), findsNothing);
+      expect(find.byTooltip('Dismiss this update notice'), findsNothing);
       await tester.tap(find.byType(ServerChip));
       await tester.pumpAndSettle();
       final menu = find.byType(ServerSheetContent);
@@ -435,8 +416,15 @@ void main() {
         matching: find.byType(SettingsUpdateBadge),
       );
       expect(
-        find.descendant(of: menuBadge, matching: find.text('Settings')),
+        find.descendant(
+          of: menuBadge,
+          matching: find.byIcon(Icons.settings_outlined),
+        ),
         findsOneWidget,
+      );
+      expect(
+        find.text(phone ? 'Open Google Play' : 'Download update'),
+        findsNothing,
       );
       await capture(
         tester,
@@ -445,12 +433,17 @@ void main() {
       );
       await tester.binding.handlePopRoute();
       await tester.pumpAndSettle();
-      await tester.tap(find.byTooltip('Dismiss this update notice'));
+      await tester.ensureVisible(settings);
       await tester.pumpAndSettle();
       if (phone) {
-        await tester.tap(alert);
+        await tester.tap(settings);
       } else {
-        expect(await tabTo(tester, alert), isTrue);
+        expect(await tabTo(tester, find.byType(ShellNavigation)), isTrue);
+        for (var i = 0; i < 12 && !focusIsOn(settings); i++) {
+          await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+          await tester.pumpAndSettle();
+        }
+        expect(focusIsOn(settings), isTrue);
         await tester.sendKeyEvent(LogicalKeyboardKey.enter);
       }
       await tester.pumpAndSettle();
@@ -467,6 +460,28 @@ void main() {
         key,
         phone ? 'preview-android-settings' : 'preview-settings',
       );
+      final general = find.byKey(const ValueKey('settings-tile-server'));
+      await tester.ensureVisible(general);
+      await tester.pumpAndSettle();
+      await tester.tap(
+        general,
+        kind: phone ? ui.PointerDeviceKind.touch : ui.PointerDeviceKind.mouse,
+      );
+      await tester.pumpAndSettle();
+      final card = find.byKey(const ValueKey('server-software-updates'));
+      await tester.ensureVisible(card);
+      await tester.pumpAndSettle();
+      expect(find.text('Software updates'), findsOneWidget);
+      expect(find.text('Update available'), findsOneWidget);
+      expect(
+        find.descendant(
+          of: card,
+          matching: find.text(phone ? 'Open Google Play' : 'Download update'),
+        ),
+        findsOneWidget,
+      );
+      if (!phone) expect(find.text('Release notes'), findsOneWidget);
+      await capture(tester, key, phone ? 'update-android' : 'update-desktop');
     },
     skip: kIsWeb,
     variant: TargetPlatformVariant({
@@ -497,13 +512,18 @@ void main() {
                 sources: 0,
                 devices: 0,
                 system: true,
+                app: false,
               )),
           ],
         );
         expect(await container.read(appUpdateProvider.future), isNull);
         expect(container.read(appVersionProvider.exists), isFalse);
+        expect(find.byIcon(Icons.system_update_alt), findsNothing);
         expect(
-          find.byType(SettingsUpdatesButton).hitTestable(),
+          find.descendant(
+            of: _nav('configuration'),
+            matching: find.byType(SettingsUpdateBadge),
+          ),
           findsOneWidget,
         );
         void expectNoControllerOffer() {
@@ -537,69 +557,138 @@ void main() {
     ('landscape', const Size(812, 375), 1.0, 'music-sources-settings-button'),
     ('tablet', const Size(900, 900), 1.0, 'navigation-configuration'),
   ]) {
-    testWidgets('$name distinguishes controller and Settings updates', (
-      tester,
-    ) async {
+    testWidgets('$name puts a stable dot on the gear only', (tester) async {
       final key = GlobalKey();
-      var updates = (sources: 1, devices: 1, system: true);
-      final offer = AppUpdate(
-        'v1',
-        'Kalinka app 1.0.0 is available',
-        'Download update',
-        Uri.https('example.org', '/1'),
-      );
+      var updates = (sources: 0, devices: 0, system: false, app: false);
       final container = await _pump(
         tester,
         size: size,
         textScaler: TextScaler.linear(scale),
         reducedMotion: true,
         captureKey: key,
-        extra: [
-          appUpdateProvider.overrideWithBuild((ref, _) async => offer),
-          settingsUpdatesProvider.overrideWith((ref) => updates),
-        ],
+        extra: [settingsUpdatesProvider.overrideWith((ref) => updates)],
       );
-      expect(find.text(offer.title).hitTestable(), findsOneWidget);
       final settings = find.byKey(ValueKey(settingsKey));
-
-      final badge = find.descendant(
+      final gear = find.descendant(
         of: settings,
-        matching: find.byType(SettingsUpdateBadge),
+        matching: find.byIcon(Icons.settings_outlined),
       );
-      expect(badge, findsOneWidget);
-      expect(
-        find.byTooltip('Settings, Streamer and plugin updates available'),
-        findsWidgets,
+      final label = find.descendant(
+        of: settings,
+        matching: find.text('Settings'),
       );
+      final dot = find.descendant(
+        of: settings,
+        matching: find.byKey(const ValueKey('settings-gear-dot')),
+      );
+      final server = find.byType(ServerChip);
+      await tester.ensureVisible(settings);
+      await tester.pumpAndSettle();
+      final original = (
+        tester.getRect(gear),
+        tester.getRect(label),
+        tester.getRect(server),
+      );
+      expect(dot, findsNothing);
+      for (final (next, description) in [
+        (
+          (sources: 0, devices: 0, system: false, app: true),
+          'App update available',
+        ),
+        (
+          (sources: 0, devices: 1, system: false, app: false),
+          'Plugin update available',
+        ),
+        (
+          (sources: 0, devices: 0, system: true, app: false),
+          'Streamer update available',
+        ),
+        (
+          (sources: 1, devices: 1, system: true, app: false),
+          'Streamer and plugin updates available',
+        ),
+      ]) {
+        updates = next;
+        container.invalidate(settingsUpdatesProvider);
+        await tester.pumpAndSettle();
+        expect(find.byTooltip('Settings, $description'), findsWidgets);
+        expect(find.byIcon(Icons.system_update_alt), findsNothing);
+        expect((
+          tester.getRect(gear),
+          tester.getRect(label),
+          tester.getRect(server),
+        ), original);
+        expect(tester.getSize(dot), const Size.square(8));
+        expect(
+          tester.getCenter(dot),
+          tester.getRect(gear).topRight + const Offset(-2, 2),
+        );
+        final decoration =
+            tester.widget<DecoratedBox>(dot).decoration as BoxDecoration;
+        expect(decoration.color, KalinkaColors.statusPending);
+        expect(decoration.border, isNotNull);
+      }
       await capture(tester, key, 'updates-$name');
-      await tester.tap(find.byTooltip('Dismiss this update notice'));
-      await tester.pumpAndSettle();
-      expect(find.text(offer.title), findsNothing);
-
-      expect(badge, findsOneWidget);
-      updates = (sources: 0, devices: 1, system: false);
+      updates = (sources: 0, devices: 0, system: false, app: false);
       container.invalidate(settingsUpdatesProvider);
       await tester.pumpAndSettle();
-      expect(find.byTooltip('Settings, Plugin update available'), findsWidgets);
-      expect(
-        find.byTooltip('Plugin update available. Open Settings'),
-        findsOneWidget,
-      );
-      updates = (sources: 0, devices: 0, system: true);
-      container.invalidate(settingsUpdatesProvider);
-      await tester.pumpAndSettle();
-      expect(
-        find.byTooltip('Streamer update available. Open Settings'),
-        findsOneWidget,
-      );
-      updates = (sources: 0, devices: 0, system: false);
-      container.invalidate(settingsUpdatesProvider);
-      await tester.pumpAndSettle();
-      expect(badge, findsNothing);
-      expect(find.byType(SettingsUpdatesButton), findsNothing);
+      expect(dot, findsNothing);
       expect(tester.takeException(), isNull);
     });
   }
+
+  testWidgets(
+    'an app update follows the Home gear and General, never browsing or kiosk',
+    (tester) async {
+      final offer = AppUpdate.googlePlay(20);
+      final container = await _pump(
+        tester,
+        extra: [appUpdateProvider.overrideWithBuild((ref, _) async => offer)],
+      );
+      final dot = find.byKey(const ValueKey('settings-gear-dot'));
+      expect(dot, findsWidgets);
+      expect(find.text(offer.title), findsNothing);
+      await tester.tap(_nav('source-localfiles'));
+      await tester.pumpAndSettle();
+      expect(dot, findsNothing);
+      await tester.tap(find.byType(ServerChip));
+      await tester.pumpAndSettle();
+      expect(dot, findsNothing);
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      await tester.tap(_nav('home'));
+      await tester.pumpAndSettle();
+      expect(dot, findsWidgets);
+      container.read(kioskProvider.notifier).enter();
+      await tester.pumpAndSettle();
+      expect(container.read(settingsUpdateDescriptionProvider), isNull);
+      expect(dot, findsNothing);
+    },
+  );
+
+  testWidgets('the rail hides its update dot while Now Playing covers Home', (
+    tester,
+  ) async {
+    await _pump(
+      tester,
+      size: const Size(900, 900),
+      extra: updatePreviewOverrides(enabled: true),
+    );
+    final settings = _nav('configuration');
+    final dot = find.descendant(
+      of: settings,
+      matching: find.byKey(const ValueKey('settings-gear-dot')),
+    );
+    expect(dot, findsOneWidget);
+    await tester.tap(find.byType(MiniPlayer));
+    await tester.pumpAndSettle();
+    expect(find.byType(NowPlayingContent), findsOneWidget);
+    expect(settings.hitTestable(), findsOneWidget);
+    expect(dot, findsNothing);
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    expect(dot, findsOneWidget);
+  });
 
   testWidgets('each source keeps its own history and never changes playback', (
     tester,
@@ -664,9 +753,14 @@ void main() {
             if (id == 'results') {
               await tester.tap(find.byTooltip('Back to search results'));
             } else if (id == 'source-localfiles') {
-              await tester.tap(
-                find.byKey(const ValueKey('home-source-localfiles')),
+              final source = find.byKey(
+                const ValueKey('home-source-localfiles'),
               );
+              await tester.ensureVisible(source);
+              await tester.pumpAndSettle();
+              await tester.tap(source);
+              await tester.pumpAndSettle();
+              expect(container.read(searchSessionProvider).atHome, isFalse);
             }
           } else {
             await tester.tap(_nav(id));
