@@ -382,9 +382,17 @@ Widget buildFieldControl({
           (field.enumValues ?? const [])
               .map((v) => OptionSpec(value: v, label: v))
               .toList();
+      final unmatched =
+          field.optionsFrom != null &&
+          !enumOptions.any((option) => option.value == value);
       return SettingsEnumDropdown(
         options: enumOptions,
-        selectedValue: (value ?? '').toString(),
+        selectedValue: unmatched ? '' : (value ?? '').toString(),
+        placeholder: unmatched
+            ? (enumOptions.isEmpty
+                  ? 'No choices available'
+                  : 'Choose an option')
+            : null,
         onChanged: onChanged,
       );
     case WidgetKind.enumPills:
