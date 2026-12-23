@@ -12,12 +12,14 @@ List<Override> updatePreviewOverrides({
   if (!kDebugMode || !enabled) return const [];
   return [
     appUpdateProvider.overrideWith(_PreviewAppUpdate.new),
-    settingsUpdatesProvider.overrideWithValue((
-      sources: 1,
-      devices: 1,
-      system: true,
-    )),
-    dismissedAppUpdateProvider.overrideWith(_PreviewDismissal.new),
+    settingsUpdatesProvider.overrideWith(
+      (ref) => (
+        sources: 1,
+        devices: 1,
+        system: true,
+        app: ref.watch(appUpdateProvider).value != null,
+      ),
+    ),
   ];
 }
 
@@ -30,14 +32,10 @@ class _PreviewAppUpdate extends AppUpdateCheck {
       'Kalinka app 1.2.3 is available',
       'Download update',
       Uri.parse('https://kalinkaplayer.com/#get'),
+      releaseNotes: Uri.https(
+        'github.com',
+        '/Kalinka-Player/KalinkaAI/releases',
+      ),
     );
   }
-}
-
-class _PreviewDismissal extends DismissedAppUpdate {
-  @override
-  String? build() => null;
-
-  @override
-  Future<void> dismiss(String id) async => state = id;
 }

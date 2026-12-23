@@ -451,7 +451,7 @@ final _itemStyle = ButtonStyle(
         ? KalinkaColors.textMuted
         : KalinkaColors.textSecondary,
   ),
-  iconSize: const WidgetStatePropertyAll(20),
+  iconSize: const WidgetStatePropertyAll(28),
   overlayColor: WidgetStateProperty.resolveWith(
     (states) => kalinkaOverlay.resolve(states) ?? Colors.transparent,
   ),
@@ -553,6 +553,7 @@ class _ItemMenuSheet extends ConsumerWidget {
                     SheetRow(
                       key: ValueKey('item-menu-${entry.action.name}'),
                       icon: entry.icon,
+                      iconSize: SheetRow.menuIconSize,
                       iconBackground: KalinkaColors.surfaceElevated,
                       iconColor: KalinkaColors.textSecondary,
                       label: entry.label,

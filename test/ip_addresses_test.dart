@@ -6,7 +6,7 @@ import 'package:kalinka/providers/box_control_provider.dart';
 import 'package:kalinka/providers/connection_settings_provider.dart';
 import 'package:kalinka/providers/supervisor_api.dart';
 import 'package:kalinka/providers/toast_provider.dart';
-import 'package:kalinka/widgets/network/address_editor.dart';
+import 'package:kalinka/widgets/network/ipv4_fields.dart';
 
 import 'support/addressing_fakes.dart';
 
@@ -159,6 +159,67 @@ void main() {
             .having((t) => t.confirmWithin.inSeconds, 'within', 120),
       );
       expect(AddressChangeReply.fromJson({'state': 'applying'}), isNull);
+    });
+
+    test('refuse the fixed addresses the app refuses first', () {
+      String? problem(
+        String address, {
+        int prefix = 24,
+        String? gateway,
+        List<String> dns = const [],
+      }) => fixedAddressProblem(
+        Ipv4Config(
+          address: address,
+          prefix: prefix,
+          gateway: gateway,
+          dns: dns,
+        ),
+      );
+      expect(problem('192.168.1.50'), isNull);
+      expect(problem('10.255.255.254', prefix: 8), isNull);
+      expect(
+        problem('192.168.1.50', gateway: '192.168.1.1', dns: ['1.1.1.1']),
+        isNull,
+      );
+      for (final address in [
+        '192.168.1.0',
+        '192.168.1.255',
+        '192.168.1',
+        '192.168.1.256',
+        '192.168.01.5',
+        '127.0.0.1',
+        '169.254.1.5',
+        '224.0.0.5',
+        'streamer',
+      ]) {
+        expect(problem(address), 'invalid_address', reason: address);
+      }
+      expect(problem('192.168.1.50', prefix: 31), 'invalid_address');
+      for (final gateway in ['192.168.1.50', '192.168.2.1', '192.168.1.255']) {
+        expect(
+          problem('192.168.1.50', gateway: gateway),
+          'invalid_gateway',
+          reason: gateway,
+        );
+      }
+      expect(problem('192.168.1.50', dns: ['router']), 'invalid_dns');
+      expect(
+        problem('192.168.1.50', dns: ['1.1.1.1', '1.1.1.1']),
+        'invalid_dns',
+      );
+    });
+
+    test('offer a typed address only once it can be sent', () {
+      final draft = Ipv4Draft(method: Ipv4Method.fixed);
+      addTearDown(draft.dispose);
+      for (final text in ['', '192.168.1', '192.168.1.50:8000', 'http://[']) {
+        draft.address.text = text;
+        expect(draft.readyAddress, isNull, reason: text);
+      }
+      draft.address.text = ' 192.168.1.50 ';
+      expect(draft.readyAddress, '192.168.1.50');
+      draft.method = Ipv4Method.automatic;
+      expect(draft.readyAddress, isNull);
     });
 
     test('list the saved networks', () {

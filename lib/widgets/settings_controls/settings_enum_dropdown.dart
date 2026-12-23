@@ -46,8 +46,53 @@ class SettingsEnumDropdown extends StatelessWidget {
   }
 
   @override
+  Widget build(BuildContext context) => SettingsDropdownField(
+    label: _labelForSelected(),
+    buttonBuilder: (child) => InkWell(
+      hoverDuration: Duration.zero,
+      mouseCursor: WidgetStateMouseCursor.clickable,
+      onTap: () => _openPicker(context),
+      child: child,
+    ),
+  );
+
+  Future<void> _openPicker(BuildContext context) async {
+    final picked = await showKalinkaBottomSheet<String>(
+      context: context,
+      dialogMaxWidth: kKalinkaContentMaxWidth,
+      contentBuilder: (_) =>
+          OptionPicker(options: options, selectedValue: selectedValue),
+    );
+    if (picked != null && picked != selectedValue) onChanged(picked);
+  }
+}
+
+/// The same field for settings that open a sheet or an anchored menu.
+/// [buttonBuilder] puts the interaction inside the clipped Material.
+class SettingsDropdownField extends StatelessWidget {
+  final String label;
+  final Widget Function(Widget child) buttonBuilder;
+  final bool wrapLabel;
+
+  const SettingsDropdownField({
+    super.key,
+    required this.label,
+    required this.buttonBuilder,
+    this.wrapLabel = false,
+  });
+
+  @override
   Widget build(BuildContext context) {
-    final label = _labelForSelected();
+    final text = Text(
+      label,
+      maxLines: wrapLabel ? null : 1,
+      overflow: wrapLabel ? TextOverflow.clip : TextOverflow.ellipsis,
+      style: KalinkaTextStyles.textFieldInput.copyWith(
+        color: label.isEmpty
+            ? KalinkaColors.textSecondary
+            : KalinkaColors.textPrimary,
+      ),
+    );
     return Material(
       color: KalinkaColors.surfaceElevated,
       shape: RoundedRectangleBorder(
@@ -55,30 +100,20 @@ class SettingsEnumDropdown extends StatelessWidget {
         side: const BorderSide(color: KalinkaColors.borderDefault),
       ),
       clipBehavior: Clip.antiAlias,
-      child: InkWell(
-        hoverDuration: Duration.zero,
-        mouseCursor: WidgetStateMouseCursor.clickable,
-        onTap: () => _openPicker(context),
-        child: Padding(
+      child: buttonBuilder(
+        Padding(
           padding: const EdgeInsets.fromLTRB(12, 10, 10, 10),
           child: Row(
             children: [
               Expanded(
-                child: Tooltip(
-                  waitDuration: const Duration(milliseconds: 500),
-                  message: label,
-                  excludeFromSemantics: true,
-                  child: Text(
-                    label,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: KalinkaTextStyles.textFieldInput.copyWith(
-                      color: label.isEmpty
-                          ? KalinkaColors.textSecondary
-                          : KalinkaColors.textPrimary,
-                    ),
-                  ),
-                ),
+                child: wrapLabel
+                    ? text
+                    : Tooltip(
+                        waitDuration: const Duration(milliseconds: 500),
+                        message: label,
+                        excludeFromSemantics: true,
+                        child: text,
+                      ),
               ),
               const SizedBox(width: 8),
               const Icon(
@@ -91,15 +126,5 @@ class SettingsEnumDropdown extends StatelessWidget {
         ),
       ),
     );
-  }
-
-  Future<void> _openPicker(BuildContext context) async {
-    final picked = await showKalinkaBottomSheet<String>(
-      context: context,
-      dialogMaxWidth: kKalinkaContentMaxWidth,
-      contentBuilder: (_) =>
-          OptionPicker(options: options, selectedValue: selectedValue),
-    );
-    if (picked != null && picked != selectedValue) onChanged(picked);
   }
 }

@@ -1,11 +1,13 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../providers/kiosk_provider.dart';
 import '../providers/server_update_provider.dart';
 import '../providers/upgrade_provider.dart';
 import '../theme/app_theme.dart';
 import 'kalinka_dialog.dart' show showKalinkaDialog;
 import 'upgrade_confirm_dialog.dart';
+import 'software_update_row.dart';
 import 'configuration_appearance.dart';
 
 /// Update status, optionally embedded in the Streamer's software settings card.
@@ -27,6 +29,17 @@ class ServerUpdateBanner extends ConsumerWidget {
         : 16.0;
     final canUpgrade = update.canUpgrade;
 
+    if (embedded && canUpgrade) {
+      final changes = update.changes;
+      return SoftwareUpdateRow(
+        label: 'Streamer software',
+        details: changes.isEmpty ? null : changes.join('\n'),
+        notes: ref.watch(flutterPiProvider) ? const {} : update.releaseNotes,
+        action: 'Review update',
+        onUpdate: () => _confirmUpgrade(context, ref, update),
+      );
+    }
+
     final row = Row(
       children: [
         Icon(
@@ -47,7 +60,7 @@ class ServerUpdateBanner extends ConsumerWidget {
                 update.updateAvailable
                     ? 'Software updates available'
                     : embedded
-                    ? 'Up to date'
+                    ? 'Streamer up to date'
                     : 'Your player is up to date',
                 style: KalinkaTextStyles.trayRowLabel,
               ),

@@ -189,13 +189,13 @@ class _AddRow extends StatelessWidget {
           child: Row(
             mainAxisSize: MainAxisSize.min,
             children: [
-              const Icon(Icons.add, size: 13, color: KalinkaColors.accent),
+              const Icon(Icons.add, size: 13, color: KalinkaColors.accentTint),
               const SizedBox(width: 4),
               Text(
                 label,
                 style: KalinkaTextStyles.trayRowLabel.copyWith(
                   fontSize: KalinkaTypography.baseSize + 2,
-                  color: KalinkaColors.accent,
+                  color: KalinkaColors.accentTint,
                   letterSpacing: 0.03,
                 ),
               ),

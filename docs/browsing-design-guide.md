@@ -88,10 +88,16 @@ Use the [alphabet index](../lib/widgets/alphabetical_list.dart) for eligible My 
 in both layouts. Its thresholds are 30 items for alphabetical listings and 15 subfolders for
 folders. Preserve the server's ordering and the offset below the sticky header.
 
+The [index rail](../lib/widgets/alphabet_index_rail.dart) takes ordered entries with stable IDs, an active index and callbacks for selection and focus transfer. Keep measured anchors in `AlphabeticalList` and page requests in `InfiniteListView`. Only reaching the loaded boundary or choosing the ellipsis requests more groups. On a densely packed index, drag farther left to step through groups precisely. Arrow keys or a remote step one group at a time.
+
+The index behaves the same on every platform and window size. It takes no width: it lies over the list's right edge, hidden at rest. Its letters leave a lane at the very edge where the list's own thumb or scrollbar stays in reach. The index comes out while the list scrolls and fades 1.5 seconds after it stops, unless it is pressed, enlarged or keyboard focused. A mouse moving over it keeps it out; a resting one doesn't. Taking the thumb or scrollbar sends it away. It also stays out while focus frames show and focus is in the list. A wheel or trackpad over it scrolls the list, as anywhere else. In a folder's long run of tracks, from 30, the thumb or scrollbar serves alone. A screen reader keeps it shown.
+
+Hovering only highlights a group. A click, drag or key enlarges the selected group's label and, less, its two neighbours either side. The labels grow in place, so the strip keeps its width and no group moves under the pointer. They shrink 2 seconds after the last use, keeping focus and the selected group. While a finger is held on the strip, a bubble names the group under it, above the finger and to its left where a thumb doesn't cover it, and never above the strip's top.
+
 Gate hearts on `favorites`. A change must update the same item in listings, entity pages and
 Now Playing. Keep favourites and their pending state scoped to the source.
 
-Tracks, albums and playlists carry a [⋮ menu](../lib/widgets/search_cards/item_menu.dart): last in a row, and beside the name on a grid card. It is a popup menu under the ⋮, right edges aligned, where `kalinkaUsesPopovers` holds, and a bottom sheet otherwise, in three groups split by dividers: Play now, Play next and Add to queue; Go to album, Go to artist, Open folder and Show file path, which opens the File popup Now Playing uses; then the favourite and Add to collection. Offer only what the item supports: album and artist links whose source has catalogues, a file only where the track has a `filePath`, and never the album or folder page the row is already on. Play now on a track row plays as tapping the row does. Rows keep the menu's room while tracks are selected, so columns stay aligned.
+Tracks, albums and playlists carry a [⋮ menu](../lib/widgets/search_cards/item_menu.dart): last in a row, and beside the name on a grid card. It is a popup menu under the ⋮, right edges aligned, where `kalinkaUsesPopovers` holds, and a bottom sheet otherwise, in three groups split by dividers: Play now, Play next and Add to queue; Go to album, Go to artist, Open folder and Show file path, which opens the File popup Now Playing uses; then the favourite and Add to collection. Offer only what the item supports: album and artist links whose source has catalogues, a file only where the track has a `filePath`, and never the album or folder page the row is already on. In a list the ⋮ ends at the tile's right edge. An album, playlist or collection row adds a play button once the row is wide enough for a track's Album column; a narrower one leaves playing to the menu. Play now on a track row plays as tapping the row does. While items are being picked, a track row drops the controls after its time and their room, and the TIME heading moves with it. Everything a tap would pick then carries a [selection mark](../lib/widgets/search_cards/selection_mark.dart) on its cover, or in place of its number on an album page: an empty circle, then a check.
 
 Now Playing shows the playing track's file as the **File** row of Stream details in its Signal path, asking the server for the path when the queued copy has none. The row opens the [file popup](../lib/widgets/track_file_sheet.dart), which copies the path and opens `folderId` as a visit.
 
@@ -131,6 +137,7 @@ Shift+Tab reverses the order. Restore each area's last valid focus.
 
 ```sh
 flutter test test/search_session_test.dart test/search_session_view_mount_test.dart test/results_view_test.dart
+flutter test test/alphabet_index_rail_test.dart test/alphabetical_list_test.dart test/infinite_list_view_test.dart
 flutter test test/catalog_playback_test.dart test/folder_history_test.dart test/collections_edit_test.dart
 flutter test test/shell_navigation_test.dart test/shell_keyboard_navigation_test.dart
 flutter test test/now_playing_layout_test.dart test/now_playing_navigation_test.dart test/renderer_switcher_test.dart

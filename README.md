@@ -14,7 +14,7 @@ The app for Kalinka, a self-hosted music system. It runs on Android, Windows, ma
 
 **[Google Play](https://play.google.com/store/apps/details?id=org.kalinka.kalinka) · [Downloads](https://github.com/Kalinka-Player/KalinkaAI/releases/latest) · [Kalinka server](https://github.com/Kalinka-Player/KalinkaPlayer) · [kalinkaplayer.com](https://kalinkaplayer.com)**
 
-<img src="docs/images/demo.gif" alt="Semantic search demo: searching for 'something melancholic for tonight'" width="280">
+<img src="docs/images/demo.gif" alt="Kalinka searches for dreamy synths for a night drive, browses Jean-Michel Jarre’s albums, and shows live VU meters in kiosk mode and Room EQ in Settings." width="1024">
 
 </div>
 
@@ -28,7 +28,7 @@ Search takes descriptions as well as names. Ask for *"something melancholic for 
 
 ## Install
 
-On Android, Linux desktop, Windows and macOS, Home shows a dismissible notice when a newer Kalinka app is available. You can also find the update beside the installed app version in the server menu. The web UI and the flutter-pi display show only streamer and plugin updates. When one is available, select the crimson update icon beside the connection indicator to open **Settings**. A crimson dot also appears above **Settings** on Home, in the navigation rail and in the server menu.
+An amber dot on the **Settings** gear on Home means an update is available. Open **Settings → General → Software updates** to review app and streamer versions, release notes and installation options. For plugins, open **Music sources** or **HiFi control**. The browser and the streamer's built-in display use the streamer's update process.
 
 ### Android
 

@@ -15,6 +15,8 @@ can sit beside each other. A filter retains a neutral appearance even when selec
 | Current selection in an accent pill | `accentSubtle` over `background`, `accentBorder` edge, `accentTint` label. Use the component's blended fill over artwork. |
 | Current track or selected Settings destination | Subtle tint with a persistent marker. Keep animated playback bars neutral. |
 | Secondary action, applied filter or favourite | Neutral surfaces and icons. Distinguish favourite states by heart shape. |
+| Chevron, disclosure arrow, breadcrumb separator, destination or row icon | `textSecondary`, or `textMuted` in sheets. Crimson marks state and actions, never where a row leads. |
+| Update available | On Home, overlay an 8dp `statusPending` dot with a thin surface outline on the Settings gear. Inside Settings, mark affected destinations and Software updates. Keep playback and browsing toolbars clear. |
 | Filter choices | `surfaceElevated` with `textPrimary` outline and label when selected, `borderDefault` and `textSecondary` otherwise. Reserve crimson for the action. |
 | Pending edit | Amber marker and tint. Reserve the marker's space or paint it over the row so the content stays aligned. |
 | Keyboard focus | A 2dp `textPrimary` outline, independent of selection and hover. |
@@ -43,6 +45,10 @@ Choose a `KalinkaTextStyles` role before constructing a style with `KalinkaFonts
 Use IBM Plex Sans for controls and body text, IBM Plex Mono for paths and technical figures,
 and Playfair Display for display titles. Keep section headings in sentence case on Settings
 pages. Reserve uppercase labels for navigation groups and other established small labels.
+
+On the integrated display, `KalinkaFonts` names the Noto CJK fallbacks installed by
+`kalinka-kiosk`. Keep these fallbacks when styling track credits, library names and paths.
+Flutter-pi cannot choose a system font automatically for a missing character.
 
 ## Shared controls
 

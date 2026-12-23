@@ -170,7 +170,7 @@ void main() {
         expect(heart.left - time.right, closeTo(8, 0.01));
         expect(plus.left - heart.right, closeTo(16, 0.01));
         expect(menu.left, closeTo(plus.right, 0.01));
-        expect(row.right - menu.right, closeTo(8, 0.01));
+        expect(menu.right, closeTo(row.right, 0.01));
         expect(heart.center.dy, closeTo(plus.center.dy, 0.01));
       }
       expect(tester.takeException(), isNull);
@@ -191,7 +191,7 @@ void main() {
           expect(heart.size, const Size.square(48));
           expect(heart.left - time.right, closeTo(8, 0.01));
           expect(menu.left, closeTo(heart.right, 0.01));
-          expect(row.right - menu.right, closeTo(8, 0.01));
+          expect(menu.right, closeTo(row.right, 0.01));
           expect(heart.height, lessThanOrEqualTo(row.height));
         }
         expect(tester.takeException(), isNull);
@@ -211,7 +211,7 @@ void main() {
         final row = tester.getRect(_row(items[0]));
         final time = _time(tester, items[0]);
         final menu = tester.getRect(_in(items[0], _menu));
-        expect(row.right - menu.right, closeTo(8, 0.01));
+        expect(menu.right, closeTo(row.right, 0.01));
         if (width == _wide) {
           final plus = tester.getRect(_in(items[0], _plus));
           expect(plus.left - time.right, closeTo(8, 0.01));
@@ -490,12 +490,12 @@ void main() {
       expect(api.marked, isEmpty);
     });
 
-    testWidgets('goes with the + while tracks are selected, its room kept', (
+    testWidgets('goes with the + and their room while tracks are selected', (
       tester,
     ) async {
       final items = [_track('qobuz', 1), _track('qobuz', 2)];
       final container = await pumpRows(tester, items, width: _wide);
-      final time = _time(tester, items[1]);
+      final row = tester.getRect(_row(items[1]));
 
       container
           .read(selectionStateProvider.notifier)
@@ -504,7 +504,8 @@ void main() {
 
       expect(_hearts, findsNothing);
       expect(_plus, findsNothing);
-      expect(_time(tester, items[1]), time);
+      expect(_time(tester, items[1]).right, closeTo(row.right - 8, 0.01));
+      expect(tester.getRect(_row(items[1])), row);
     });
 
     testWidgets('follows a change made elsewhere', (tester) async {

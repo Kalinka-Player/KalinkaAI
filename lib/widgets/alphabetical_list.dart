@@ -1,14 +1,13 @@
 import 'dart:async';
 import 'dart:math' as math;
 
-import 'package:flutter/gestures.dart' show PointerDeviceKind;
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart' show RenderAbstractViewport;
-import 'package:flutter/services.dart';
 
-import '../theme/app_theme.dart';
+import 'alphabet_index_rail.dart';
+import 'fast_scroller.dart' show DeferringScrollController;
 import 'scroll_reveal.dart';
-import 'scrub_bubble.dart';
 import 'shelf_heading.dart';
 
 /// One contiguous run in server order. The anchors point into the *same*
@@ -22,11 +21,34 @@ class AlphabetSection {
   /// its subfolders by file name. The index ends with a note for it.
   static const tracks = '\u266A';
 
-  /// How the index names [label] to a screen reader.
-  static String spoken(String? label) => switch (label) {
-    tracks => 'Tracks',
-    null => '#',
-    final String text => text,
+  // The run, including its keys, survives pages extending it. A refresh
+  // creates new runs even when the new list reuses some of the same labels.
+  static final _cyrillic = RegExp(r'\p{Script=Cyrillic}', unicode: true);
+  static final _han = RegExp(r'\p{Script=Han}', unicode: true);
+
+  late final entry = switch (label) {
+    tracks => AlphabetIndexEntry(
+      id: Object(),
+      icon: Icons.music_note_rounded,
+      semanticLabel: 'Tracks',
+    ),
+    final String text when _cyrillic.hasMatch(text) => AlphabetIndexEntry(
+      id: Object(),
+      label: text,
+      semanticLabel: 'Cyrillic $text',
+      locale: const Locale('ru'),
+    ),
+    final String text when _han.hasMatch(text) => AlphabetIndexEntry(
+      id: Object(),
+      label: text,
+      semanticLabel: 'Chinese $text',
+      locale: const Locale('zh'),
+    ),
+    _ => AlphabetIndexEntry(
+      id: Object(),
+      label: label ?? '#',
+      semanticLabel: label ?? '#',
+    ),
   };
 
   /// Where the section begins: its heading in a list, the top of the row
@@ -58,8 +80,11 @@ class AlphabeticalList extends StatefulWidget {
     required this.railPadding,
     required this.loadIndex,
     required this.hasMore,
+    this.loading = false,
+    this.loadFailed = false,
     this.headings = true,
-    this.tailScrollbar,
+    this.scrollbar,
+    this.longTail = false,
     this.header,
     this.footer,
   });
@@ -69,27 +94,6 @@ class AlphabeticalList extends StatefulWidget {
   /// A folder lists one row per line: about two screens of them on a TV.
   static const folderMinimumItems = 15;
 
-  /// Phones: one hand scrubs a strip at the screen's edge, and the list
-  /// needs the width more than the strip does.
-  static bool _narrow(BuildContext context) =>
-      MediaQuery.sizeOf(context).shortestSide < 600;
-
-  /// What the index takes from the list's width: nothing on a phone, where
-  /// it lies over the list's edge, shown while the list moves or it is in
-  /// use.
-  static double reservedWidth(BuildContext context) =>
-      _narrow(context) ? 0 : _railWidth(context);
-
-  /// Wide enough for the initial a remote enlarges, and on larger screens a
-  /// full touch target.
-  static double _railWidth(BuildContext context) {
-    final active = math.max(
-      36.0,
-      MediaQuery.textScalerOf(context).scale(24) * 1.4,
-    );
-    return _narrow(context) ? active : math.max(48, active + 8);
-  }
-
   final List<AlphabetSection> sections;
   final int count;
   final int columns;
@@ -97,16 +101,24 @@ class AlphabeticalList extends StatefulWidget {
   final Widget Function(Widget sliver) buildScroll;
   final ScrollController controller;
   final EdgeInsets railPadding;
+
+  /// Request one page, or cancel a request queued behind a refresh.
   final ValueChanged<bool> loadIndex;
   final bool hasMore;
+  final bool loading;
+  final bool loadFailed;
 
   /// Whether a list heads each letter; false runs on through them, under
   /// headings the rows carry themselves.
   final bool headings;
 
-  /// Wraps the list in the thumb or scrollbar that serves a long run after
-  /// the letters, [active] while the list is in that run.
-  final Widget Function(Widget list, bool active)? tailScrollbar;
+  /// Wraps the list in its usual thumb or scrollbar, which the index lies
+  /// over while it shows. Null where lists have neither.
+  final Widget Function(Widget list)? scrollbar;
+
+  /// The run after the letters is long enough for [scrollbar] alone to
+  /// serve it.
+  final bool longTail;
   final Widget? header;
   final Widget? footer;
 
@@ -122,67 +134,100 @@ class _AlphabeticalListState extends State<AlphabeticalList>
   bool _syncScheduled = false;
   int? _focusedItem;
   bool _pointerScrolling = false;
-  bool _waitingForNext = false;
+  AlphabetSection? _requested;
+  bool _aligning = false;
+  bool _interacting = false;
+  bool _resize = false;
+  Size? _size;
+  AlphabetSection? _waiting;
+  int _remainingPages = 0;
 
-  /// Where a finger scrubbing the index is, in this widget; null otherwise.
-  final _touchAt = ValueNotifier<double?>(null);
-  bool _touching = false;
-  bool _scrubbing = false;
-
-  /// On a phone, as of the last build: the index lies over the list, and
-  /// [_reveal] says whether it shows.
-  bool _overlaid = false;
+  /// The index takes no space. It lies over the list's edge and its
+  /// scrollbar, shown while the list moves, while it is in use and while
+  /// keys move focus through the list.
   late final _reveal = ScrollReveal(vsync: this);
 
-  /// The list is in the run after the letters, which [AlphabeticalList.tailScrollbar]
-  /// then serves; kept across its wrapper coming and going.
-  final _inTail = ValueNotifier(false);
+  /// Focus is somewhere in the list, the index or the header it scrolls.
+  bool _focusInside = false;
+
+  /// Keys move focus: the app shows focus frames only then.
+  bool get _keys =>
+      FocusManager.instance.highlightMode == FocusHighlightMode.traditional;
+  bool _keyboardShown = false;
+
+  /// In the run after the letters, where the list's own thumb or scrollbar
+  /// serves and the index stays out of its way.
+  bool _inTail = false;
   final _scrollKey = GlobalKey();
+  double _width = 0;
 
   /// Pointers down on the list, its thumb or scrollbar included.
   final _pressed = <int>{};
+
+  /// Mouse buttons held on the scrollbar, in the lane the index leaves.
+  final _onScrollbar = <int>{};
 
   @override
   void initState() {
     super.initState();
     widget.controller.addListener(_onScroll);
-    FocusManager.instance.addHighlightModeListener(_highlightModeChanged);
+    _rail.addListener(_focusChanged);
     _current.addListener(_syncTail);
+    FocusManager.instance.addHighlightModeListener(_highlightChanged);
     _scheduleSync();
   }
 
-  void _highlightModeChanged(FocusHighlightMode _) {
-    if (!mounted || !_rail.hasFocus) return;
-    setState(() {});
-    _showWhileDriven();
-    _syncTail();
+  void _focusChanged() {
+    if (!_rail.hasFocus) _cancelStep();
   }
+
+  void _cancelStep() {
+    _waiting = null;
+    widget.loadIndex(false);
+  }
+
+  /// The thumb or scrollbar moving the list keeps the index off it.
+  bool get _scrollbarHeld =>
+      _onScrollbar.isNotEmpty ||
+      switch (widget.controller) {
+        final DeferringScrollController controller => controller.deferLoading,
+        _ => false,
+      };
 
   void _onScroll() {
+    if (!_aligning) {
+      _requested = null;
+      _cancelStep();
+    }
     _scheduleSync();
-    if (_overlaid && !_inTail.value) {
+    if (_aligning || _inTail) return;
+    if (!_scrollbarHeld) {
       _reveal.show();
       _restSoon();
+    } else if (!_held) {
+      // Taken by its thumb or scrollbar, the list needs no index over it.
+      _reveal.hide();
     }
   }
 
-  /// On a phone, where the thumb would lie over the index, the index steps
-  /// aside for it unless in use. A hand on the list keeps either until let
-  /// go, so neither is pulled from under it.
+  bool get _held => _interacting || _keyboardShown;
+
+  /// The index steps aside for the list's thumb in the run after the
+  /// letters, unless in use. A hand on the list keeps either until let go,
+  /// so neither is pulled from under it.
   void _syncTail() {
     final sections = widget.sections;
     final inRun =
         sections.isNotEmpty &&
         sections.last.label == AlphabetSection.tracks &&
         _current.value >= sections.length - 1;
-    final was = _inTail.value;
-    final tail =
-        widget.tailScrollbar != null &&
+    final was = _inTail;
+    _inTail =
+        widget.scrollbar != null &&
+        widget.longTail &&
         (inRun || (was && _pressed.isNotEmpty)) &&
-        !(_overlaid && (_driven || _scrubbing));
-    _inTail.value = tail;
-    if (!_overlaid) return;
-    if (tail) {
+        !_held;
+    if (_inTail) {
       _reveal.hide();
     } else if (was) {
       _reveal.show();
@@ -192,26 +237,41 @@ class _AlphabeticalListState extends State<AlphabeticalList>
 
   void _letGo(PointerEvent event) {
     _pressed.remove(event.pointer);
+    _onScrollbar.remove(event.pointer);
     if (_pressed.isEmpty) _syncTail();
   }
 
-  void _restSoon() => _reveal.restSoon(() => _scrubbing || _driven);
+  void _restSoon() => _reveal.restSoon(() => _held);
 
-  /// On a phone the index stays up while a remote or keyboard is on it.
-  void _showWhileDriven() {
-    if (!_overlaid) return;
-    if (_driven) {
+  void _interactionChanged(bool active) {
+    _interacting = active;
+    _syncTail();
+    if (active) {
       _reveal.show();
     } else {
       _restSoon();
     }
   }
 
-  /// A remote, keyboard or mouse is moving through the index, which then
-  /// enlarges the selected initial. A finger covers it, so touch never does.
-  bool get _driven =>
-      _rail.hasFocus &&
-      FocusManager.instance.highlightMode == FocusHighlightMode.traditional;
+  void _highlightChanged(FocusHighlightMode _) => _syncKeyboard();
+
+  void _syncKeyboard() {
+    final shown = _keys && _focusInside;
+    if (shown == _keyboardShown) return;
+    _keyboardShown = shown;
+    _syncTail();
+    if (shown) {
+      _reveal.show();
+    } else {
+      _restSoon();
+    }
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (!TickerMode.valuesOf(context).enabled) _waiting = null;
+  }
 
   @override
   void didUpdateWidget(AlphabeticalList old) {
@@ -223,6 +283,14 @@ class _AlphabeticalListState extends State<AlphabeticalList>
     // Reloaded: the item that had focus has gone with the old items.
     if (widget.sections.firstOrNull != old.sections.firstOrNull) {
       _focusedItem = null;
+      _requested = null;
+      _waiting = null;
+    } else if (_requested != null && _requested != widget.sections[_selected]) {
+      _requested = null;
+    }
+    if (widget.columns != old.columns ||
+        widget.railPadding != old.railPadding) {
+      _resize = true;
     }
     _scheduleSync();
   }
@@ -230,11 +298,9 @@ class _AlphabeticalListState extends State<AlphabeticalList>
   @override
   void dispose() {
     widget.controller.removeListener(_onScroll);
-    FocusManager.instance.removeHighlightModeListener(_highlightModeChanged);
+    FocusManager.instance.removeHighlightModeListener(_highlightChanged);
     _rail.dispose();
     _current.dispose();
-    _inTail.dispose();
-    _touchAt.dispose();
     _reveal.dispose();
     super.dispose();
   }
@@ -282,12 +348,29 @@ class _AlphabeticalListState extends State<AlphabeticalList>
           !widget.controller.hasClients) {
         return;
       }
-      if (_rail.hasFocus && !_pointerScrolling) {
-        if (_waitingForNext && _selected + 1 < widget.sections.length) {
-          _jump(_selected + 1);
+      final resize = _resize;
+      _resize = false;
+      if (!TickerMode.valuesOf(context).enabled) {
+        _waiting = null;
+        return;
+      }
+      if (_waiting != null) {
+        if (!identical(_waiting, widget.sections[_selected])) {
+          _waiting = null;
+        } else if (_selected + 1 < widget.sections.length) {
+          _jump(_selected + 1, load: false);
+          return;
         } else if (!widget.hasMore) {
-          _waitingForNext = false;
+          _waiting = null;
+        } else if (!widget.loading &&
+            !widget.loadFailed &&
+            _remainingPages > 0) {
+          _remainingPages--;
+          widget.loadIndex(true);
         }
+      }
+      if (_requested case final section?) {
+        if (resize) _align(section);
         return;
       }
       // At the very bottom several short sections can share a screen. An
@@ -323,37 +406,60 @@ class _AlphabeticalListState extends State<AlphabeticalList>
     });
   }
 
-  void _jump(int i) {
-    _pointerScrolling = false;
-    _waitingForNext = false;
-    final section = widget.sections[i];
-    _current.value = i;
-    void align() {
-      if (!widget.controller.hasClients) return;
-      final offset = _offset(section);
-      if (offset == null) return;
-      final pos = widget.controller.position;
-      final target = offset.clamp(pos.minScrollExtent, pos.maxScrollExtent);
-      if ((pos.pixels - target).abs() > .5) pos.jumpTo(target);
+  void _align(AlphabetSection section) {
+    if (!widget.controller.hasClients) return;
+    final offset = _offset(section);
+    if (offset == null) return;
+    final pos = widget.controller.position;
+    final target = offset.clamp(pos.minScrollExtent, pos.maxScrollExtent);
+    if ((pos.pixels - target).abs() <= .5) return;
+    _aligning = true;
+    try {
+      pos.jumpTo(target);
+    } finally {
+      _aligning = false;
     }
+  }
 
-    align();
-    // A distant lazy sliver refines its extent when it enters the viewport.
+  void _jump(int i, {bool load = true}) {
+    _pointerScrolling = false;
+    _cancelStep();
+    final section = widget.sections[i];
+    final count = widget.count;
+    _current.value = i;
+    // Several grid initials can share a row, and several last sections can
+    // clamp to the same offset. Retain the requested one until real scrolling.
+    _requested = section;
+    _align(section);
+    if (load && i == widget.sections.length - 1 && widget.hasMore) {
+      widget.loadIndex(true);
+    }
+    // Refine a distant lazy sliver once it enters the viewport. If a page
+    // already arrived, keep the viewport where the original jump left it.
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted &&
-          _rail.hasFocus &&
-          i < widget.sections.length &&
-          identical(widget.sections[_selected], section)) {
-        align();
+      if (mounted && widget.count == count && identical(_requested, section)) {
+        _align(section);
       }
     });
   }
 
-  void _enterSection() {
-    final section = widget.sections[_selected];
-    _jump(_selected);
+  void _loadMore(bool advance) {
+    if (!widget.hasMore) return;
+    if (advance) {
+      // Coalesce held repeats. Allow two follow-up chunks through a split
+      // run. Another Down can continue a particularly long run.
+      if (_waiting != null && widget.loading) return;
+      _waiting = widget.sections[_selected];
+      _remainingPages = 2;
+    }
+    widget.loadIndex(true);
+  }
+
+  void _enterSection(int index) {
+    final section = widget.sections[index];
+    _jump(index, load: false);
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted || !_rail.hasFocus) return;
+      if (!mounted || !_rail.hasFocus || _requested != section) return;
       final context = section.firstItem.currentContext;
       if (context == null) return;
       final row = Focus.of(context);
@@ -373,29 +479,6 @@ class _AlphabeticalListState extends State<AlphabeticalList>
     WidgetsBinding.instance.ensureVisualUpdate();
   }
 
-  KeyEventResult _handleKey(FocusNode _, KeyEvent event) {
-    if (event is KeyUpEvent) return KeyEventResult.ignored;
-    final key = event.logicalKey;
-    if (key == LogicalKeyboardKey.arrowDown) {
-      if (_selected + 1 < widget.sections.length) {
-        _jump(_selected + 1);
-      } else {
-        _waitingForNext = widget.hasMore;
-      }
-    } else if (key == LogicalKeyboardKey.arrowUp) {
-      _jump(math.max(_first, _selected - 1));
-    } else if (key == LogicalKeyboardKey.arrowLeft ||
-        key == LogicalKeyboardKey.enter ||
-        key == LogicalKeyboardKey.select ||
-        key == LogicalKeyboardKey.space ||
-        key == LogicalKeyboardKey.escape) {
-      if (event is KeyDownEvent) _enterSection();
-    } else {
-      return KeyEventResult.ignored;
-    }
-    return KeyEventResult.handled;
-  }
-
   /// Lets the index follow focus through the list, and find each letter's
   /// first item to take focus into.
   Widget _item(int index, Widget child) {
@@ -405,6 +488,7 @@ class _AlphabeticalListState extends State<AlphabeticalList>
       includeSemantics: false,
       onFocusChange: (focused) {
         if (focused) {
+          _requested = null;
           _focusedItem = index;
           _pointerScrolling = false;
           if (mounted) _current.value = _sectionOf(index);
@@ -421,7 +505,6 @@ class _AlphabeticalListState extends State<AlphabeticalList>
   @override
   Widget build(BuildContext context) {
     _reveal.reduceMotion = MediaQuery.disableAnimationsOf(context);
-    _overlaid = AlphabeticalList._narrow(context);
     // A screen reader finds the index by touch, and acts on it, at rest.
     final assisted = MediaQuery.accessibleNavigationOf(context);
     final sections = widget.sections;
@@ -481,44 +564,64 @@ class _AlphabeticalListState extends State<AlphabeticalList>
     if (widget.footer != null) {
       slivers.add(SliverToBoxAdapter(child: widget.footer));
     }
-    // Outside the tail's thumb, so holding it counts as a hand on the list.
+    final list = KeyedSubtree(
+      key: _scrollKey,
+      child: widget.buildScroll(SliverMainAxisGroup(slivers: slivers)),
+    );
+    // Outside the thumb, so holding it counts as a hand on the list.
     final scroll = Listener(
       onPointerDown: (event) {
         _pointerScrolling = true;
         _pressed.add(event.pointer);
+        if (event.kind == PointerDeviceKind.mouse &&
+            event.localPosition.dx >= _width - AlphabetIndexRail.lane) {
+          _onScrollbar.add(event.pointer);
+        }
       },
       onPointerUp: _letGo,
       onPointerCancel: _letGo,
       onPointerSignal: (_) => _pointerScrolling = true,
-      child: ValueListenableBuilder<bool>(
-        valueListenable: _inTail,
-        child: KeyedSubtree(
-          key: _scrollKey,
-          child: widget.buildScroll(SliverMainAxisGroup(slivers: slivers)),
-        ),
-        builder: (context, active, list) =>
-            widget.tailScrollbar?.call(list!, active) ?? list!,
+      child: widget.scrollbar?.call(list) ?? list,
+    );
+    final entries = [
+      for (final section in sections.skip(_first)) section.entry,
+    ];
+    final rail = ValueListenableBuilder<int>(
+      valueListenable: _current,
+      builder: (context, _, _) => AlphabetIndexRail(
+        entries: entries,
+        activeIndex: _selected - _first,
+        focusNode: _rail,
+        onSelect: (i) => _jump(i + _first),
+        onActivate: (i) => _enterSection(i + _first),
+        onInteractionChanged: _interactionChanged,
+        onLoadMore: _loadMore,
+        onCancelStep: _cancelStep,
+        onScroll: _scrollBy,
+        hasMore: widget.hasMore,
+        loading: widget.loading,
+        loadFailed: widget.loadFailed,
+        insets: widget.railPadding,
       ),
     );
-    final rail = Focus(
-      focusNode: _rail,
-      onKeyEvent: _handleKey,
-      onFocusChange: (focused) {
-        _pointerScrolling = false;
-        _waitingForNext = false;
-        widget.loadIndex(focused);
-        if (!mounted) return;
-        setState(() {});
-        _showWhileDriven();
-        _syncTail();
-      },
-      child: ValueListenableBuilder<int>(
-        valueListenable: _current,
-        builder: (context, _, _) => _buildRail(context),
-      ),
-    );
-    final list = _overlaid
-        ? Stack(
+    return LayoutBuilder(
+      builder: (context, bounds) {
+        _width = bounds.maxWidth;
+        if (_size != bounds.biggest) {
+          _size = bounds.biggest;
+          _resize = true;
+          _scheduleSync();
+        }
+        return Focus(
+          canRequestFocus: false,
+          skipTraversal: true,
+          includeSemantics: false,
+          onFocusChange: (inside) {
+            _focusInside = inside;
+            _syncKeyboard();
+          },
+          child: Stack(
+            clipBehavior: Clip.none,
             fit: StackFit.expand,
             children: [
               Actions(
@@ -526,12 +629,21 @@ class _AlphabeticalListState extends State<AlphabeticalList>
                 child: scroll,
               ),
               Positioned(
-                top: widget.railPadding.top,
-                bottom: widget.railPadding.bottom,
-                right: widget.railPadding.right,
+                top: 0,
+                bottom: 0,
+                right: 0,
                 child: ListenableBuilder(
                   listenable: _reveal.opacity,
-                  child: rail,
+                  // A mouse moving over the index keeps it out a while; a
+                  // resting one lets it go.
+                  child: MouseRegion(
+                    hitTestBehavior: HitTestBehavior.deferToChild,
+                    onHover: (_) {
+                      _reveal.show();
+                      _restSoon();
+                    },
+                    child: rail,
+                  ),
                   builder: (context, rail) {
                     final shown = assisted ? 1.0 : _reveal.opacity.value;
                     return IgnorePointer(
@@ -546,336 +658,19 @@ class _AlphabeticalListState extends State<AlphabeticalList>
                 ),
               ),
             ],
-          )
-        : Row(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Expanded(child: scroll),
-              Padding(padding: widget.railPadding, child: rail),
-            ],
-          );
-    return LayoutBuilder(
-      builder: (context, bounds) => Stack(
-        fit: StackFit.expand,
-        children: [
-          list,
-          ListenableBuilder(
-            listenable: Listenable.merge([_touchAt, _current]),
-            builder: (context, _) => _bubble(context, bounds.maxHeight),
           ),
-        ],
-      ),
+        );
+      },
     );
   }
 
-  Widget _bubble(BuildContext context, double height) {
-    final y = _touchAt.value;
-    if (y == null || widget.sections.isEmpty) return const SizedBox.shrink();
-    return Positioned(
-      right:
-          widget.railPadding.right + AlphabeticalList._railWidth(context) + 8,
-      top: (y - ScrubBubble.size / 2).clamp(
-        0.0,
-        math.max(0.0, height - ScrubBubble.size),
-      ),
-      child: IgnorePointer(
-        child: ExcludeSemantics(
-          child: switch (widget.sections[_selected].label) {
-            AlphabetSection.tracks => const ScrubBubble.icon(_tracksIcon),
-            final label => ScrubBubble(label ?? '#'),
-          },
-        ),
-      ),
-    );
-  }
-
-  void _selectLetter(int index) {
-    _rail.requestFocus();
-    _jump(index);
-  }
-
-  Widget _buildRail(BuildContext context) {
-    final selected = _selected;
-    final scaler = MediaQuery.textScalerOf(context);
-    final narrow = AlphabeticalList._narrow(context);
-    final restSize = narrow ? 12.0 : 14.0;
-    final slot = math.max(22.0, scaler.scale(restSize) * 1.4);
-    final activeSlot = math.max(36.0, scaler.scale(24) * 1.4);
-    final driven = _driven;
-    return Semantics(
-      label: 'Alphabet index',
-      value: AlphabetSection.spoken(widget.sections[selected].label),
-      onIncrease: selected + 1 < widget.sections.length
-          ? () => _selectLetter(selected + 1)
-          : null,
-      increasedValue: selected + 1 < widget.sections.length
-          ? AlphabetSection.spoken(widget.sections[selected + 1].label)
-          : null,
-      onDecrease: selected > _first ? () => _selectLetter(selected - 1) : null,
-      decreasedValue: selected > _first
-          ? AlphabetSection.spoken(widget.sections[selected - 1].label)
-          : null,
-      child: SizedBox(
-        width: AlphabeticalList._railWidth(context),
-        child: LayoutBuilder(
-          builder: (context, bounds) {
-            final more =
-                widget.hasMore && bounds.maxHeight >= activeSlot + slot;
-            final height = bounds.maxHeight - (more ? slot : 0);
-            final first = _first;
-            final count = widget.sections.length - first;
-            final compact = narrow || count * slot + activeSlot - slot > height;
-            double fontSize(int i) => switch ((i - selected).abs()) {
-              _ when !driven => restSize,
-              0 => 24,
-              1 when compact => 20,
-              2 when compact => 17,
-              _ => restSize,
-            };
-
-            // Reserve room for the magnified neighborhood. On short screens
-            // the distant letters share the rest of the track. Both ends stay
-            // reachable in one continuous stroke, even at large text scales.
-            final sizes = [
-              for (var i = first; i < widget.sections.length; i++) fontSize(i),
-            ];
-            final natural = [
-              for (final size in sizes)
-                size == 24
-                    ? activeSlot
-                    : math.max(slot, scaler.scale(size) * 1.4),
-            ];
-            var magnifiedHeight = 0.0;
-            var otherCount = 0;
-            for (var i = 0; i < count; i++) {
-              if (sizes[i] == restSize) {
-                otherCount++;
-              } else {
-                magnifiedHeight += natural[i];
-              }
-            }
-            final otherExtent = otherCount == 0
-                ? 0.0
-                : ((height - magnifiedHeight) / otherCount).clamp(
-                    math.min(slot, height / (count * 2)),
-                    slot,
-                  );
-            final magnifiedScale =
-                ((height - otherCount * otherExtent) / magnifiedHeight).clamp(
-                  0.0,
-                  1.0,
-                );
-            // When distant initials get too close to read, label a run with
-            // one representative. Its immediate neighbors expand into
-            // individual targets as soon as the pointer reaches it.
-            final stride = otherExtent > 0
-                ? (scaler.scale(restSize) * 1.15 / otherExtent).ceil()
-                : 1;
-            final stops = <({int label, double height, double end})>[];
-            var extent = 0.0;
-            // Where the list is stays named even when no initial is enlarged.
-            bool runs(int i) => sizes[i] == restSize && i != selected - first;
-            for (var n = 0; n < count;) {
-              var last = n;
-              while (last + 1 < count &&
-                  last - n + 1 < stride &&
-                  runs(n) &&
-                  runs(last + 1)) {
-                last++;
-              }
-              final label = n == 0
-                  ? n
-                  : last == count - 1
-                  ? last
-                  : (n + last) ~/ 2;
-              final cellHeight =
-                  (sizes[n] == restSize
-                          ? otherExtent * (last - n + 1)
-                          : natural[n] * magnifiedScale)
-                      .toDouble();
-              extent += cellHeight;
-              stops.add((label: label, height: cellHeight, end: extent));
-              n = last + 1;
-            }
-            final top = (height - extent) / 2;
-
-            void scrub(double y, {bool starting = false}) {
-              if (widget.sections.isEmpty) return;
-              _rail.requestFocus();
-              final local = y - top;
-              if (starting &&
-                  more &&
-                  local >= extent &&
-                  local < extent + slot) {
-                return;
-              }
-              final target = stops.firstWhere(
-                (stop) => local < stop.end,
-                orElse: () => stops.last,
-              );
-              final i = (first + target.label).clamp(
-                _first,
-                widget.sections.length - 1,
-              );
-              if (starting || i != _selected) _jump(i);
-              if (_touching) {
-                // Off either end, stay beside the initial the finger reached.
-                _touchAt.value =
-                    widget.railPadding.top +
-                    y.clamp(
-                      top + stops.first.height / 2,
-                      top + extent - stops.last.height / 2,
-                    );
-              }
-            }
-
-            void lift() {
-              _touchAt.value = null;
-              _scrubbing = false;
-              if (narrow) _restSoon();
-              _syncTail();
-            }
-
-            final letters = Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                for (final stop in stops)
-                  SizedBox(
-                    height: stop.height,
-                    width: double.infinity,
-                    child: _railLetter(first + stop.label, sizes[stop.label]),
-                  ),
-                if (more)
-                  Semantics(
-                    button: true,
-                    onTap: _rail.requestFocus,
-                    child: SizedBox(
-                      height: slot,
-                      child: const FittedBox(
-                        fit: BoxFit.scaleDown,
-                        child: Text(
-                          '…',
-                          semanticsLabel: 'More letters',
-                          style: TextStyle(color: KalinkaColors.textSecondary),
-                        ),
-                      ),
-                    ),
-                  ),
-              ],
-            );
-
-            // Inside the detector, so it learns the kind before onDown.
-            Widget kindOf(Widget child) => Listener(
-              behavior: HitTestBehavior.opaque,
-              onPointerDown: (event) => _touching = switch (event.kind) {
-                PointerDeviceKind.touch ||
-                PointerDeviceKind.stylus ||
-                PointerDeviceKind.invertedStylus => true,
-                _ => false,
-              },
-              child: child,
-            );
-
-            // Keep the detector fixed on the whole gutter. Loading another
-            // page can move or expand the strip during the same gesture.
-            return GestureDetector(
-              // Over a phone's list only the band holding the letters takes
-              // a touch: the rows above and below it keep theirs.
-              behavior: narrow
-                  ? HitTestBehavior.deferToChild
-                  : HitTestBehavior.opaque,
-              excludeFromSemantics: true,
-              onVerticalDragDown: (d) {
-                _scrubbing = true;
-                _syncTail();
-                if (narrow) _reveal.show();
-                scrub(d.localPosition.dy, starting: true);
-              },
-              onVerticalDragStart: (d) => scrub(d.localPosition.dy),
-              onVerticalDragUpdate: (d) => scrub(d.localPosition.dy),
-              onVerticalDragEnd: (_) => lift(),
-              onVerticalDragCancel: lift,
-              child: narrow
-                  ? Align(
-                      alignment: Alignment.centerRight,
-                      child: kindOf(
-                        SizedBox(
-                          width: double.infinity,
-                          child: Align(
-                            alignment: Alignment.centerRight,
-                            heightFactor: 1,
-                            // Over the list, a backing keeps them readable.
-                            child: Container(
-                              width: driven
-                                  ? null
-                                  : math.max(24.0, scaler.scale(restSize) * 2),
-                              margin: EdgeInsets.only(right: driven ? 0 : 4),
-                              decoration: BoxDecoration(
-                                color: KalinkaColors.surfaceElevated.withValues(
-                                  alpha: 0.9,
-                                ),
-                                borderRadius: BorderRadius.circular(12),
-                              ),
-                              child: letters,
-                            ),
-                          ),
-                        ),
-                      ),
-                    )
-                  : kindOf(
-                      Align(alignment: Alignment.centerRight, child: letters),
-                    ),
-            );
-          },
-        ),
-      ),
-    );
-  }
-
-  Widget _railLetter(int index, double fontSize) {
-    final active = index == _selected;
-    final label = widget.sections[index].label ?? '#';
-    final color = active
-        ? KalinkaColors.textPrimary
-        : KalinkaColors.textSecondary;
-    // Tracking only pushes a lone initial off the centre of its slot.
-    final style = KalinkaTextStyles.sectionLabel.copyWith(
-      letterSpacing: 0,
-      color: color,
-    );
-    return Semantics(
-      button: true,
-      selected: active,
-      label: AlphabetSection.spoken(label),
-      excludeSemantics: true,
-      onTap: () => _selectLetter(index),
-      child: Container(
-        alignment: Alignment.center,
-        decoration: active && _driven
-            ? BoxDecoration(
-                color: KalinkaColors.surfaceOverlay,
-                border: Border.all(color: KalinkaColors.textPrimary, width: 2),
-                borderRadius: BorderRadius.circular(8),
-              )
-            : null,
-        child: FittedBox(
-          fit: BoxFit.scaleDown,
-          child: TweenAnimationBuilder<double>(
-            duration: MediaQuery.disableAnimationsOf(context)
-                ? Duration.zero
-                : const Duration(milliseconds: 90),
-            tween: Tween(end: fontSize),
-            builder: (_, size, _) => label == AlphabetSection.tracks
-                ? Icon(_tracksIcon, size: size, color: color)
-                : Text(label, style: style.copyWith(fontSize: size)),
-          ),
-        ),
-      ),
-    );
+  /// A wheel or trackpad over the index moves the list beneath it.
+  void _scrollBy(double delta) {
+    if (widget.controller.hasClients) {
+      widget.controller.position.pointerScroll(delta);
+    }
   }
 }
-
-const _tracksIcon = Icons.music_note_rounded;
 
 /// The list's arrows keep the handling around it. Right that leaves focus
 /// where it was then reaches the index lying over the list's edge, which is

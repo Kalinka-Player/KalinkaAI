@@ -1,0 +1,5 @@
+- Set a fixed IP address while setting up a streamer
+- A menu on every track, album and playlist, with Play next and Add to queue
+- See where a track's file is, with Copy path and Open folder
+- An unplugged or switched-off DAC shows as disconnected
+- Tidier library rows, alphabet index and Settings

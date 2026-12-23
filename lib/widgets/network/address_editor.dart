@@ -1,20 +1,10 @@
 import 'package:flutter/material.dart';
 
 import '../../data_model/box_network.dart';
-import '../../data_model/presentation_schema.dart' show OptionSpec;
 import '../../theme/app_theme.dart';
-import '../../theme/field_decoration.dart';
 import '../kalinka_bottom_sheet.dart';
 import '../kalinka_button.dart';
-import '../keyboard/app_keyboard_navigation.dart';
-import '../settings_controls/settings_enum_dropdown.dart';
-import '../settings_controls/settings_enum_pills.dart';
-
-/// The subnet mask a network of [prefix] bits has, such as `255.255.255.0`.
-String subnetMask(int prefix) {
-  final bits = (0xffffffff << (32 - prefix)) & 0xffffffff;
-  return [24, 16, 8, 0].map((shift) => (bits >> shift) & 255).join('.');
-}
+import 'ipv4_fields.dart';
 
 /// Edits how [iface] gets its address. Apply hands the settings to [onApply],
 /// which returns why the box refused them, or null once it took them; the
@@ -36,58 +26,35 @@ class AddressEditor extends StatefulWidget {
 }
 
 class _AddressEditorState extends State<AddressEditor> {
-  static const _automatic = 'Automatic';
-  static const _fixed = 'Fixed address';
-  static final _prefixes = [
-    for (var prefix = 30; prefix >= 8; prefix--)
-      OptionSpec(value: '$prefix', label: '${subnetMask(prefix)} (/$prefix)'),
-  ];
-
   late final BoxConnection? _connection = widget.iface.connection;
-  late Ipv4Method _method = _connection?.saved.method ?? Ipv4Method.automatic;
-  late final Ipv4Config _start = switch (_connection) {
-    null => const Ipv4Config(),
-    final c when c.saved.method == Ipv4Method.fixed => c.saved.config,
-    final c => c.current,
-  };
-  late final _address = TextEditingController(text: _start.address);
-  late int _prefix = _start.prefix ?? 24;
-  late final _gateway = TextEditingController(text: _start.gateway);
-  late final _dns = [
-    TextEditingController(text: _start.dns.elementAtOrNull(0)),
-    TextEditingController(text: _start.dns.elementAtOrNull(1)),
-  ];
+  late final _draft = Ipv4Draft(
+    method: _connection?.saved.method ?? Ipv4Method.automatic,
+    start: switch (_connection) {
+      null => const Ipv4Config(),
+      final c when c.saved.method == Ipv4Method.fixed => c.saved.config,
+      final c => c.current,
+    },
+  );
   String? _error;
   bool _applying = false;
 
   @override
   void dispose() {
-    for (final controller in [_address, _gateway, ..._dns]) {
-      controller.dispose();
-    }
+    _draft.dispose();
     super.dispose();
   }
 
-  String? _text(TextEditingController controller) {
-    final text = controller.text.trim();
-    return text.isEmpty ? null : text;
-  }
-
   String get _hint {
-    final missing = [
-      if (_text(_gateway) == null) 'a gateway',
-      if (_dns.every((dns) => _text(dns) == null)) 'a DNS server',
-    ];
-    if (_method == Ipv4Method.fixed && missing.isNotEmpty) {
-      return 'Without ${missing.join(' or ')}, the streamer cannot reach '
-          'streaming services or updates. It still plays music from your '
-          'network.';
+    if (_draft.warning case final warning?) return warning;
+    if (widget.iface.cable && !widget.iface.connected) {
+      return 'The streamer uses these settings on its Ethernet connection '
+          'right away.';
     }
     if (!widget.iface.connected) {
       return 'The streamer saves these settings now and uses them when a '
           'cable is connected.';
     }
-    if (_method == Ipv4Method.automatic) {
+    if (!_draft.fixed) {
       return 'Your router assigns the address. Kalinka follows the streamer '
           'to it. If it cannot reach it there, the streamer goes back to its '
           'current settings within 3 minutes.';
@@ -98,26 +65,15 @@ class _AddressEditorState extends State<AddressEditor> {
   }
 
   Future<void> _apply() async {
-    final address = _text(_address);
-    if (_method == Ipv4Method.fixed && address == null) {
-      setState(() => _error = 'Enter the address the streamer should use.');
+    if (_draft.problem case final problem?) {
+      setState(() => _error = problem);
       return;
     }
-    final settings = _method == Ipv4Method.automatic
-        ? const Ipv4Settings.automatic()
-        : Ipv4Settings.fixed(
-            Ipv4Config(
-              address: address,
-              prefix: _prefix,
-              gateway: _text(_gateway),
-              dns: _dns.map(_text).nonNulls.toList(),
-            ),
-          );
     setState(() {
       _applying = true;
       _error = null;
     });
-    final refused = await widget.onApply(settings);
+    final refused = await widget.onApply(_draft.settings);
     if (!mounted) return;
     if (refused == null) {
       Navigator.of(context).pop();
@@ -129,36 +85,10 @@ class _AddressEditorState extends State<AddressEditor> {
     });
   }
 
-  Widget _field(String label, TextEditingController controller, String key) =>
-      Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Text(label, style: KalinkaTextStyles.trayRowLabel),
-          const SizedBox(height: 8),
-          AppKeyboardTextEntry(
-            child: TextField(
-              key: ValueKey(key),
-              controller: controller,
-              readOnly: _applying,
-              autocorrect: false,
-              enableSuggestions: false,
-              keyboardType: TextInputType.url,
-              textInputAction: TextInputAction.next,
-              style: kalinkaFieldText(),
-              decoration: kalinkaFieldDecoration(
-                hint: 'For example 192.168.1.50',
-              ),
-              onChanged: (_) => setState(() => _error = null),
-            ),
-          ),
-        ],
-      );
-
   @override
   Widget build(BuildContext context) {
     final connection = _connection;
     final current = connection?.current.address;
-    final fixed = _method == Ipv4Method.fixed;
     return Column(
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -184,35 +114,11 @@ class _AddressEditorState extends State<AddressEditor> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                SettingsEnumPills(
-                  options: const [_automatic, _fixed],
-                  selected: fixed ? _fixed : _automatic,
-                  onChanged: (choice) => setState(() {
-                    _method = choice == _fixed
-                        ? Ipv4Method.fixed
-                        : Ipv4Method.automatic;
-                    _error = null;
-                  }),
+                Ipv4Fields(
+                  draft: _draft,
+                  readOnly: _applying,
+                  onChanged: () => setState(() => _error = null),
                 ),
-                if (fixed) ...[
-                  const SizedBox(height: 20),
-                  _field('IP address', _address, 'ip-address'),
-                  const SizedBox(height: 16),
-                  Text('Subnet mask', style: KalinkaTextStyles.trayRowLabel),
-                  const SizedBox(height: 8),
-                  SettingsEnumDropdown(
-                    options: _prefixes,
-                    selectedValue: '$_prefix',
-                    onChanged: (value) =>
-                        setState(() => _prefix = int.parse(value)),
-                  ),
-                  const SizedBox(height: 16),
-                  _field('Gateway', _gateway, 'ip-gateway'),
-                  const SizedBox(height: 16),
-                  _field('DNS server', _dns[0], 'ip-dns-1'),
-                  const SizedBox(height: 16),
-                  _field('Second DNS server', _dns[1], 'ip-dns-2'),
-                ],
                 const SizedBox(height: 16),
                 Text(_hint, style: KalinkaTextStyles.trayRowSublabel),
               ],

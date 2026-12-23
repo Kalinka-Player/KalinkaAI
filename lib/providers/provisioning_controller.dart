@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 
+import '../data_model/box_network.dart';
 import 'provisioning_protocol.dart';
 import 'provisioning_transport.dart';
 
@@ -51,6 +52,9 @@ class ProvisioningController extends ChangeNotifier {
   bool _disposed = false;
   String? _identity;
 
+  /// The fixed address the last join asked for; null for an automatic one.
+  String? _fixedAddress;
+
   /// The selected streamer's server id, once it has said it.
   String? get identity => _identity;
 
@@ -79,6 +83,7 @@ class ProvisioningController extends ChangeNotifier {
     status = null;
     endpoint = null;
     _identity = null;
+    _fixedAddress = null;
     networks.clear();
     wifiStage = null;
     wifiScanError = null;
@@ -135,6 +140,7 @@ class ProvisioningController extends ChangeNotifier {
     _scanTimer?.cancel();
     if (selected?.id != box.id) {
       _identity = null;
+      _fixedAddress = null;
       status = null;
     }
     selected = box;
@@ -185,8 +191,16 @@ class ProvisioningController extends ChangeNotifier {
     _changed();
   }
 
-  Future<void> join(String ssid, String password, String country) async {
+  /// Joins [ssid]. A fixed address in [ipv4] is sent only to a streamer that
+  /// takes one; any other gets nothing, not even the password.
+  Future<void> join(
+    String ssid,
+    String password,
+    String country, {
+    Ipv4Settings ipv4 = const Ipv4Settings.automatic(),
+  }) async {
     if (scanningWifi) return;
+    final fixed = ipv4.method == Ipv4Method.fixed;
     final generation = ++_generation;
     phase = SetupPhase.joining;
     error = null;
@@ -205,6 +219,13 @@ class ProvisioningController extends ChangeNotifier {
       if (ready.state != BoxState.idle && ready.state != BoxState.failed) {
         throw StateError('Setup is closed');
       }
+      if (fixed && !ready.canJoinWithFixedAddress) {
+        error = fixedAddressUnsupported;
+        phase = SetupPhase.credentials;
+        _changed();
+        return;
+      }
+      _fixedAddress = fixed ? ipv4.config.address : null;
       try {
         // A lost final acknowledgement does not mean the join was rejected.
         for (final frame in provisionFrames({
@@ -212,6 +233,7 @@ class ProvisioningController extends ChangeNotifier {
           'ssid': ssid,
           'password': password,
           'country': country,
+          if (fixed) 'ipv4': ipv4.toJson(),
         })) {
           if (!_current(generation)) return;
           await transport.write(frame);
@@ -230,8 +252,7 @@ class ProvisioningController extends ChangeNotifier {
       await _waitForJoin(generation);
     } catch (_) {
       if (_current(generation)) {
-        error =
-            'Could not confirm the streamer’s status. Retry to check whether it joined Wi-Fi.';
+        error = 'Could not confirm the streamer’s status. Retry to check whether it joined Wi-Fi.';
         phase = SetupPhase.joining;
       }
     }
@@ -300,7 +321,10 @@ class ProvisioningController extends ChangeNotifier {
       }
       if (!_current(generation)) return;
       if (status!.state == BoxState.failed) {
-        error = status!.failureMessage;
+        final address = _fixedAddress;
+        error = address != null && status!.reason == 3
+            ? fixedAddressFailure(address)
+            : status!.failureMessage;
         // The failure reason identifies a missed final progress update too.
         wifiStage = switch (status!.reason) {
           3 => WifiJoinStage.gettingAddress,
@@ -317,8 +341,7 @@ class ProvisioningController extends ChangeNotifier {
       await Future<void>.delayed(pollInterval);
     }
     if (_current(generation)) {
-      error =
-          'The streamer has not confirmed a connection. Retry to check its status.';
+      error = 'The streamer has not confirmed a connection. Retry to check its status.';
     }
   }
 
@@ -499,6 +522,9 @@ class ProvisioningController extends ChangeNotifier {
     if (_current(generation)) {
       error = status!.isTest
           ? 'Test credentials received. Start Kalinka on the laptop to test the network handoff.'
+          : _fixedAddress != null
+          ? 'The streamer joined Wi-Fi as $_fixedAddress but could not be reached there. Put this phone on the same '
+                'network, or go back to change the address.'
           : 'The streamer joined Wi-Fi but could not be reached. Put this phone on the same network, '
                 'allow Local Network access, and check that the router allows devices to communicate.';
       _changed();

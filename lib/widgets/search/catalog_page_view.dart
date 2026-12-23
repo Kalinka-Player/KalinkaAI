@@ -1088,10 +1088,6 @@ class _CatalogPageViewState extends ConsumerState<CatalogPageView> {
     // List is always a table, one row per line; only Grid goes across. Both
     // share one tree, so switching keeps what has loaded and where it is.
     final scale = MediaQuery.textScalerOf(context).scale(16) / 16;
-    final indexWidth =
-        alphabet != null && _total >= AlphabeticalList.minimumItems
-        ? AlphabeticalList.reservedWidth(context)
-        : 0.0;
     final listView = LayoutBuilder(
       builder: (context, constraints) => grid
           ? listOf(
@@ -1102,9 +1098,7 @@ class _CatalogPageViewState extends ConsumerState<CatalogPageView> {
                 MediaQuery.textScalerOf(context),
               ),
               columns: artworkGridColumns(
-                constraints.maxWidth -
-                    indexWidth -
-                    2 * (16 - ArtworkGridCard.inset),
+                constraints.maxWidth - 2 * (16 - ArtworkGridCard.inset),
                 scale,
                 wide: cardShape > 1,
                 tracks: gridKind == BrowseType.track,

@@ -74,15 +74,6 @@ class _SettingsSectionState extends State<SettingsSection> {
             : KalinkaColors.surfaceRaised,
         borderRadius: radius,
       ),
-      // Paint over the surface so opening it never moves the text.
-      foregroundDecoration: _expanded
-          ? BoxDecoration(
-              borderRadius: radius,
-              border: const Border(
-                left: BorderSide(color: KalinkaColors.accentTint, width: 3),
-              ),
-            )
-          : null,
       clipBehavior: Clip.antiAlias,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -127,7 +118,7 @@ class _SettingsSectionState extends State<SettingsSection> {
                       child: const Icon(
                         Icons.keyboard_arrow_down_rounded,
                         size: 23,
-                        color: KalinkaColors.accentTint,
+                        color: KalinkaColors.textSecondary,
                       ),
                     ),
                   ],

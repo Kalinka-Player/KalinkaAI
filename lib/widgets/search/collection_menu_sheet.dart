@@ -86,6 +86,7 @@ class _CollectionMenu extends StatelessWidget {
         const SheetDivider(),
         SheetRow(
           icon: Icons.edit_rounded,
+          iconSize: SheetRow.menuIconSize,
           iconBackground: KalinkaColors.accentSubtle,
           iconColor: KalinkaColors.accentTint,
           label: 'Rename',
@@ -96,6 +97,7 @@ class _CollectionMenu extends StatelessWidget {
         const SheetDivider(),
         SheetRow(
           icon: Icons.delete_outline_rounded,
+          iconSize: SheetRow.menuIconSize,
           iconBackground: KalinkaColors.actionDelete.withValues(alpha: 0.12),
           iconColor: KalinkaColors.actionDelete,
           label: 'Delete',

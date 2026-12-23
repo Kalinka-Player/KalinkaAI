@@ -36,6 +36,57 @@ class Ipv4Config {
   );
 }
 
+/// Why a fixed address cannot be sent to a streamer that does not take one.
+const fixedAddressUnsupported =
+    'This streamer’s software cannot join Wi-Fi with a fixed address. Choose '
+    'Automatic to connect it now, or connect it by Ethernet and update it. '
+    'Nothing has been sent to it.';
+
+/// Why a join with the fixed [address] failed once Wi-Fi itself connected.
+String fixedAddressFailure(String address) =>
+    'The streamer could not use $address on this network. Check the address '
+    'and the gateway; another device may also have the address.';
+
+/// The supervisor's code for what is wrong with [config] as a fixed address, or
+/// null, by the rules the supervisor checks it with.
+String? fixedAddressProblem(Ipv4Config config) {
+  final address = _hostAddress(config.address);
+  final prefix = config.prefix;
+  if (address == null || prefix == null || prefix < 8 || prefix > 30) {
+    return 'invalid_address';
+  }
+  final hostBits = 0xffffffff >> prefix;
+  bool onNetwork(int host) =>
+      (host | hostBits) == (address | hostBits) &&
+      host & hostBits != 0 &&
+      host & hostBits != hostBits;
+  if (!onNetwork(address)) return 'invalid_address';
+  if (config.gateway != null) {
+    final gateway = _hostAddress(config.gateway);
+    if (gateway == null || gateway == address || !onNetwork(gateway)) {
+      return 'invalid_gateway';
+    }
+  }
+  final dns = config.dns.map(_hostAddress).toList();
+  return dns.contains(null) || dns.length > 3 || dns.toSet().length < dns.length
+      ? 'invalid_dns'
+      : null;
+}
+
+/// [text] as an IPv4 address a machine can have, or null.
+int? _hostAddress(String? text) {
+  final match = RegExp(r'^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$')
+      .firstMatch(text ?? '');
+  if (match == null) return null;
+  final parts = [for (var i = 1; i <= 4; i++) match.group(i)!];
+  if (parts.any((p) => p.length > 1 && p[0] == '0' || int.parse(p) > 255)) {
+    return null;
+  }
+  final [a, b, c, d] = parts.map(int.parse).toList();
+  final reserved = a == 0 || a == 127 || a >= 224 || a == 169 && b == 254;
+  return reserved ? null : (a << 24) + (b << 16) + (c << 8) + d;
+}
+
 /// The settings a box connection is saved with, or is to be given.
 class Ipv4Settings {
   final Ipv4Method method;
@@ -110,6 +161,10 @@ class BoxInterface {
   /// Whether something is up on it.
   final bool connected;
 
+  /// Whether Ethernet has a cable in, even while it waits for an address;
+  /// false too where an older supervisor does not say.
+  final bool cable;
+
   /// What a change acts on: the connection up, or for Ethernet with nothing
   /// up, the profile it would come up with. Null where there is none, or what
   /// is up gets its address some other way.
@@ -119,6 +174,7 @@ class BoxInterface {
     required this.name,
     required this.kind,
     this.connected = true,
+    this.cable = false,
     this.connection,
   });
 
@@ -150,6 +206,7 @@ class BoxInterface {
         final bool connected => connected,
         _ => connection is Map,
       },
+      cable: json['cable'] == true,
       connection: connection is Map && saved != null
           ? BoxConnection(
               name: connection['name']?.toString() ?? '',

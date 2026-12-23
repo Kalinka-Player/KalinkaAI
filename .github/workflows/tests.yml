@@ -83,5 +83,6 @@ jobs:
           cache: true
       - run: flutter pub get
       - run: flutter test
+      - run: flutter test --dart-define=KALINKA_FLUTTER_PI=true test/kiosk_fonts_test.dart
       - run: python3 test/kiosk_launcher_test.py
       - run: python3 test/web_deb_test.py

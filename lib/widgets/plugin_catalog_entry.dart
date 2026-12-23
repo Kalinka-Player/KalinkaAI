@@ -217,7 +217,7 @@ class PluginRow extends StatelessWidget {
           Icons.chevron_right,
           key: ValueKey('plugin-chevron'),
           size: 24,
-          color: KalinkaColors.accentTint,
+          color: KalinkaColors.textSecondary,
         ),
       ),
     );

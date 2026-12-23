@@ -6,6 +6,7 @@ import 'package:url_launcher/url_launcher.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../data_model/presentation_schema.dart' show ModuleSpec;
+import '../providers/address_change_provider.dart';
 import '../providers/connection_settings_provider.dart';
 import '../providers/connection_state_provider.dart';
 import '../providers/kalinka_player_api_provider.dart';
@@ -666,6 +667,9 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
     }
 
     final settings = ref.watch(settingsProvider);
+    final streamer = ref
+        .watch(connectionSettingsProvider.select((s) => s.baseUrl))
+        .replace(port: supervisorPort);
 
     // No OPTIONAL/RECOMMENDED badges: a step that says plainly what happens
     // if you leave it alone tells the user more than a label does.
@@ -677,10 +681,10 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             NetworkSetupPanel(
-              endpoint: ref
-                  .read(connectionSettingsProvider)
-                  .baseUrl
-                  .replace(port: supervisorPort),
+              // Anew at the address a change moved the streamer to.
+              key: ValueKey(streamer),
+              endpoint: streamer,
+              editsAddresses: true,
               onReconnect: (player) async {
                 if (kIsWeb) {
                   await launchUrl(player, webOnlyWindowName: '_self');
@@ -758,7 +762,7 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
     // waits for everything staged to be accepted; the review says what is
     // not.
     final nextEnabled = switch (_step) {
-      1 => !_networkBusy,
+      1 => !_networkBusy && ref.watch(addressChangeProvider) == null,
       3 => setupStepReady(settings),
       _ when _step == _stepCount - 1 =>
         !settings.hasBlockingIssues && !_starting,

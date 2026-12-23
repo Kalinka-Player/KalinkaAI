@@ -64,6 +64,7 @@ import 'package:kalinka/widgets/page_banner.dart';
 import 'package:kalinka/widgets/demo_read_only_dialog.dart';
 import 'package:kalinka/widgets/configuration_appearance.dart';
 import 'package:kalinka/widgets/settings_controls/settings_action_row.dart';
+import 'package:kalinka/widgets/settings_controls/settings_enum_dropdown.dart';
 import 'package:kalinka/widgets/settings_controls/settings_jump_target.dart';
 import 'package:kalinka/screens/configuration_review_screen.dart';
 import 'package:kalinka/widgets/search/browse_toolbar_metrics.dart';
@@ -1329,6 +1330,30 @@ void main() {
       expect(find.text('Time format'), findsOneWidget);
       expect(find.text('Date format'), findsOneWidget);
       expect(find.text('Now Playing shows'), findsOneWidget);
+      final fields = find.byType(SettingsDropdownField);
+      final count = kiosk ? 4 : 5;
+      expect(fields, findsNWidgets(count));
+      for (var i = 0; i < count; i++) {
+        final field = fields.at(i);
+        final menu = tester.getRect(field);
+        final parent = find.ancestor(
+          of: field,
+          matching: find.byType(SettingsRow),
+        );
+        final row = tester.getRect(parent);
+        expect(menu.right, row.right - kSettingsGutter);
+        if (width == 390) {
+          final help = find.descendant(
+            of: parent,
+            matching: find.byType(InlineMarkdown),
+          );
+          expect(menu.top, greaterThan(tester.getBottomLeft(help).dy));
+          expect(menu.left, row.left + kSettingsGutter);
+        } else {
+          // Equal columns with a 12dp gap, as in Audio output.
+          expect(menu.left, closeTo(row.center.dx + 6, .01));
+        }
+      }
       expect(
         find.text('On-screen keyboard'),
         kiosk ? findsOneWidget : findsNothing,
@@ -1617,7 +1642,7 @@ void main() {
           ]) {
             final label = tester.getRect(find.text(title));
             final menu = tester.getRect(control);
-            if (scale == 2) {
+            if (size.width <= 400) {
               expect(menu.top, greaterThan(label.bottom));
               expect(menu.left, label.left);
             } else {
@@ -1630,6 +1655,10 @@ void main() {
           await tester.pumpAndSettle();
           expect(find.byType(BottomSheet), findsNothing);
           final items = find.byType(PopupMenuItem<int>);
+          expect(
+            tester.getSize(items.first).width,
+            tester.getSize(kiosk).width,
+          );
           expect(
             tester
                 .widgetList<PopupMenuItem<int>>(items)
@@ -2123,7 +2152,7 @@ void main() {
       await tester.pumpAndSettle();
       final card = find.byKey(const ValueKey('server-software-updates'));
       expect(
-        find.descendant(of: card, matching: find.text('Up to date')),
+        find.descendant(of: card, matching: find.text('Streamer up to date')),
         findsOneWidget,
       );
       expect(

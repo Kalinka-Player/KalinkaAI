@@ -78,7 +78,7 @@ class SettingsWorkspace extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final update = rendererOnly
-        ? (sources: 0, devices: 0, system: false)
+        ? (sources: 0, devices: 0, system: false, app: false)
         : ref.watch(settingsUpdatesProvider);
     final sections = rendererOnly
         ? null
@@ -206,8 +206,10 @@ class SettingsNavigation extends InheritedWidget {
       context.dependOnInheritedWidgetOfExactType<SettingsNavigation>();
 
   String? updateFor(SettingsDestination item) {
-    if (item == SettingsDestination.server && updates.system) {
-      return 'System update available';
+    if (item == SettingsDestination.server) {
+      if (updates.app && updates.system) return 'Updates available';
+      if (updates.app) return 'App update available';
+      if (updates.system) return 'System update available';
     }
     final count = switch (item) {
       SettingsDestination.sources => updates.sources,
@@ -603,7 +605,13 @@ class _NavItem extends StatelessWidget {
                               ? Icons.check_rounded
                               : Icons.chevron_right_rounded,
                           size: sheet ? 22 : 18,
-                          color: sheet ? KalinkaColors.accentTint : color,
+                          // Only the sheet's check for the current page is in
+                          // berry: an arrow is neutral, as across the app.
+                          color: onTap == null
+                              ? KalinkaColors.textMuted
+                              : sheet && selected && !expanded
+                              ? KalinkaColors.accentTint
+                              : KalinkaColors.textSecondary,
                         ),
                       ],
                     ],
@@ -720,7 +728,7 @@ class _OverviewTile extends StatelessWidget {
   Widget build(BuildContext context) {
     final nav = SettingsNavigation.maybeOf(context)!;
     final compact = nav.shortLayout(context);
-    final icon = Icon(item.icon, size: 23, color: KalinkaColors.accentTint);
+    final icon = Icon(item.icon, size: 23, color: KalinkaColors.textSecondary);
     final label = Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       mainAxisSize: MainAxisSize.min,

@@ -7,6 +7,7 @@ import '../data_model/renderer_config.dart';
 import '../data_model/settings_destination.dart';
 import '../data_model/settings_index.dart';
 import 'address_change_provider.dart';
+import 'app_update_provider.dart';
 import 'box_control_provider.dart';
 import 'box_power_off_timer_provider.dart';
 import 'connection_settings_provider.dart';
@@ -294,10 +295,18 @@ void _streamer(
     }
   }
   final update = ref.watch(serverUpdateProvider).value;
-  if (sections.updates.isNotEmpty ||
+  final app = ref.watch(appUpdateProvider).value;
+  if (app != null ||
+      sections.updates.isNotEmpty ||
       (update != null &&
           (!update.updateAvailable || update.upgradeSupported))) {
-    heading('Software updates');
+    heading('Software updates', aliases: 'version release notes install');
+    if (app != null) {
+      row(app.title, 'Software updates', aliases: app.action);
+    }
+    if (update?.canUpgrade == true) {
+      row('Streamer software', 'Software updates', aliases: 'review update');
+    }
     if (sections.updates.isNotEmpty) {
       row('Automatic updates', 'Software updates');
     }

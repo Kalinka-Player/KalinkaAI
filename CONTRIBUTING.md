@@ -35,12 +35,11 @@ flutter run -d linux --dart-define=KALINKA_PREVIEW_UPDATES=true
 ```
 
 Choose your Android device instead of `linux` to see the Google Play action.
-Open Home and connect to a streamer (or choose **Try demo server**) to see the
-crimson update icon beside the connection indicator. It opens Settings.
-Use the connection indicator to see the dot above Settings in the server menu.
-Dismiss the app notice to see the app update stay available
-in the server menu. The desktop preview opens the Kalinka downloads page and
-the Android preview opens the Play listing. Restart to show the notice again.
+Open Home and connect to a streamer or choose **Try demo server**. Check the amber dot on
+the Settings gear and the separate green connection indicator. Open Albums and confirm
+the toolbar keeps its layout. Return to Home and open **Settings → General → Software updates**
+to see the controller action. The preview leaves live streamer and plugin actions alone.
+
 On web and flutter-pi, the same flag previews only streamer and plugin updates.
 Omit the flag on your next run to use live update checks.
 

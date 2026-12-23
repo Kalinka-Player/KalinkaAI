@@ -7,12 +7,23 @@ import '../theme/app_theme.dart';
 class ScrubBubble extends StatelessWidget {
   static const size = 56.0;
 
+  /// Covers the scripts a library's initials come in.
+  static final fontFallback = [
+    'Noto Sans',
+    ...KalinkaFonts.sans().fontFamilyFallback ?? const ['Noto Sans CJK SC'],
+    'PingFang SC',
+    'Microsoft YaHei',
+  ];
+
   final String label;
   final IconData? icon;
+  final Locale? locale;
 
-  const ScrubBubble(this.label, {super.key}) : icon = null;
+  const ScrubBubble(this.label, {super.key, this.locale}) : icon = null;
 
-  const ScrubBubble.icon(IconData this.icon, {super.key}) : label = '';
+  const ScrubBubble.icon(IconData this.icon, {super.key})
+    : label = '',
+      locale = null;
 
   @override
   Widget build(BuildContext context) {
@@ -29,12 +40,13 @@ class ScrubBubble extends StatelessWidget {
           ? Icon(icon, size: 24, color: KalinkaColors.textPrimary)
           : Text(
               label,
+              locale: locale,
               maxLines: 1,
               style: KalinkaFonts.sans(
                 fontSize: 24,
                 fontWeight: FontWeight.w600,
                 color: KalinkaColors.textPrimary,
-              ),
+              ).copyWith(fontFamilyFallback: fontFallback),
             ),
     );
   }

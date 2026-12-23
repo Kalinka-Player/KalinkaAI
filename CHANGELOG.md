@@ -8,6 +8,39 @@ Do not hard-wrap the notes: GitHub renders a newline inside a release body as
 a line break, so a wrapped sentence arrives broken. One line per bullet or
 paragraph, however long; blank lines separate paragraphs.
 
+## 0.34.1
+
+This patch fixes text on the streamer's built-in display. It works with server 5.19.0 or later.
+
+### Fixed
+- Chinese characters, Japanese kanji and kana, and Korean Hangul now appear correctly in track titles, artist and album names, library lists and file paths. Previously, the display showed empty boxes in their place.
+
+## 0.34.0
+
+A streamer can be set up with a fixed IP address, tracks, albums and playlists get a menu that also says where a file is, and an unplugged DAC shows as disconnected. Works with server 5.19.0 or later. File locations need server 5.27.0, the disconnected output needs server 5.27.0 with renderer 0.23.0, and a fixed address during setup needs supervisor 0.12.0.
+
+### Added
+- Setup can give the streamer a fixed IP address, for a network without DHCP. Bluetooth setup, the Wi-Fi form on the setup hotspot and the Network step of first-run setup all offer Automatic, still the default, or Fixed address. The Network step lists each connection that is up, Ethernet and Wi-Fi apart, and a join that fails keeps what was typed, so the address can be corrected (supervisor 0.12.0).
+- A ⋮ menu ends every track, album, playlist and collection row, and sits beside an album's or playlist's name on a grid card: Play now, Play next and Add to queue; Go to album, Go to artist, Open folder and Copy file path; the favourite and Add to collection. It opens as a popup on a wide window and a sheet on a phone.
+- A track that is a file on the server shows where it is, from its menu and in Stream details, with Copy path and Open folder (server 5.27.0).
+- An output whose sound card is unplugged or switched off reads "disconnected" in the output picker, with the playbar icon crossed and its volume disabled. It stays selectable, and its settings say so too (server 5.27.0 and renderer 0.23.0).
+- The browser player plays consecutive tracks without a gap, the tracks of a CUE sheet included, and plays Musepack, AAC in MP4 and ALAC. Audio output has its DSD conversion settings: rate, filter and level.
+
+### Changed
+- Streamer > Expert settings always opens the server's settings. An output's are under Audio output, as All output settings.
+- Settings keeps crimson for state: chevrons, dropdown arrows and Overview icons are neutral, like the rest of the app.
+- The alphabet index lies over the list and shows only while the list scrolls or keys move focus, so the list no longer reflows as a window is resized. Its letter bubble sits above the thumb.
+- Library rows are tidier: the menu button ends at the row's edge, Play shows on album, playlist and collection rows only where there is room, and while items are being picked every row a tap would pick carries an empty circle that turns into a check.
+- Keyboard focus frames show only after a key is used, not after a mouse click.
+- The streamer's display keeps its controls in the same place across artwork, spectrum and analogue meters, with Home and Exit Fullscreen first.
+
+### Fixed
+- A name search hides its match counts when one source fails, instead of showing incomplete ones, and keeps the other sources' results.
+- Arrow keys and a TV remote move through Expert settings again.
+- On the streamer's display, Unmute works after a volume change made just before muting.
+- The menus on This display are laid out like the other Settings dropdowns.
+- The speaker test plays in a browser that opened the player under another host name than the one the server gives.
+
 ## 0.33.1
 
 This patch fixes the browser player. It works with server 5.19.0 or later.

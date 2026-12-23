@@ -24,7 +24,7 @@ import '../settings_controls/settings_row.dart';
 import '../settings_controls/settings_toggle.dart';
 import '../settings_search_anchor.dart';
 import '../wifi_country_selector.dart';
-import 'address_editor.dart';
+import 'address_actions.dart';
 import 'saved_networks_sheet.dart';
 import 'wifi_picker_sheet.dart';
 
@@ -155,20 +155,6 @@ class _NetworkSettingsState extends ConsumerState<NetworkSettings> {
     contentBuilder: (_) => const SavedNetworksSheet(),
   );
 
-  Future<void> _editAddress(BoxInterface iface, List<BoxInterface> all) =>
-      showKalinkaBottomSheet<void>(
-        context: context,
-        dialogMaxWidth: kKalinkaContentMaxWidth,
-        mayFillScreen: true,
-        contentBuilder: (_) => AddressEditor(
-          iface: iface,
-          label: interfaceLabel(iface, all),
-          onApply: (settings) => ref
-              .read(addressChangeProvider.notifier)
-              .apply(iface, settings, inPanel: widget.inPanel),
-        ),
-      );
-
   Future<void> _switchWifi(bool on, String? wired) async {
     if (!on) {
       final confirmed = await showKalinkaDialog<bool>(
@@ -288,9 +274,15 @@ class _NetworkSettingsState extends ConsumerState<NetworkSettings> {
                 wireless.length > 1 && iface.kind == BoxInterfaceKind.wifi
             ? 'IP configuration (${iface.name})'
             : 'IP configuration',
-        sublabel: _describeAddress(iface, progress),
+        sublabel: describeAddress(iface, progress),
         onTap: iface.changeable && !changing
-            ? () => _editAddress(iface, interfaces)
+            ? () => showAddressEditor(
+                context,
+                ref,
+                iface,
+                interfaces,
+                inPanel: widget.inPanel,
+              )
             : null,
       ),
     );
@@ -324,7 +316,11 @@ class _NetworkSettingsState extends ConsumerState<NetworkSettings> {
                   label: wired.length > 1
                       ? 'Connection (${iface.name})'
                       : 'Connection',
-                  value: iface.connected ? 'Connected' : 'Not connected',
+                  value: iface.connected
+                      ? 'Connected'
+                      : iface.cable
+                      ? 'Waiting for an address'
+                      : 'Not connected',
                 ),
                 addressRow(iface),
               ],
@@ -410,29 +406,6 @@ class _NetworkSettingsState extends ConsumerState<NetworkSettings> {
         address: network['address'] as String?,
       ),
     ];
-  }
-
-  String _describeAddress(BoxInterface iface, AddressChangeProgress? progress) {
-    if (progress?.interface == iface.name) {
-      return switch (progress!.settings) {
-        Ipv4Settings(method: Ipv4Method.fixed, :final config) =>
-          'Moving to ${config.address}…',
-        _ => 'Asking the router for an address…',
-      };
-    }
-    return switch (iface) {
-      BoxInterface(connected: true, connection: null) =>
-        'Set by the streamer’s setup',
-      BoxInterface(kind: BoxInterfaceKind.wifi, connected: false) =>
-        'Join a network first',
-      BoxInterface(
-        connection: BoxConnection(
-          saved: Ipv4Settings(method: Ipv4Method.fixed, :final config),
-        ),
-      ) =>
-        'Fixed · ${config.address}',
-      _ => 'Automatic',
-    };
   }
 }
 

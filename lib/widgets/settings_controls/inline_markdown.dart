@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../../theme/app_theme.dart';
+import '../../utils/local_platform.dart';
 
 /// Minimal inline-markdown renderer.
 ///
@@ -159,6 +160,12 @@ class _InlineMarkdownState extends State<InlineMarkdown> {
         final end = text.indexOf('`', i + 1);
         if (end != -1) {
           flushBuffer();
+          final codeStyle = isFlutterPi
+              ? KalinkaFonts.mono(textStyle: baseStyle)
+              : baseStyle.copyWith(
+                  fontFamily: 'monospace',
+                  fontFamilyFallback: const ['Menlo', 'Courier New'],
+                );
           spans.add(
             WidgetSpan(
               alignment: PlaceholderAlignment.middle,
@@ -171,9 +178,7 @@ class _InlineMarkdownState extends State<InlineMarkdown> {
                 ),
                 child: Text(
                   text.substring(i + 1, end),
-                  style: baseStyle.copyWith(
-                    fontFamily: 'monospace',
-                    fontFamilyFallback: const ['Menlo', 'Courier New'],
+                  style: codeStyle.copyWith(
                     fontSize: (baseStyle.fontSize ?? 14) - 0.5,
                   ),
                 ),

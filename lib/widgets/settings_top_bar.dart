@@ -520,7 +520,7 @@ class _SectionHeading extends StatelessWidget {
             child: Icon(
               Icons.chevron_right_rounded,
               size: 20,
-              color: KalinkaColors.accentTint,
+              color: KalinkaColors.textSecondary,
             ),
           ),
           Expanded(
@@ -569,7 +569,7 @@ class _Breadcrumbs extends StatelessWidget {
         const Icon(
           Icons.keyboard_arrow_down_rounded,
           size: 16,
-          color: KalinkaColors.accentTint,
+          color: KalinkaColors.textSecondary,
         ),
       ],
     );

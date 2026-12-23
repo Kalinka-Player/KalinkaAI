@@ -1,0 +1,1 @@
+- Fixed Chinese, Japanese and Korean text on the streamer's built-in display. The Android app is unchanged.

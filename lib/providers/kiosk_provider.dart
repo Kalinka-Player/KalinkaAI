@@ -1,5 +1,4 @@
-import 'package:flutter/foundation.dart'
-    show TargetPlatform, defaultTargetPlatform, immutable, kIsWeb;
+import 'package:flutter/foundation.dart' show immutable;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../utils/local_platform.dart';
@@ -26,15 +25,7 @@ final kioskLaunchProvider = Provider<bool>(
   ),
 );
 
-/// The packaged flutter-pi client and development runs of its server launcher.
-/// This identifies the display even while it is browsing Home.
-final flutterPiProvider = Provider<bool>(
-  (ref) =>
-      !kIsWeb &&
-      defaultTargetPlatform == TargetPlatform.linux &&
-      (const bool.fromEnvironment('KALINKA_FLUTTER_PI') ||
-          environmentValue('KALINKA_LOCAL_DISPLAY') == 'true'),
-);
+final flutterPiProvider = Provider<bool>((ref) => isFlutterPi);
 
 final localDisplayKioskProvider = Provider<bool>(
   (ref) => ref.watch(flutterPiProvider) && ref.watch(kioskLaunchProvider),

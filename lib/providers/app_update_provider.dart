@@ -11,7 +11,6 @@ import 'package:package_info_plus/package_info_plus.dart';
 import '../utils/local_platform.dart';
 import '../utils/version_order.dart';
 import 'app_version_provider.dart';
-import 'connection_settings_provider.dart';
 import 'kiosk_provider.dart';
 import 'playback_time_provider.dart';
 
@@ -24,8 +23,15 @@ class AppUpdate {
   final String title;
   final String action;
   final Uri url;
+  final Uri? releaseNotes;
 
-  const AppUpdate(this.id, this.title, this.action, this.url);
+  const AppUpdate(
+    this.id,
+    this.title,
+    this.action,
+    this.url, {
+    this.releaseNotes,
+  });
 
   factory AppUpdate.googlePlay(int code) => AppUpdate(
     'play-$code',
@@ -94,6 +100,7 @@ AppUpdate? publishedAppUpdate(
     obtainium
         ? Uri.parse('obtainium://add/https://github.com/$_repo')
         : Uri.https('github.com', '/$_repo/releases/download/$tag/$file'),
+    releaseNotes: Uri.https('github.com', '/$_repo/releases/tag/$tag'),
   );
 }
 
@@ -201,17 +208,3 @@ final appUpdateProvider = AsyncNotifierProvider<AppUpdateCheck, AppUpdate?>(
   AppUpdateCheck.new,
   retry: (_, _) => null,
 );
-
-class DismissedAppUpdate extends Notifier<String?> {
-  static const _key = 'Kalinka.client.dismissedAppUpdate';
-  @override
-  String? build() => ref.watch(sharedPrefsProvider).getString(_key);
-
-  Future<void> dismiss(String id) async {
-    state = id;
-    await ref.read(sharedPrefsProvider).setString(_key, id);
-  }
-}
-
-final dismissedAppUpdateProvider =
-    NotifierProvider<DismissedAppUpdate, String?>(DismissedAppUpdate.new);

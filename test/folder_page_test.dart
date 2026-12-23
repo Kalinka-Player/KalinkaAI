@@ -1159,15 +1159,16 @@ void main() {
     expect(_thumb, findsNothing);
   });
 
-  testWidgets('a folder of many subfolders has the alphabet index instead', (
-    tester,
-  ) async {
-    await _pumpLibrary(tester, openedFolders: [_folder('Archive')]);
-    await tester.drag(_list, const Offset(0, -300));
-    await tester.pumpAndSettle();
-    expect(find.bySemanticsLabel('Alphabet index'), findsOneWidget);
-    expect(_thumb, findsNothing);
-  });
+  testWidgets(
+    'a folder of many subfolders has the alphabet index over its thumb',
+    (tester) async {
+      await _pumpLibrary(tester, openedFolders: [_folder('Archive')]);
+      await tester.drag(_list, const Offset(0, -300));
+      await tester.pumpAndSettle();
+      expect(find.bySemanticsLabel('Alphabet index'), findsOneWidget);
+      expect(_thumb, findsOneWidget);
+    },
+  );
 
   testWidgets(
     'a folder has no thumb where lists have a scrollbar of their own',

@@ -1,8 +1,11 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../data_model/box_network.dart';
+import '../../providers/address_change_provider.dart';
 import '../../providers/connection_settings_provider.dart';
 import '../../providers/network_setup_api.dart';
 import '../../providers/wifi_setup_controller.dart';
@@ -14,8 +17,10 @@ import '../kalinka_button.dart';
 import '../kalinka_back_button.dart';
 import '../kalinka_dialog.dart';
 import 'hotspot_handoff_card.dart';
+import 'setup_connections.dart';
 import 'setup_discovery.dart';
 import 'streamer_name_dialog.dart';
+import '../network/ipv4_fields.dart';
 import '../network/wifi_field.dart';
 import '../settings_search_anchor.dart';
 import '../wifi_country_selector.dart';
@@ -32,11 +37,15 @@ class NetworkSetupPanel extends ConsumerStatefulWidget {
   final ValueChanged<Uri>? onReconnect;
 
   /// Told each time the streamer cannot be reached after it accepted a join,
-  /// as when its hotspot has closed.
-  final VoidCallback? onLost;
+  /// as when its hotspot has closed, with where its player will be.
+  final ValueChanged<Uri>? onLost;
 
   /// Told once the server took a new name, so what was read of it can be read again.
   final VoidCallback? onServerRenamed;
+
+  /// Whether [endpoint] is the connected server's streamer, so each of its
+  /// connections is listed with its IP settings. Never on its setup hotspot.
+  final bool editsAddresses;
 
   /// Looks for the streamer once it has left its hotspot; the hand-off card
   /// says how far it has got.
@@ -51,6 +60,7 @@ class NetworkSetupPanel extends ConsumerStatefulWidget {
     this.onLost,
     this.onServerRenamed,
     this.finder,
+    this.editsAddresses = false,
   });
 
   @override
@@ -76,17 +86,26 @@ class _NetworkSetupPanelState extends ConsumerState<NetworkSetupPanel> {
     country: localeWifiCountry(
       WidgetsBinding.instance.platformDispatcher.locales,
     ),
-    onStatus: (status) => widget.onStatus?.call(status),
+    onStatus: (status) {
+      _refreshConnections();
+      widget.onStatus?.call(status);
+    },
     onBusy: (busy) => widget.onBusy?.call(busy),
-    onLost: () => widget.onLost?.call(),
+    onLost: (player) => widget.onLost?.call(player),
     onServerRenamed: () => widget.onServerRenamed?.call(),
   );
   final _form = GlobalKey<FormState>();
   final _ssid = TextEditingController(), _password = TextEditingController();
+  final _ipv4 = Ipv4Draft();
+  String? _ipv4Error;
+
+  /// The last answer, kept through a read that fails.
+  BoxNetwork? _boxNetwork;
   bool _manual = false, _networkChosen = false;
 
   Map get _setup => _wifi.setup;
   bool get _busy => _wifi.busy;
+  bool get _addressUnsupported => _ipv4.fixed && !_wifi.canJoinWithFixedAddress;
   bool get _fieldsEnabled => !_wifi.sending && _setup['state'] != 1;
 
   @override
@@ -99,11 +118,21 @@ class _NetworkSetupPanelState extends ConsumerState<NetworkSetupPanel> {
 
   void _changed() => setState(() {});
 
+  /// Follows cables and leases, which the setup status does not tell apart.
+  void _refreshConnections() {
+    if (widget.editsAddresses && !ref.read(boxNetworkProvider).isLoading) {
+      ref.invalidate(boxNetworkProvider);
+    }
+  }
+
   Future<void> _join() async {
     if (!_wifi.checkCountry('connecting')) return;
-    if (!_form.currentState!.validate()) return;
+    final valid = _form.currentState!.validate();
+    setState(() => _ipv4Error = _ipv4.problem);
+    if (!valid || _ipv4Error != null || _addressUnsupported) return;
     FocusManager.instance.primaryFocus?.unfocus();
-    if (await _wifi.join(_ssid.text, _password.text) && mounted) {
+    if (await _wifi.join(_ssid.text, _password.text, ipv4: _ipv4.settings) &&
+        mounted) {
       _password.clear();
     }
   }
@@ -144,6 +173,7 @@ class _NetworkSetupPanelState extends ConsumerState<NetworkSetupPanel> {
       ..dispose();
     _ssid.dispose();
     _password.dispose();
+    _ipv4.dispose();
     super.dispose();
   }
 
@@ -273,10 +303,43 @@ class _NetworkSetupPanelState extends ConsumerState<NetworkSetupPanel> {
           password: true,
           enabled: _fieldsEnabled,
         ),
+        Text('IP configuration', style: _label),
+        const SizedBox(height: 8),
+        Ipv4Fields(
+          draft: _ipv4,
+          readOnly: !_fieldsEnabled,
+          onChanged: () => setState(() => _ipv4Error = null),
+          unsupported: _addressUnsupported
+              ? Padding(
+                  padding: const EdgeInsets.only(top: 16),
+                  child: Text(fixedAddressUnsupported, style: _body),
+                )
+              : null,
+        ),
+        if (!_addressUnsupported)
+          if (_ipv4Error case final error?)
+            Padding(
+              padding: const EdgeInsets.only(top: 16),
+              child: Semantics(
+                liveRegion: true,
+                child: Text(
+                  error,
+                  style: _body.copyWith(color: KalinkaColors.statusError),
+                ),
+              ),
+            )
+          else if (_ipv4.warning case final warning?)
+            Padding(
+              padding: const EdgeInsets.only(top: 16),
+              child: Text(warning, style: _hint),
+            ),
+        const SizedBox(height: 16),
         if (_wifi.hotspot)
           Padding(
             padding: const EdgeInsets.only(bottom: 16),
-            child: Text(switch (_wifi.browserPlayer) {
+            child: Text(switch (kIsWeb
+                ? _wifi.playerAfterJoin(_ipv4.readyAddress)
+                : null) {
               final player? =>
                 'Connecting closes this setup network. Then reconnect this device to your home Wi-Fi and open $player.',
               null => 'Connecting closes this setup network. Then reconnect this device to your home Wi-Fi: the app finds your streamer there.',
@@ -285,7 +348,7 @@ class _NetworkSetupPanelState extends ConsumerState<NetworkSetupPanel> {
         KalinkaButton(
           fullWidth: true,
           label: _busy ? 'Please wait…' : 'Connect to Wi-Fi',
-          enabled: !_busy,
+          enabled: !_busy && !_addressUnsupported,
           onTap: _join,
         ),
       ],
@@ -332,12 +395,25 @@ class _NetworkSetupPanelState extends ConsumerState<NetworkSetupPanel> {
         ? network['ssid'] as String?
         : null;
     final targetSsid = _wifi.targetSsid;
+    if (widget.editsAddresses) {
+      _boxNetwork = ref.watch(boxNetworkProvider).value ?? _boxNetwork;
+    }
+    final connections = !_wifi.hotspot
+        ? setupConnections(_boxNetwork)
+        : const <BoxInterface>[];
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 20),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          if (data != null)
+          if (data != null && connections.isNotEmpty)
+            SetupConnections(
+              connections: connections,
+              titleStyle: _label,
+              subtitleStyle: _hint,
+              enabled: !_busy && !_wifi.changingNetwork,
+            )
+          else if (data != null)
             ListTile(
               contentPadding: EdgeInsets.zero,
               titleTextStyle: _label,
@@ -388,7 +464,7 @@ class _NetworkSetupPanelState extends ConsumerState<NetworkSetupPanel> {
               style: TextButton.styleFrom(
                 enabledMouseCursor: clickCursor(interactive: true),
               ),
-              onPressed: () => widget.onReconnect!(playerAddressByName(data)),
+              onPressed: () => widget.onReconnect!(_wifi.nextPlayer),
               child: const Text('Reconnect after changing Wi-Fi'),
             ),
           if (data == null && message == null) ...[

@@ -13,6 +13,7 @@ import '../theme/app_theme.dart';
 import 'configuration_appearance.dart';
 import 'dialog_scroll_scope.dart';
 import 'settings_controls/settings_card.dart';
+import 'settings_controls/settings_enum_dropdown.dart';
 import 'settings_controls/settings_enum_pills.dart';
 import 'settings_controls/settings_row.dart';
 import 'settings_controls/settings_toggle.dart';
@@ -267,111 +268,65 @@ class _MenuRow<T extends Object> extends StatelessWidget {
   });
 
   @override
-  Widget build(BuildContext context) => LayoutBuilder(
-    builder: (context, constraints) {
-      // At large text sizes, give both the description and the value a full
-      // line. Otherwise long dates can squeeze labels down to half a word.
-      final stacked =
-          constraints.maxWidth <
-          260 * MediaQuery.textScalerOf(context).scale(16) / 16;
-      return SettingsRow(
-        label: label,
-        sublabel: help,
-        isVertical: stacked,
-        control: stacked
-            ? _button()
-            : ConstrainedBox(
-                constraints: BoxConstraints(
-                  maxWidth:
-                      (constraints.maxWidth - 2 * kSettingsGutter - 12) * 0.6,
-                ),
-                child: _button(),
-              ),
-      );
-    },
+  Widget build(BuildContext context) => SettingsRow(
+    label: label,
+    sublabel: help,
+    splitColumns: true,
+    control: Semantics(
+      label: label,
+      button: true,
+      child: DialogScrollScope(
+        child: SettingsDropdownField(
+          label: describe(value),
+          wrapLabel: true,
+          buttonBuilder: _button,
+        ),
+      ),
+    ),
   );
 
-  Widget _button() => Semantics(
-    label: label,
-    button: true,
-    child: Material(
-      color: KalinkaColors.surfaceElevated,
+  Widget _button(Widget child) => LayoutBuilder(
+    builder: (context, constraints) => PopupMenuButton<T>(
+      key: fieldKey,
+      tooltip: label,
+      initialValue: value,
+      position: PopupMenuPosition.under,
+      constraints: BoxConstraints.tightFor(width: constraints.maxWidth),
+      color: KalinkaColors.surfaceRaised,
+      surfaceTintColor: Colors.transparent,
       shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(8),
+        borderRadius: BorderRadius.circular(12),
         side: const BorderSide(color: KalinkaColors.borderDefault),
       ),
-      clipBehavior: Clip.antiAlias,
-      child: DialogScrollScope(
-        child: PopupMenuButton<T>(
-          key: fieldKey,
-          tooltip: label,
-          initialValue: value,
-          position: PopupMenuPosition.under,
-          constraints: const BoxConstraints(minWidth: 168, maxWidth: 280),
-          color: KalinkaColors.surfaceRaised,
-          surfaceTintColor: Colors.transparent,
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(12),
-            side: const BorderSide(color: KalinkaColors.borderDefault),
-          ),
-          onSelected: (choice) => unawaited(onChanged(choice)),
-          itemBuilder: (_) => [
-            for (final choice in choices)
-              PopupMenuItem<T>(
-                value: choice,
-                child: Semantics(
-                  selected: choice == value,
-                  child: Row(
-                    children: [
-                      Expanded(
-                        child: Text(
-                          describe(choice),
-                          style: KalinkaTextStyles.trayRowLabel,
-                        ),
-                      ),
-                      if (choice == value) ...[
-                        const SizedBox(width: 12),
-                        const Icon(
-                          Icons.check,
-                          size: 18,
-                          color: KalinkaColors.textSecondary,
-                        ),
-                      ],
-                    ],
-                  ),
-                ),
-              ),
-          ],
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(minHeight: 48, minWidth: 80),
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+      onSelected: (choice) => unawaited(onChanged(choice)),
+      itemBuilder: (_) => [
+        for (final choice in choices)
+          PopupMenuItem<T>(
+            value: choice,
+            child: Semantics(
+              selected: choice == value,
               child: Row(
-                mainAxisSize: MainAxisSize.min,
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
-                  Flexible(
+                  Expanded(
                     child: Text(
-                      describe(value),
-                      // The size of the other controls' values, as
-                      // the time format's segments below.
-                      style: KalinkaTextStyles.trayRowLabel.copyWith(
-                        fontSize: KalinkaTypography.baseSize + 2,
-                      ),
+                      describe(choice),
+                      style: KalinkaTextStyles.trayRowLabel,
                     ),
                   ),
-                  const SizedBox(width: 6),
-                  const Icon(
-                    Icons.keyboard_arrow_down,
-                    size: 18,
-                    color: KalinkaColors.textSecondary,
-                  ),
+                  if (choice == value) ...[
+                    const SizedBox(width: 12),
+                    const Icon(
+                      Icons.check,
+                      size: 18,
+                      color: KalinkaColors.textSecondary,
+                    ),
+                  ],
                 ],
               ),
             ),
           ),
-        ),
-      ),
+      ],
+      child: child,
     ),
   );
 }

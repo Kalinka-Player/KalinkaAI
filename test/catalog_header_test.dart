@@ -21,7 +21,6 @@ import 'package:kalinka/widgets/browse_filters/active_filter_chips.dart';
 import 'package:kalinka/widgets/home/catalog_pin_button.dart';
 import 'package:kalinka/widgets/kalinka_back_button.dart';
 import 'package:kalinka/widgets/server_chip.dart';
-import 'package:kalinka/widgets/settings_updates_button.dart';
 import 'package:kalinka/widgets/search/album_page_header.dart';
 import 'package:kalinka/widgets/search/catalog_page_view.dart';
 import 'package:kalinka/widgets/search/catalog_sliver_header.dart';
@@ -263,6 +262,7 @@ Future<ProviderContainer> _pump(
           sources: 0,
           devices: 0,
           system: true,
+          app: false,
         )),
     ],
   );
@@ -342,7 +342,7 @@ void main() {
 
   for (final width in [320.0, 375.0, 812.0, 1200.0]) {
     testWidgets(
-      'catalog and album keep the update shortcut beside the server at $width',
+      'updates leave catalog tools and the server on one row at $width',
       (tester) async {
         final container = await _pump(
           tester,
@@ -352,17 +352,19 @@ void main() {
           scale: width == 375 ? 2 : 1,
         );
         void checkControls() {
-          final alert = find.byType(SettingsUpdatesButton).hitTestable();
+          expect(find.byIcon(Icons.system_update_alt), findsNothing);
           final server = find.byType(ServerChip).hitTestable();
-          expect(alert, findsOneWidget);
           expect(server, findsOneWidget);
-          expect(
-            tester.getRect(alert).right,
-            lessThanOrEqualTo(tester.getRect(server).left),
-          );
+          if (_barFilters.evaluate().isNotEmpty) {
+            expect(
+              tester.getCenter(_barFilters).dy,
+              closeTo(tester.getCenter(server).dy, 1),
+            );
+          }
           expect(tester.takeException(), isNull);
         }
 
+        expect(_barFilters.hitTestable(), findsOneWidget);
         checkControls();
         tester.state<ScrollableState>(_scrollable).position.jumpTo(400);
         await tester.pumpAndSettle();
