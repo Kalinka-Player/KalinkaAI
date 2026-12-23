@@ -69,11 +69,16 @@ class BrowseRowsShimmer extends StatelessWidget {
 
   final ShimmerRowShape shape;
 
+  /// Without the pulse, which redraws every frame it is in sight: for rows
+  /// scrolled through rather than waited on.
+  final bool still;
+
   const BrowseRowsShimmer({
     super.key,
     this.count = 3,
     this.leadingDivider = false,
     this.shape = ShimmerRowShape.row,
+    this.still = false,
   });
 
   @override
@@ -94,12 +99,11 @@ class BrowseRowsShimmer extends StatelessWidget {
       }
       rows.add(_row(shape));
     }
-    return ShimmerPulse(
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: rows,
-      ),
+    final block = Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: rows,
     );
+    return still ? ExcludeSemantics(child: block) : ShimmerPulse(child: block);
   }
 
   Widget _row(ShimmerRowShape shape) => Padding(

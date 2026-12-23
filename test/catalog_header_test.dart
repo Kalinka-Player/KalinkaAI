@@ -1594,7 +1594,7 @@ void main() {
   testWidgets(
     'playlists ignore preview shelves and page through their complete tracks',
     (tester) async {
-      final api = _Api(count: 40);
+      final api = _Api(count: 120);
       final page = CatalogPage.category(
         id: 'kalinka:jamendo:playlist:evening',
         title: 'Evening',
@@ -1613,16 +1613,16 @@ void main() {
       expect(find.byType(SearchTrackRow).evaluate().length, lessThan(30));
       expect(api.calls.map((call) => call.id).toSet(), {page.id});
       await tester.scrollUntilVisible(
-        find.text('Track 35'),
+        find.text('Track 95'),
         400,
         scrollable: _scrollable,
       );
       await tester.pumpAndSettle();
-      expect(api.calls.map((call) => call.offset), contains(30));
-      await tester.tap(find.text('Track 35'));
+      expect(api.calls.map((call) => call.offset), contains(50));
+      await tester.tap(find.text('Track 95'));
       await tester.pumpAndSettle();
       expect(api.replaced.single, [page.id]);
-      expect(api.played.single, 35);
+      expect(api.played.single, 95);
       expect(tester.takeException(), isNull);
       await tester.pump(const Duration(seconds: 30));
     },

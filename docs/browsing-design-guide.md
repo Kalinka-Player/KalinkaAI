@@ -77,7 +77,7 @@ source and response type. Retain successful results when another source fails.
 
 | Page | Preserve |
 | --- | --- |
-| Catalog | **View all** follows the section's ID and supported filters. [Grid/List](../lib/providers/listing_presentation_provider.dart) is a per-listing device preference, independent of the Home preview. Use the declared default until the user chooses. Tracks use rows. |
+| Catalog | **View all** follows the section's ID and supported filters. [Grid/List](../lib/providers/listing_presentation_provider.dart) is a per-listing device preference, independent of the Home preview. Use the declared default until the user chooses. Tracks use rows. A listing whose total is known is its full length at once: still placeholders, as tall as the cards or rows, hold the places of items to come, and loading follows the scroll. The first request is sized to the pane, and the same placeholders fill the pane until it lands. About a page either side of what is built stays in memory; the rest is reduced to its ID, name and type, and fetched again when scrolled back to. An indexed listing keeps all it has loaded. Do not shimmer them. In an indexed listing they follow the last loaded letter, where the index stays until their own letters arrive. |
 | Album | Use the [album layout](../lib/widgets/search/album_pane_layout.dart) for cover, actions and tracks. Keep linked artist metadata accessible and omit missing fields. |
 | Artist | Offer the available releases and tracks. Keep tab state on Back. Pin opens the artist again. |
 | Playlist or collection | Preserve order and duplicate occurrences. Offer selection, reordering and editing only where supported. |
