@@ -3,6 +3,7 @@ import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter/rendering.dart' show RenderAbstractViewport;
 
 import '../../data_model/data_model.dart';
+import '../../theme/app_theme.dart';
 import '../../utils/compact_pane_layout.dart';
 import '../loading_shimmer.dart';
 import 'artwork_grid_card.dart';
@@ -32,6 +33,19 @@ int artworkGridColumns(
   final wanted = (width / (target * grow * scale + frame)).ceil();
   final fits = (width / ((wide ? 300 : 140) * grow * scale + frame)).floor();
   return wanted.clamp(1, fits < 1 ? 1 : fits).clamp(1, 10);
+}
+
+/// About how tall a row of [columns] cards is in a grid [width] across, their
+/// covers of [shape] and names of one line. A [bare] card has no caption.
+double artworkGridRowExtent(
+  double width,
+  double scale, {
+  required int columns,
+  double shape = 1,
+  bool bare = false,
+}) {
+  const frame = 2 * ArtworkGridCard.inset;
+  return (width / columns - frame) / shape + frame + (bare ? 0 : 44 * scale);
 }
 
 /// Where a grid's covers will be, while they load.
@@ -104,6 +118,83 @@ class ArtworkGridShimmer extends StatelessWidget {
                   ],
                 ),
               ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// Where an [ArtworkGridCard] will be, once its item loads: still, and as tall
+/// as the card, so that nothing moves as it lands.
+class ArtworkGridPlaceholder extends StatelessWidget {
+  /// A catalog's card: 3:1, its name on it.
+  final bool catalog;
+  final bool round;
+
+  /// The cover's shape otherwise, width over height.
+  final double shape;
+  final bool compact;
+
+  const ArtworkGridPlaceholder({
+    super.key,
+    this.catalog = false,
+    this.round = false,
+    this.shape = 1,
+    this.compact = false,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    // Text of the card's own styles, unseen, keeps its room at any scale.
+    Widget line(TextStyle style, int lines, double width) => Stack(
+      children: [
+        SizedBox(
+          width: double.infinity,
+          child: Text('\n' * (lines - 1), style: style, maxLines: lines),
+        ),
+        Positioned.fill(
+          child: Align(
+            alignment: Alignment.topLeft,
+            child: FractionallySizedBox(
+              widthFactor: width,
+              child: Padding(
+                padding: const EdgeInsets.only(top: 5),
+                child: ShimmerBlock(height: style.fontSize! * .7, radius: 4),
+              ),
+            ),
+          ),
+        ),
+      ],
+    );
+    return ExcludeSemantics(
+      child: Padding(
+        padding: EdgeInsets.symmetric(
+          horizontal: ArtworkGridCard.inset,
+          vertical: compact ? 6 : ArtworkGridCard.inset,
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            AspectRatio(
+              aspectRatio: catalog
+                  ? 3
+                  : round
+                  ? 1
+                  : shape,
+              child: round
+                  ? const ClipOval(child: ShimmerBlock())
+                  : const ShimmerBlock(radius: 10),
+            ),
+            if (!catalog) ...[
+              SizedBox(height: compact ? 6 : 8),
+              // A row of covers nearly always has a name that wraps; artists'
+              // seldom do.
+              line(KalinkaTextStyles.trackRowTitle, round ? 1 : 2, .7),
+              const SizedBox(height: 2),
+              line(KalinkaTextStyles.trackRowSubtitle, 1, .45),
+            ],
           ],
         ),
       ),

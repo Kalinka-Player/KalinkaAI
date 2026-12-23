@@ -1,3 +1,6 @@
+import 'dart:async';
+import 'dart:io';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -11,7 +14,9 @@ import 'package:kalinka/providers/listing_presentation_provider.dart';
 import 'package:kalinka/providers/search_session_provider.dart';
 import 'package:kalinka/providers/source_modules_provider.dart';
 import 'package:kalinka/widgets/browse_filters/presentation_toggle.dart';
+import 'package:kalinka/widgets/loading_shimmer.dart';
 import 'package:kalinka/widgets/search/catalog_page_view.dart';
+import 'package:kalinka/widgets/search_cards/artwork_grid.dart';
 import 'package:kalinka/widgets/search_cards/artwork_grid_card.dart';
 import 'package:kalinka/widgets/search_cards/search_album_row.dart';
 import 'package:kalinka/widgets/source_badge.dart';
@@ -19,6 +24,7 @@ import 'package:kalinka/widgets/keyboard/app_keyboard_navigation.dart';
 import 'package:kalinka/theme/app_theme.dart';
 import 'package:kalinka/widgets/search_cards/action_pill_button.dart';
 
+import 'support/favorites_server.dart' show captureForReview, loadAppFonts;
 import 'support/focus.dart';
 
 BrowseItem _album(int n) => BrowseItem(
@@ -66,6 +72,37 @@ class _AlbumsApi implements KalinkaPlayerProxy {
   @override
   dynamic noSuchMethod(Invocation invocation) =>
       throw UnimplementedError('${invocation.memberName}');
+}
+
+/// A long listing, slow to answer once [hold] is set.
+class _LongApi extends _AlbumsApi {
+  Completer<void>? hold;
+  final asked = <(int, int)>[];
+
+  @override
+  Future<BrowseItemsList> browse(
+    String id, {
+    int offset = 0,
+    int limit = 10,
+    String? filter,
+  }) async {
+    asked.add((offset, limit));
+    await hold?.future;
+    return BrowseItemsList(offset, limit, 1459, [
+      for (var n = offset; n < 1459 && n < offset + limit; n++)
+        BrowseItem(
+          id: 'kalinka:demo:album:a$n',
+          name: 'Album $n',
+          canBrowse: true,
+          canAdd: true,
+          album: Album(
+            id: 'a$n',
+            title: 'Album $n with a name long enough to take two lines',
+            year: 2026,
+          ),
+        ),
+    ]);
+  }
 }
 
 /// The local library's root as the server lists it while AI search is on.
@@ -122,6 +159,8 @@ final _page = CatalogPage.category(
   ),
 );
 
+final _capture = GlobalKey();
+
 Future<ProviderContainer> _pump(
   WidgetTester tester,
   Size size, {
@@ -157,6 +196,7 @@ Future<ProviderContainer> _pump(
     UncontrolledProviderScope(
       container: container,
       child: MaterialApp(
+        builder: (_, child) => RepaintBoundary(key: _capture, child: child),
         home: Scaffold(
           // Grid/List sits in the bar above the page, as Find Music sets it.
           body: Column(
@@ -186,6 +226,112 @@ Future<ProviderContainer> _pump(
 
 void main() {
   setUp(() => SharedPreferences.setMockInitialValues({}));
+
+  for (final size in [const Size(1500, 1300), const Size(390, 844)]) {
+    testWidgets('a long grid holds places as tall as its cards at $size', (
+      tester,
+    ) async {
+      if (Platform.environment.containsKey('KALINKA_REVIEW_DIR')) {
+        await tester.runAsync(loadAppFonts);
+      }
+      final api = _LongApi();
+      await _pump(tester, size, api: api);
+      final cards = find.byType(ArtworkGridCard);
+      final places = find.byType(ArtworkGridPlaceholder);
+      expect(places, findsNothing);
+      final height = tester.getSize(cards.first).height;
+      final position = tester
+          .state<ScrollableState>(
+            find.ancestor(of: cards.first, matching: find.byType(Scrollable)),
+          )
+          .position;
+
+      api.hold = Completer();
+      // To where the loaded cards give way to places.
+      for (var i = 0; i < 100 && places.evaluate().length < 4; i++) {
+        position.jumpTo(position.pixels + 200);
+        await tester.pump();
+      }
+      expect(tester.getSize(places.first).height, height);
+      final blocks = find.descendant(
+        of: places.first,
+        matching: find.byType(ShimmerBlock),
+      );
+      expect(blocks, findsNWidgets(3));
+      expect(tester.getSize(blocks.at(1)).width, greaterThan(50));
+      await captureForReview(tester, _capture, 'places-${size.width.toInt()}');
+
+      final pixels = position.pixels;
+      final extent = position.maxScrollExtent;
+      api.hold!.complete();
+      await tester.pumpAndSettle();
+      expect(places, findsNothing);
+      expect(position.pixels, pixels);
+      expect(position.maxScrollExtent, closeTo(extent, 1));
+    });
+  }
+
+  for (final (size, layout) in [
+    for (final size in [
+      const Size(1500, 1300),
+      const Size(2560, 1440),
+      const Size(3840, 2160),
+      const Size(390, 844),
+    ])
+      for (final layout in ListingPresentation.values) (size, layout),
+  ]) {
+    testWidgets('the pane waits full and lands whole at $size as $layout', (
+      tester,
+    ) async {
+      if (Platform.environment.containsKey('KALINKA_REVIEW_DIR')) {
+        await tester.runAsync(loadAppFonts);
+      }
+      final api = _LongApi()..hold = Completer();
+      final page = CatalogPage.category(
+        id: _page.id!,
+        title: 'Awards',
+        provider: 'demo',
+        preview: Preview(
+          type: PreviewType.imageText,
+          contentType: PreviewContentType.album,
+        ),
+      );
+      await _pump(tester, size, api: api, page: page);
+      final toggle = find.byTooltip(
+        layout == ListingPresentation.grid ? 'Grid view' : 'List view',
+      );
+      await tester.tap(toggle);
+      await tester.pumpAndSettle();
+      final grid = find.byType(ArtworkGridPlaceholder).evaluate().isNotEmpty;
+      final place = grid
+          ? find.byType(ArtworkGridPlaceholder)
+          : find.byType(ShimmerBlock);
+      // Still, and down to the bottom of the pane.
+      expect(find.byType(ShimmerPulse), findsNothing);
+      expect(tester.getRect(place.last).bottom, greaterThan(size.height - 40));
+      expect(api.asked, hasLength(1));
+      expect(api.asked.single.$2, greaterThanOrEqualTo(50));
+      expect(grid, layout == ListingPresentation.grid);
+      final name = '${layout.name}-${size.width.toInt()}';
+      await captureForReview(tester, _capture, 'waiting-$name');
+      final first = grid ? tester.getRect(place.first) : null;
+
+      final next = Completer<void>();
+      final landing = api.hold!;
+      api.hold = next;
+      landing.complete();
+      await tester.pumpAndSettle();
+      // Whatever is asked for next is past what is in sight.
+      expect(find.byType(ArtworkGridPlaceholder), findsNothing);
+      expect(find.byType(ShimmerBlock), findsNothing);
+      expect(api.asked, hasLength(1));
+      await captureForReview(tester, _capture, 'landed-$name');
+      if (first != null) {
+        expect(tester.getRect(find.byType(ArtworkGridCard).first), first);
+      }
+      next.complete();
+    });
+  }
 
   for (final compact in [false, true]) {
     testWidgets(

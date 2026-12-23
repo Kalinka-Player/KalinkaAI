@@ -3,7 +3,8 @@ import 'dart:math' as math;
 
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter/rendering.dart' show RenderAbstractViewport;
+import 'package:flutter/rendering.dart'
+    show RenderAbstractViewport, RenderSliverList;
 
 import 'alphabet_index_rail.dart';
 import 'fast_scroller.dart' show DeferringScrollController;
@@ -87,6 +88,10 @@ class AlphabeticalList extends StatefulWidget {
     this.longTail = false,
     this.header,
     this.footer,
+    this.places = 0,
+    this.buildPlace,
+    this.placesNear = 0,
+    this.onPlacesNear,
   });
 
   static const minimumItems = 30;
@@ -121,6 +126,17 @@ class AlphabeticalList extends StatefulWidget {
   final bool longTail;
   final Widget? header;
   final Widget? footer;
+
+  /// Rows held after the sections for items still to load, under letters not
+  /// known yet: among them the index stays on the last it knows.
+  final int places;
+  final IndexedWidgetBuilder? buildPlace;
+
+  /// Told, after a layout, that the first of [places] lies less than
+  /// [placesNear] below the viewport, or above that. That a place was built
+  /// does not say so: a sliver builds its first row wherever it is.
+  final double placesNear;
+  final VoidCallback? onPlacesNear;
 
   @override
   State<AlphabeticalList> createState() => _AlphabeticalListState();
@@ -159,6 +175,7 @@ class _AlphabeticalListState extends State<AlphabeticalList>
   /// serves and the index stays out of its way.
   bool _inTail = false;
   final _scrollKey = GlobalKey();
+  final _placesAnchor = GlobalKey();
   double _width = 0;
 
   /// Pointers down on the list, its thumb or scrollbar included.
@@ -307,8 +324,10 @@ class _AlphabeticalListState extends State<AlphabeticalList>
 
   // Use measured section offsets, including variable-height rows, grid
   // wrapping and the collapsed header. There is no average row height.
-  double? _offset(AlphabetSection section) {
-    final render = section.anchor.currentContext?.findRenderObject();
+  double? _offset(AlphabetSection section) => _offsetOf(section.anchor);
+
+  double? _offsetOf(GlobalKey anchor) {
+    final render = anchor.currentContext?.findRenderObject();
     if (render is! RenderBox || !render.attached || !render.hasSize) {
       return null;
     }
@@ -336,6 +355,17 @@ class _AlphabeticalListState extends State<AlphabeticalList>
     return low;
   }
 
+  void _checkPlaces() {
+    if (widget.places <= 0) return;
+    final start = _offsetOf(_placesAnchor);
+    final position = widget.controller.position;
+    if (start != null &&
+        start <
+            position.pixels + position.viewportDimension + widget.placesNear) {
+      widget.onPlacesNear?.call();
+    }
+  }
+
   void _scheduleSync() {
     if (_syncScheduled) return;
     _syncScheduled = true;
@@ -359,6 +389,7 @@ class _AlphabeticalListState extends State<AlphabeticalList>
           _waiting = null;
         } else if (_selected + 1 < widget.sections.length) {
           _jump(_selected + 1, load: false);
+          _checkPlaces();
           return;
         } else if (!widget.hasMore) {
           _waiting = null;
@@ -369,6 +400,7 @@ class _AlphabeticalListState extends State<AlphabeticalList>
           widget.loadIndex(true);
         }
       }
+      _checkPlaces();
       if (_requested case final section?) {
         if (resize) _align(section);
         return;
@@ -546,9 +578,9 @@ class _AlphabeticalListState extends State<AlphabeticalList>
           : rows;
       if (to <= from) continue;
       slivers.add(
-        SliverList.builder(
-          itemCount: to - from,
-          itemBuilder: (context, row) {
+        _RowsSliver(
+          count: to - from,
+          builder: (context, row) {
             final first = (from + row) * columns;
             return widget.buildRow(
               context,
@@ -560,6 +592,26 @@ class _AlphabeticalListState extends State<AlphabeticalList>
           },
         ),
       );
+    }
+    if (widget.places > 0) {
+      // Keyed: sections go in before them as chunks land.
+      slivers
+        ..add(
+          SliverToBoxAdapter(
+            key: const ValueKey('places-start'),
+            child: SizedBox.shrink(key: _placesAnchor),
+          ),
+        )
+        ..add(
+          // All as tall as one another, so those scrolled past need not be
+          // laid out to place the rest.
+          SliverPrototypeExtentList.builder(
+            key: const ValueKey('places'),
+            prototypeItem: widget.buildPlace!(context, 0),
+            itemCount: widget.places,
+            itemBuilder: widget.buildPlace!,
+          ),
+        );
     }
     if (widget.footer != null) {
       slivers.add(SliverToBoxAdapter(child: widget.footer));
@@ -669,6 +721,22 @@ class _AlphabeticalListState extends State<AlphabeticalList>
     if (widget.controller.hasClients) {
       widget.controller.position.pointerScroll(delta);
     }
+  }
+}
+
+/// Rows measured again whenever their list is rebuilt. A [SliverList] whose
+/// count grows past the rows it has built keeps its old extent until it next
+/// scrolls, and so would misplace all that follows it.
+class _RowsSliver extends SliverList {
+  _RowsSliver({
+    required int count,
+    required NullableIndexedWidgetBuilder builder,
+  }) : super(delegate: SliverChildBuilderDelegate(builder, childCount: count));
+
+  @override
+  void updateRenderObject(BuildContext context, RenderSliverList renderObject) {
+    super.updateRenderObject(context, renderObject);
+    renderObject.markNeedsLayout();
   }
 }
 
