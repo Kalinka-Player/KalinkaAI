@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:kalinka/providers/kalinka_player_api_provider.dart';
+import 'package:kalinka/providers/kiosk_provider.dart';
 import 'package:kalinka/providers/server_update_provider.dart';
 import 'package:kalinka/providers/upgrade_provider.dart';
 import 'package:kalinka/theme/app_theme.dart';
@@ -53,12 +54,15 @@ Future<_Upgrade> _pump(
   Size size = const Size(375, 812),
   double scale = 1,
   _Api? api,
+  bool embedded = false,
+  bool onDisplay = false,
 }) async {
   await tester.binding.setSurfaceSize(size);
   addTearDown(() => tester.binding.setSurfaceSize(null));
   final upgrade = _Upgrade();
   final container = ProviderContainer(
     overrides: [
+      flutterPiProvider.overrideWithValue(onDisplay),
       kalinkaProxyProvider.overrideWithValue(api ?? _Api(info)),
       upgradeProvider.overrideWith(() => upgrade),
     ],
@@ -77,8 +81,10 @@ Future<_Upgrade> _pump(
           ),
           child: child!,
         ),
-        home: const Scaffold(
-          body: SingleChildScrollView(child: ServerUpdateBanner()),
+        home: Scaffold(
+          body: SingleChildScrollView(
+            child: ServerUpdateBanner(embedded: embedded),
+          ),
         ),
       ),
     ),
@@ -88,6 +94,55 @@ Future<_Upgrade> _pump(
 }
 
 void main() {
+  testWidgets('Software updates links only the packages that will change', (
+    tester,
+  ) async {
+    final upgrade = await _pump(
+      tester,
+      {..._currentBundle, ..._web, ..._supervisor, ..._renderer},
+      embedded: true,
+      size: const Size(320, 800),
+      scale: 2,
+    );
+    final container = ProviderScope.containerOf(
+      tester.element(find.byType(ServerUpdateBanner)),
+    );
+    final notes = container
+        .read(serverUpdateProvider)
+        .requireValue!
+        .releaseNotes;
+    expect(notes.map((name, url) => MapEntry(name, url.path)), {
+      'Renderer':
+          '/Kalinka-Player/KalinkaPlayer/releases/tag/kalinka-renderer-v1.3.0',
+      'Supervisor': '/Kalinka-Player/KalinkaPlayer/releases/tag/kalinka-supervisor-v0.5.0',
+      'Web player': '/Kalinka-Player/KalinkaAI/releases/tag/v0.21.2',
+    });
+    expect(find.text('Web player notes'), findsOneWidget);
+    expect(find.byIcon(Icons.system_update_alt), findsNothing);
+    final review = find.text('Review update');
+    await tester.ensureVisible(review);
+    await tester.pumpAndSettle();
+    await tester.tap(review);
+    await tester.pumpAndSettle();
+    expect(find.text('Restart & Update'), findsOneWidget);
+    expect(upgrade.requestedVersion, isNull);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets(
+    'the integrated display keeps confirmation without browser links',
+    (tester) async {
+      await _pump(
+        tester,
+        {..._currentBundle, 'latest_version': '5.10.0'},
+        embedded: true,
+        onDisplay: true,
+      );
+      expect(find.text('Review update'), findsOneWidget);
+      expect(find.text('Release notes'), findsNothing);
+    },
+  );
+
   testWidgets(
     'supervisor update names the component and sends the unchanged bundle target',
     (tester) async {

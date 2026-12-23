@@ -75,6 +75,33 @@ class ServerUpdateInfo {
             _change('Web player', webCurrentVersion, webLatestVersion),
         ];
 
+  /// The server, renderer and supervisor publish separate tags. The web
+  /// player ships with the controller. Never link the unchanged bundle.
+  Map<String, Uri> get releaseNotes {
+    if (!updateAvailable) return const {};
+    final links = <String, Uri>{};
+    void add(String name, String prefix, String? version) {
+      if (version == null || !RegExp(r'^\d+\.\d+\.\d+$').hasMatch(version)) {
+        return;
+      }
+      final repo = prefix == 'v' ? 'KalinkaAI' : 'KalinkaPlayer';
+      links[name] = Uri.https(
+        'github.com',
+        '/Kalinka-Player/$repo/releases/tag/$prefix$version',
+      );
+    }
+
+    if (!packagesOnly) add('Server', 'kalinka-v', latestVersion);
+    if (rendererUpdateAvailable) {
+      add('Renderer', 'kalinka-renderer-v', rendererLatestVersion);
+    }
+    if (supervisorUpdateAvailable) {
+      add('Supervisor', 'kalinka-supervisor-v', supervisorLatestVersion);
+    }
+    if (webUpdateAvailable) add('Web player', 'v', webLatestVersion);
+    return links;
+  }
+
   static String _change(String name, String? current, String? latest) {
     if (latest == null || latest.isEmpty) return '$name update';
     if (current == null || current.isEmpty) return '$name: $latest';

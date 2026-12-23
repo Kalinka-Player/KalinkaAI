@@ -6,6 +6,7 @@ import '../widgets/settings_search_anchor.dart';
 import '../widgets/settings_navigation.dart';
 import '../data_model/configuration_sections.dart';
 import '../data_model/presentation_schema.dart';
+import '../providers/app_update_provider.dart';
 import '../providers/connection_settings_provider.dart';
 import '../providers/server_info_provider.dart';
 import '../providers/server_update_provider.dart';
@@ -21,6 +22,7 @@ import '../widgets/kalinka_dialog.dart';
 import '../widgets/log_export_dialog.dart';
 import '../widgets/kalinka_bottom_sheet.dart';
 import '../widgets/server_update_banner.dart';
+import '../widgets/software_update_row.dart';
 import '../widgets/settings_controls/settings_action_row.dart';
 import '../widgets/settings_controls/settings_binding.dart';
 import '../widgets/settings_controls/settings_card.dart';
@@ -54,20 +56,45 @@ class ServerSettingsBody extends ConsumerWidget {
       _ => const <SectionSpec>[],
     };
     final general = section == SettingsDestination.server;
+    final app = general ? ref.watch(appUpdateProvider).value : null;
     final update = general ? ref.watch(serverUpdateProvider).value : null;
     final showUpdate =
         update != null && (!update.updateAvailable || update.upgradeSupported);
     if (section == SettingsDestination.drives && group.isEmpty) {
       return const SizedBox.shrink();
     }
-    Widget heading(String title) => Padding(
+    Widget heading(String title, {bool updateAvailable = false}) => Padding(
       padding: ConfigurationAppearance.sectionPadding(context),
-      child: Semantics(
-        header: true,
-        child: SettingsSearchAnchor.heading(
-          title,
-          child: Text(title, style: KalinkaTextStyles.settingsHeading),
-        ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Semantics(
+            header: true,
+            child: SettingsSearchAnchor.heading(
+              title,
+              child: Text(title, style: KalinkaTextStyles.settingsHeading),
+            ),
+          ),
+          if (updateAvailable) ...[
+            const SizedBox(height: 4),
+            Row(
+              children: [
+                const Icon(
+                  Icons.circle,
+                  size: 8,
+                  color: KalinkaColors.statusPending,
+                ),
+                const SizedBox(width: 6),
+                Expanded(
+                  child: Text(
+                    'Update available',
+                    style: KalinkaTextStyles.trayRowSublabel,
+                  ),
+                ),
+              ],
+            ),
+          ],
+        ],
       ),
     );
 
@@ -129,11 +156,17 @@ class ServerSettingsBody extends ConsumerWidget {
                     section != SettingsDestination.queue || group.length > 1,
                 showServerUpdate: false,
               ),
-          if (general && (sections.updates.isNotEmpty || showUpdate)) ...[
-            heading('Software updates'),
+          if (general &&
+              (app != null || sections.updates.isNotEmpty || showUpdate)) ...[
+            heading(
+              'Software updates',
+              updateAvailable:
+                  app != null || (showUpdate && update.updateAvailable),
+            ),
             SettingsCard(
               key: const ValueKey('server-software-updates'),
               children: [
+                if (app != null) SoftwareUpdateRow.app(app, ref),
                 if (showUpdate) const ServerUpdateBanner(embedded: true),
                 for (final field in sections.updates)
                   _AutomaticUpdates(field: field),
