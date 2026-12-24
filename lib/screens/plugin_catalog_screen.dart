@@ -11,6 +11,7 @@ import '../data_model/plugin_catalog.dart';
 import '../providers/connection_settings_provider.dart';
 import '../providers/modules_state_provider.dart';
 import '../providers/plugin_catalog_provider.dart';
+import '../providers/plugin_issues_provider.dart';
 import '../providers/plugin_state.dart';
 import '../providers/restart_provider.dart';
 import '../providers/server_info_provider.dart';
@@ -481,6 +482,7 @@ class PluginCatalogScreenState extends ConsumerState<PluginCatalogScreen> {
         modules,
         settings.schema,
       );
+      final issues = ref.watch(pluginIssuesProvider);
       final selected = (_aboutFor ?? _settingsFor)?.id;
       for (final plugin in plugins) {
         if (plugin.isDevice != (_destination == SettingsDestination.devices)) {
@@ -495,6 +497,7 @@ class PluginCatalogScreenState extends ConsumerState<PluginCatalogScreen> {
             'plugin-${plugin.id}',
             plugin.name,
             active: selected == plugin.id,
+            issue: issues[(id: plugin.id, device: plugin.isDevice)],
             open: installed
                 ? () => select(_destination, plugin: plugin)
                 : () => _showChild(about: plugin),

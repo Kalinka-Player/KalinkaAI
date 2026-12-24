@@ -6,7 +6,7 @@ import '../../providers/catalog_sources_provider.dart';
 import '../../providers/connection_state_provider.dart';
 import '../../providers/receiver_provider.dart';
 import '../../providers/shell_nav_provider.dart';
-import '../../providers/settings_updates_provider.dart';
+import '../../providers/plugin_issues_provider.dart';
 import '../../theme/app_theme.dart';
 import '../../utils/schema_icons.dart';
 import '../edge_fading_rail.dart';
@@ -36,10 +36,10 @@ class HomeSourceList extends ConsumerWidget {
       }
     });
     final configurable = ref.watch(configurationAvailableProvider);
-    final updates = ref.watch(settingsUpdateDescriptionProvider);
-    final settingsHint = updates == null
+    final notice = ref.watch(settingsNoticeProvider);
+    final settingsHint = notice == null
         ? 'Open settings'
-        : 'Settings, $updates';
+        : 'Settings, ${notice.description}';
     final receivers = showConnect ? ref.watch(enabledReceiversProvider) : [];
     final sources = ref.watch(catalogSourcesProvider);
     if (sources.isLoading && receivers.isEmpty) {
@@ -56,19 +56,20 @@ class HomeSourceList extends ConsumerWidget {
         ? null
         : Tooltip(
             message: settingsHint,
-            excludeFromSemantics: updates != null,
+            excludeFromSemantics: notice != null,
             child: TextButton.icon(
               key: const ValueKey('music-sources-settings-button'),
               style: homeSourceButtonStyle,
-              icon: updates == null
+              icon: notice == null
                   ? gear
-                  : const SettingsUpdateBadge.icon(
+                  : SettingsUpdateBadge.icon(
                       background: KalinkaColors.background,
+                      issue: notice.issue,
                       child: gear,
                     ),
               label: Text(
                 'Settings',
-                semanticsLabel: updates == null ? null : settingsHint,
+                semanticsLabel: notice == null ? null : settingsHint,
               ),
               onPressed: () =>
                   ref.read(settingsOverviewRequestProvider.notifier).open(),
