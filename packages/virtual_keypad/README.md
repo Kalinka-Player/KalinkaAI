@@ -26,7 +26,8 @@ fallback helpers are not used by Kalinka.
 The keypad uses `material_ui` and `emoji_picker_flutter` 5.x. Flutter builds
 the picker plugin for Android even when the emoji key is disabled. Version 5
 uses Android's built-in Kotlin and defaults to English emoji keywords.
-`getEmojiSetFromAllLocales` keeps the keywords in the keyboard language.
+`_emojiSet` preserves the keypad's ten keyword languages and English fallback
+while letting the web compiler omit the other dictionaries.
 
 Kalinka supplies a horizontal, wrapping picker from
 `lib/widgets/keyboard/keyboard_accent_picker.dart`. This local dependency makes
