@@ -3,7 +3,7 @@ import 'dart:js_interop';
 import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:web/web.dart' as web;
 
-import 'copy_text.dart' as platform;
+import 'copy_text_platform.dart' as platform;
 
 Future<void> copyText(String text) async {
   if (web.window.isSecureContext) return platform.copyText(text);
