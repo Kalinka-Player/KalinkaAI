@@ -5,6 +5,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:kalinka/data_model/data_model.dart';
 import 'package:kalinka/providers/connection_settings_provider.dart';
+import 'package:kalinka/providers/selection_state_provider.dart';
 import 'package:kalinka/widgets/browse_rows_shimmer.dart';
 import 'package:kalinka/widgets/loading_shimmer.dart';
 import 'package:kalinka/widgets/search_cards/browse_item_rows.dart';
@@ -151,6 +152,29 @@ void main() {
   /// in for makes the list jump when they land. These hold the shimmer's
   /// shapes to the rows they were measured from.
   group('a shimmer occupies the block its rows will fill', () {
+    testWidgets('track times stay aligned while selecting rows', (
+      tester,
+    ) async {
+      await pumpSized(
+        tester,
+        Column(
+          children: [
+            BrowseItemRows(items: [_track()]),
+            const BrowseRowsShimmer(count: 1, still: true),
+          ],
+        ),
+      );
+      final time = find.text('1:40');
+      final bar = find.byType(ShimmerBlock).last;
+      expect(tester.getRect(bar).right, tester.getRect(time).right);
+      ProviderScope.containerOf(
+        tester.element(time),
+        listen: false,
+      ).read(selectionStateProvider.notifier).enterSelectionMode(_track().id);
+      await tester.pump();
+      expect(tester.getRect(bar).right, tester.getRect(time).right);
+    });
+
     testWidgets('the search row, side to side and top to bottom', (
       tester,
     ) async {

@@ -117,21 +117,52 @@ class AdaptiveAlbumPreview extends StatelessWidget {
   });
 
   @override
-  Widget build(BuildContext context) => LayoutBuilder(
-    builder: (context, constraints) {
-      final width = constraints.maxWidth;
-      Widget tile(int index, double size) => _Tile(
-        key: ValueKey('home-album-${items[index].id}'),
-        item: items[index],
+  Widget build(BuildContext context) => _layout(
+    count: items.length,
+    wide: wide,
+    large: large,
+    single: single,
+    largeCover: largeCover,
+    storageId: storageId,
+    tile: (index, size) => _Tile(
+      key: ValueKey('home-album-${items[index].id}'),
+      item: items[index],
+      size: size,
+      shape: 1,
+      onOpen: onOpen,
+      inFolder: false,
+    ),
+  );
+
+  /// A shelf set to Large already knows its layout before its items arrive.
+  static Widget largePlaceholder(Preview preview) => ShimmerPulse(
+    child: _layout(
+      count: preview.itemsCount ?? 3,
+      wide: true,
+      large: true,
+      storageId: 'placeholder',
+      tile: (_, size) => _TilePlaceholder(
         size: size,
+        round: preview.contentType == PreviewContentType.artist,
         shape: 1,
-        onOpen: onOpen,
-        inFolder: false,
-      );
+      ),
+    ),
+  );
+
+  static Widget _layout({
+    required int count,
+    required bool wide,
+    required bool large,
+    required String storageId,
+    required Widget Function(int, double) tile,
+    bool single = false,
+    double largeCover = homeAlbumLargeCover,
+  }) => LayoutBuilder(
+    builder: (context, constraints) {
       final plan = homeAlbumLayout(
-        width: width,
+        width: constraints.maxWidth,
         captionExtent: homeAlbumCaptionExtent(context),
-        count: items.length,
+        count: count,
         wide: wide,
         large: large,
         single: single,
@@ -190,7 +221,7 @@ class AdaptiveAlbumPreview extends StatelessWidget {
               scrollCacheExtent: ScrollCacheExtent.pixels(
                 size + 2 * _Tile.inset,
               ),
-              itemCount: items.length,
+              itemCount: count,
               itemBuilder: (_, index) => tile(index, size),
             ),
           ),

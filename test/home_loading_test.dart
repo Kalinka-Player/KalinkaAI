@@ -645,7 +645,7 @@ void main() {
           child: Scaffold(
             body: Column(
               children: [
-                const BrowseRowsShimmer(count: 1),
+                const ProviderScope(child: BrowseRowsShimmer(count: 1)),
                 PreviewShelfShimmer(
                   preview: Preview(type: PreviewType.imageText),
                 ),
