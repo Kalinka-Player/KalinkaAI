@@ -13,7 +13,6 @@ the browser's media element codec list doesn't exclude ALAC or Musepack.
 | Musepack SV7 and SV8 | libmpcdec |
 | MP4 and M4A with AAC, ALAC, FLAC or Opus | FFmpeg |
 | MP3, AAC in ADTS, Ogg with Vorbis, Opus or FLAC | FFmpeg |
-| DSF and DFF | Kalinka's native DSD converter compiled to WebAssembly |
 
 The file decoders for MP4, Musepack, MP3, AAC and Ogg support mono and
 stereo. The Musepack reader requires a known length below 2 GiB.
@@ -38,28 +37,16 @@ seek commands are relative to the selected track. The browser rejects an
 invalid range to avoid playing the whole disc. A renderer without range
 support can still receive a single-track WAV from the server.
 
-## DSD conversion
+## DSD
 
-Select **This browser**, open its gear and find **DSD** under **Audio output**.
-Choose the rate, filter and level, then select **Apply**. The browser stores
-these values locally for that site. They take effect on the next DSD track
-or when you seek. A queued DSD track is prepared again with the new options.
-Settings for a separate DAC renderer are independent.
+The browser does not list DSD among what it plays. The server then sends DSD
+tracks through its transcoder as PCM, which takes less traffic than
+the original file. The rate, format, filter and level are the server's: open
+**Settings**, **General** and find **Transcoder**. Without a transcoder on the
+server a DSD track is skipped with the reason.
 
-* **DSD to PCM rate** defaults to 88.2 or 96 kHz. The source determines the
-  rate family. Only rates the browser can buffer are offered.
-* **DSD to PCM filter** defaults to Automatic. This selects 30 kHz for
-  DSD64 and 50 kHz above DSD64. Fixed 30 kHz, 50 kHz and Wide are available.
-  The output rate limits filter bandwidth. At 44.1 or 48 kHz all three
-  fixed choices use the same filter. At 88.2 or 96 kHz the 50 kHz and
-  Wide choices coincide.
-* **DSD to PCM level** defaults to Safe (+2.8 dB). Choose 0 dB for more
-  headroom. At +6 dB loud peaks can clip.
-
-The converter uses the renderer's native filters, gain and 24-bit quantiser.
-Its `kdsd_pcm` export supplies samples to the worker, which passes planar
-floating-point buffers to Web Audio. The browser may resample the PCM for
-its output. Web Audio has no native DSD or DoP output.
+A transcoded stream has no length and cannot be read in ranges. The file worker
+reads it once from its start, and a seek has the server send a new one.
 
 ## Joining tracks
 
@@ -72,8 +59,7 @@ the time the event reaches the UI. There is no crossfade or silence detection.
 Removing or replacing a queued source cancels its scheduled nodes. A seek
 discards both sets of buffers and starts again at the requested position.
 
-The file worker reads 512 KiB windows. The DSD worker reads up to 1 MiB per
-request after opening the header. Each track buffers up to eight decoded
+The file worker reads 512 KiB windows. Each track buffers up to eight decoded
 blocks, including blocks already scheduled. A late queue entry, slow decode
 or network stall can still cause an interruption. Any encoder padding left
 by a decoder will be audible.
@@ -90,9 +76,9 @@ python3 test/gapless_smoke.py /path/to/KalinkaPlayer
 python3 test/web_deb_test.py
 ```
 
-The smoke test serves generated WAV and DSF files to Chromium on loopback.
-It checks every WAV sample, four contiguous tracks, the total frame count,
-a DSD rate change on a queued track and live stream routing. The optional KalinkaPlayer path adds a FLAC file with an unspecified sample count and seven codec
+The smoke test serves generated WAV files to Chromium on loopback, two of them
+as streams of unknown length. It checks every sample, four contiguous tracks,
+the total frame count and live stream routing. The optional KalinkaPlayer path adds a FLAC file with an unspecified sample count and seven codec
 fixtures from the native renderer tests and checks the server's left, right
 and stereo speaker tests across host name and IP address origins. Set `CHROME_EXECUTABLE` if Chromium
 is outside PATH.
@@ -103,11 +89,9 @@ Emscripten SDK and run the appropriate script.
 ```sh
 scripts/gen_cue_wasm.sh
 scripts/gen_file_wasm.sh
-scripts/gen_dsd_wasm.sh /path/to/KalinkaPlayer
 ```
 
-The DSD build requires the renderer exports `kdsd_open_config` and `kdsd_pcm`
-in `src/browser/KalinkaDsdApi.cpp`. The file decoder build and Debian packaging
+The file decoder build and Debian packaging
 use checksum-verified FFmpeg and libmpcdec archives. Set `KALINKA_CODEC_CACHE`
 to reuse the archives from another build. The Debian package includes their
 source and build instructions under `audio/source/` and `audio/README.txt`.

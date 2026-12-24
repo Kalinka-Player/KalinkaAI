@@ -14,6 +14,9 @@ final _logger = Logger();
 
 const _protocolVersion = 2;
 
+/// Nothing is configurable in the browser, so the empty schema never changes.
+const _configVersion = '1';
+
 enum RendererDisconnectKind { retryable, terminal }
 
 class RendererConnection {
@@ -176,10 +179,19 @@ class RendererConnection {
         _dispatch(
           pb.Envelope()
             ..inReplyTo = envelope.messageId
-            ..configSnapshot = _engine.settings.snapshot(),
+            ..configSnapshot = pb.ConfigSnapshot(configVersion: _configVersion),
         );
       case pb.Envelope_Payload.configUpdate:
-        final result = _engine.settings.update(envelope.configUpdate);
+        final result = pb.ConfigResult(
+          configVersion: _configVersion,
+          outcomes: [
+            for (final setting in envelope.configUpdate.settings)
+              pb.ConfigResult_Outcome(
+                path: setting.path,
+                error: 'unknown setting',
+              ),
+          ],
+        );
         _dispatch(
           pb.Envelope()
             ..inReplyTo = envelope.messageId

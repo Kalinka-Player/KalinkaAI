@@ -20,21 +20,24 @@ import threading
 import wave
 
 
-def wav():
+# Longer than the worker's first read, which would tell it the length.
+STREAM_FRAMES = 300001
+
+
+def wav(frames):
     output = io.BytesIO()
     with wave.open(output, "wb") as track:
         track.setparams((1, 2, 88200, 0, "NONE", ""))
-        track.writeframes(b"".join(struct.pack("<H", i % 65536) for i in range(160000)))
+        track.writeframes(b"".join(struct.pack("<H", i % 65536) for i in range(frames)))
     return output.getvalue()
 
 
-def dsf():
-    data = b"\x69" * (4096 * 51)
-    header = struct.pack("<4sQQQ", b"DSD ", 28, 92 + len(data), 0)
-    fmt = struct.pack(
-        "<4sQ6IQII", b"fmt ", 52, 1, 0, 1, 1, 2822400, 1, len(data) * 8, 4096, 0
-    )
-    return header + fmt + struct.pack("<4sQ", b"data", 12 + len(data)) + data
+def endless_wav():
+    """A WAV written as it is sent: neither its header nor the response says
+    how long it is."""
+    data = bytearray(wav(STREAM_FRAMES))
+    data[4:8] = data[40:44] = b"\xff" * 4
+    return bytes(data)
 
 
 # Observe real Web Audio starts without changing their timing. An ended-event
@@ -63,18 +66,14 @@ Worker.prototype.postMessage = function(data, ...rest) {
 const start = AudioBufferSourceNode.prototype.start;
 const stopNode = AudioBufferSourceNode.prototype.stop;
 const scheduled = new Map();
-const lastTrack = 156074 + 4096 * 51 / 4;
-let origin, error, updated = false;
+const discFrames = 156074, streamFrames = STREAM_FRAMES;
+let origin, error;
 AudioBufferSourceNode.prototype.start = function(when, offset) {
   origin ??= when;
   const frame = Math.round((when - origin) * this.context.sampleRate);
   if (offset || this.context.sampleRate !== 88200)
     error = 'wrong playback clock at ' + frame;
   scheduled.set(this, frame);
-  if (!updated && frame === lastTrack) {
-    updated = true;
-    queueMicrotask(changeDsdRate);
-  }
   start.apply(this, arguments);
 };
 AudioBufferSourceNode.prototype.stop = function() {
@@ -85,15 +84,17 @@ function checkSchedule() {
   let frames = 0;
   for (const [node, first] of scheduled) {
     if (frames !== first) return 'discontinuity at ' + frames;
-    if (node.buffer.sampleRate !== (first < lastTrack ? 88200 : 44100))
+    if (node.buffer.sampleRate !== 88200)
       return 'wrong source rate at ' + first;
     const samples = node.buffer.getChannelData(0);
-    for (let i = 0; i < samples.length && frames+i < 156074; ++i)
-      if (samples[i] !== ((frames + i + 137) << 16 >> 16) / 32768)
-        return 'wrong disc sample at ' + (frames+i);
-    frames += Math.round(node.buffer.duration * 88200);
+    for (let i = 0; i < samples.length; ++i) {
+      const at = frames + i;
+      const source = at < discFrames ? at + 137 : (at - discFrames) % streamFrames;
+      if (samples[i] !== (source << 16 >> 16) / 32768) return 'wrong sample at ' + at;
+    }
+    frames += samples.length;
   }
-  if (!updated || frames !== lastTrack + 4096 * 51 / 4)
+  if (frames !== discFrames + 2 * streamFrames)
     return 'wrong frame count ' + frames;
   return 'ok';
 }
@@ -165,8 +166,8 @@ def run(tmp, player):
     )
     files = {
         "/app.js": app.read_bytes(),
-        "/disc.wav": wav(),
-        "/tone.dsf": dsf(),
+        "/disc.wav": wav(160000),
+        "/stream.wav": endless_wav(),
     }
     files["/content/live"] = files["/disc.wav"]
     if player:
@@ -179,14 +180,18 @@ def run(tmp, player):
         unknown[21] &= 0xF0
         unknown[22:26] = bytes(4)
         files["/unknown.flac"] = unknown
-        fixtures["unknown.flac"] = 132300
+        # And as a transcoder sends it, without the response's length either.
+        files["/stream.flac"] = unknown
+        fixtures["unknown.flac"] = fixtures["stream.flac"] = 132300
         tones = player / "packages/kalinka-server/src/kalinka_server/assets/tones"
         for name in ("left", "right", "both"):
             path = f"/server/tones/{name}.flac"
             files[path] = (tones / f"{name}.flac").read_bytes()
             fixtures[path] = 144000
-    files["/"] = PAGE.replace(b"FIXTURES", json.dumps(fixtures).encode())
-    for subdir in ("cue", "dsd", "audio"):
+    files["/"] = PAGE.replace(b"FIXTURES", json.dumps(fixtures).encode()).replace(
+        b"STREAM_FRAMES", str(STREAM_FRAMES).encode()
+    )
+    for subdir in ("cue", "audio"):
         for file in Path("web", subdir).glob("*.*"):
             files["/" + file.relative_to("web").as_posix()] = file.read_bytes()
     results = Queue()
@@ -203,7 +208,9 @@ def run(tmp, player):
             data = files.get(self.path)
             if data is None:
                 return self.send_error(404)
-            part = re.fullmatch(r"bytes=(\d+)-(\d+)", self.headers.get("Range", ""))
+            endless = self.path.startswith("/stream.")
+            asked = "" if endless else self.headers.get("Range", "")
+            part = re.fullmatch(r"bytes=(\d+)-(\d+)", asked)
             self.send_response(206 if part else 200)
             if part:
                 first, last = map(int, part.groups())
@@ -218,7 +225,8 @@ def run(tmp, player):
             if self.path == "/content/live":
                 content_type = "audio/wav"
             self.send_header("Content-Type", content_type)
-            self.send_header("Content-Length", str(len(data)))
+            if not endless:
+                self.send_header("Content-Length", str(len(data)))
             self.end_headers()
             self.wfile.write(data)
 
@@ -248,7 +256,7 @@ def run(tmp, player):
                 if result != "ok":
                     raise AssertionError(result)
                 print(
-                    "Contiguous WAV and DSF, DSD rate change, live routing "
+                    "Contiguous files and streams of unknown length, live routing "
                     f"and {len(fixtures)} codec fixtures passed"
                 )
             finally:
