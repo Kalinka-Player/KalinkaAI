@@ -12,6 +12,7 @@ import '../providers/connection_state_provider.dart';
 import '../providers/display_settings_provider.dart';
 import '../providers/kalinka_ws_api_provider.dart';
 import '../providers/kiosk_provider.dart';
+import '../providers/kiosk_standby_provider.dart';
 import '../providers/level_feed_provider.dart';
 import '../providers/now_playing_provider.dart';
 import '../providers/playback_failure_provider.dart';
@@ -53,6 +54,7 @@ typedef _TrackView = ({
   String? album,
   int? year,
   String? largeImage,
+  String? smallImage,
 });
 
 class _KioskScreenState extends ConsumerState<KioskScreen> {
@@ -298,6 +300,7 @@ class _KioskScreenState extends ConsumerState<KioskScreen> {
                 album: t.album?.title,
                 year: t.album?.year,
                 largeImage: t.artwork?.largest,
+                smallImage: t.artwork?.smallest,
               ),
       ),
     );
@@ -321,6 +324,12 @@ class _KioskScreenState extends ConsumerState<KioskScreen> {
     final meters = styles.contains(chosen) ? chosen : null;
     final urls = ref.watch(urlResolverProvider);
     final cover = track?.largeImage;
+    final preview =
+        standby &&
+            ref.watch(connectionStateProvider) == ConnectionStatus.connected
+        ? ref.watch(kioskQueueStartProvider.select((s) => s?.track))
+        : null;
+    final thumbnail = standby ? preview?.artwork?.smallest : track?.smallImage;
     final lock = ref.watch(kioskProvider.select((s) => s.lock));
     final canExit = lock == KioskLock.none;
     final blank =
@@ -538,7 +547,13 @@ class _KioskScreenState extends ConsumerState<KioskScreen> {
               child: Stack(
                 fit: StackFit.expand,
                 children: [
-                  const RepaintBoundary(child: KioskBackdrop()),
+                  RepaintBoundary(
+                    child: KioskBackdrop(
+                      imageUrl: thumbnail == null ? null : urls.abs(thumbnail),
+                      previewWidth: standby ? kioskPreviewWidth(context) : null,
+                      retain: standby ? preview == null : track == null,
+                    ),
+                  ),
                   SafeArea(child: LayoutBuilder(builder: layout)),
                   if (lock == KioskLock.server)
                     const KalinkaToastOverlay(bottomOffset: 0),

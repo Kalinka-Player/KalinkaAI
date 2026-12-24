@@ -21,6 +21,17 @@ import '../procedural_album_art.dart';
 import '../tap_highlight.dart';
 import 'kiosk_clock.dart';
 
+int _cacheWidth(double pixels) => math.max(1, (pixels / 64).ceil()) * 64;
+
+/// Share one download and decode between the next cover and its backdrop.
+/// Size for the 156dp cover on a 600dp panel, including the display zoom.
+int kioskPreviewWidth(BuildContext context) {
+  final pixels =
+      MediaQuery.sizeOf(context).shortestSide *
+      MediaQuery.devicePixelRatioOf(context);
+  return _cacheWidth(pixels * 156 / 600);
+}
+
 /// The stopped display. Only the visible page of albums builds images.
 class KioskStandby extends ConsumerStatefulWidget {
   const KioskStandby({
@@ -317,7 +328,12 @@ class _NextTrack extends StatelessWidget {
         return Row(
           children: [
             if (cover) ...[
-              _Cover(id: track.id, image: track.artwork, side: side),
+              _Cover(
+                id: track.id,
+                image: track.artwork,
+                side: side,
+                preview: true,
+              ),
               SizedBox(width: gap),
             ],
             Expanded(
@@ -400,11 +416,17 @@ Text _line(String value, TextStyle style) =>
     Text(value, style: style, maxLines: 1, overflow: TextOverflow.ellipsis);
 
 class _Cover extends ConsumerWidget {
-  const _Cover({required this.id, required this.image, required this.side});
+  const _Cover({
+    required this.id,
+    required this.image,
+    required this.side,
+    this.preview = false,
+  });
 
   final String id;
   final AlbumImage? image;
   final double side;
+  final bool preview;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -417,9 +439,11 @@ class _Cover extends ConsumerWidget {
           ? fallback
           : Image.network(
               ref.watch(urlResolverProvider).abs(path),
+              cacheWidth: preview
+                  ? kioskPreviewWidth(context)
+                  : _cacheWidth(pixels),
               width: side,
               height: side,
-              cacheWidth: math.max(1, (pixels / 64).ceil()) * 64,
               filterQuality: FilterQuality.low,
               fit: BoxFit.cover,
               errorBuilder: (_, _, _) => fallback,

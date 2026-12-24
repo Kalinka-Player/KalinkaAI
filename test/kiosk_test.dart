@@ -1,9 +1,11 @@
 import 'dart:async';
 import 'dart:io' show Platform;
+import 'dart:ui' as ui;
 
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/gestures.dart';
-import 'package:flutter/rendering.dart' show RenderParagraph;
+import 'package:flutter/rendering.dart'
+    show PictureLayer, RenderParagraph, RenderRepaintBoundary;
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_svg/flutter_svg.dart';
@@ -452,6 +454,11 @@ Future<_Harness> _pump(
     queue: queue,
   );
 }
+
+Finder backdropGradient() => find.descendant(
+  of: find.byType(KioskBackdrop),
+  matching: find.byType(DecoratedBox),
+);
 
 Finder openPanel() => find.byType(KioskOutputPanel);
 
@@ -1545,8 +1552,8 @@ void main() {
           final progress = tester.getRect(find.byType(KioskProgressBar));
           expect(progress.height, greaterThanOrEqualTo(48));
           expect(find.byType(KioskCoverFlow), findsOneWidget);
-          final background = find.byType(KioskBackdrop);
-          final colours = tester.widget<KioskBackdrop>(background).decoration;
+          final background = backdropGradient();
+          final colours = tester.widget<DecoratedBox>(background).decoration;
           Rect? credits;
           for (final style in [MeterStyle.spectrum, MeterStyle.classic]) {
             await h.container.read(kioskMetersProvider.notifier).set(style);
@@ -1556,7 +1563,7 @@ void main() {
             expect(find.byType(KioskCoverFlow), findsNothing);
             expect(find.byType(ProceduralAlbumArt), findsNothing);
             expect(
-              tester.widget<KioskBackdrop>(background).decoration,
+              tester.widget<DecoratedBox>(background).decoration,
               same(colours),
             );
             final meters = tester.widget<LevelMeters>(find.byType(LevelMeters));
@@ -1579,7 +1586,7 @@ void main() {
             await tester.pumpAndSettle();
             expect(tester.takeException(), isNull);
             expect(
-              tester.widget<KioskBackdrop>(background).decoration,
+              tester.widget<DecoratedBox>(background).decoration,
               same(colours),
             );
             expect(find.byType(KioskTrackText), findsNothing);
@@ -2109,7 +2116,8 @@ void main() {
     expect(find.text('Play queue'), findsOneWidget);
     final backdrop = find.byType(KioskBackdrop);
     final decoration =
-        tester.widget<KioskBackdrop>(backdrop).decoration as BoxDecoration;
+        tester.widget<DecoratedBox>(backdropGradient()).decoration
+            as BoxDecoration;
     expect(decoration.gradient, isA<LinearGradient>());
     expect(decoration.gradient!.colors.every((c) => c.a == 1), isTrue);
     expect(
@@ -2127,7 +2135,144 @@ void main() {
     h.queue.set(_queue(PlayerStateType.playing, seq: 2));
     await tester.pumpAndSettle();
     expect(tester.getRect(backdrop), Offset.zero & tester.view.physicalSize);
-    expect(tester.widget<KioskBackdrop>(backdrop).decoration, same(decoration));
+    expect(
+      tester.widget<DecoratedBox>(backdropGradient()).decoration,
+      same(decoration),
+    );
+  });
+
+  testWidgets('the kiosk blurs the artwork only when the cover changes', (
+    tester,
+  ) async {
+    if (Platform.environment.containsKey('KALINKA_REVIEW_DIR')) {
+      await tester.runAsync(loadSettingsFonts);
+    }
+    // The standby preview and the backdrop must share this one decode.
+    const first = 'https://art.example/first.jpg';
+    const second = 'https://art.example/second.jpg';
+    final recorder = ui.PictureRecorder();
+    Canvas(recorder)
+      ..drawColor(const Color(0xFF1478BB), BlendMode.src)
+      ..drawRect(
+        const Rect.fromLTWH(96, 0, 96, 192),
+        Paint()..color = const Color(0xFFF23E21),
+      )
+      ..drawCircle(const Offset(96, 61), 28, Paint()..color = Colors.white);
+    final picture = recorder.endRecording();
+    final frame = (await tester.runAsync(() => picture.toImage(192, 192)))!;
+    picture.dispose();
+    addTearDown(frame.dispose);
+    for (final source in const [
+      ResizeImage(NetworkImage(first), width: 192),
+      ResizeImage(
+        NetworkImage(second),
+        width: 128,
+        height: 128,
+        policy: ResizeImagePolicy.fit,
+      ),
+    ]) {
+      final key = await source.obtainKey(ImageConfiguration.empty);
+      imageCache.putIfAbsent(
+        key,
+        () => OneFrameImageStreamCompleter(
+          Future.value(ImageInfo(image: frame.clone())),
+        ),
+      );
+      addTearDown(() => imageCache.evict(key));
+    }
+
+    PlayQueueState queue(PlayerStateType state, int index, int seq) {
+      final q = _queue(state, index: index, seq: seq);
+      for (var i = 0; i < 3; i++) {
+        final url = i == 2 ? second : first;
+        q.trackList[i].album = Album(
+          id: url,
+          title: 'Still Water',
+          image: AlbumImage(small: url),
+        );
+      }
+      return q;
+    }
+
+    final raw = find.descendant(
+      of: find.byType(KioskBackdrop),
+      matching: find.byType(RawImage),
+    );
+    Future<RawImage> waitForCover([RawImage? old]) async {
+      for (var i = 0; i < 100; i++) {
+        await tester.pump();
+        if (raw.evaluate().isNotEmpty && tester.widget<RawImage>(raw) != old) {
+          return tester.widget<RawImage>(raw);
+        }
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 10)),
+        );
+      }
+      fail('The new cover did not reach the backdrop');
+    }
+
+    final key = GlobalKey();
+    final h = await _pump(
+      tester,
+      queue(PlayerStateType.stopped, 0, 1),
+      library: _Library(),
+      meterLevels: true,
+      reducedMotion: true,
+      preferences: {KioskMetersNotifier.preferenceKey: 'classic'},
+      home: RepaintBoundary(key: key, child: const KioskScreen()),
+    );
+    final layer = await waitForCover();
+    await tester.pumpAndSettle();
+    expect(layer.image!.width, 128);
+    expect(layer.image!.height, 128);
+    expect(layer.opacity!.value, lessThanOrEqualTo(.16));
+    // Either side of the formerly sharp red/blue edge now contains both.
+    final data = (await tester.runAsync(() => layer.image!.toByteData()))!;
+    for (final x in [62, 66]) {
+      final offset = 4 * (88 * 128 + x);
+      expect(data.getUint8(offset), inInclusiveRange(60, 200));
+      expect(data.getUint8(offset + 2), inInclusiveRange(60, 170));
+    }
+    await captureForReview(tester, key, 'kiosk-standby-blur');
+    // A repaint would replace the recorded picture even if it drew the
+    // same blurred image. Playback updates should reuse both.
+    final boundary =
+        tester.renderObject(find.byType(KioskBackdrop)).parent!
+            as RenderRepaintBoundary;
+    final background = boundary.debugLayer!.firstChild;
+    expect(background, isA<PictureLayer>());
+    h.queue.set(queue(PlayerStateType.playing, 1, 2));
+    await tester.pumpAndSettle();
+    expect(find.byType(LevelMeters), findsOneWidget);
+    expect(tester.widget<RawImage>(raw), same(layer));
+    await captureForReview(tester, key, 'kiosk-playing-blur');
+    final clock = h.container.read(playbackTimeMsProvider.notifier) as _Time;
+    for (var i = 1; i <= 5; i++) {
+      clock.setPosition(60000 + i * 1000);
+      await tester.pump(const Duration(seconds: 1));
+      expect(tester.widget<RawImage>(raw), same(layer));
+      expect(boundary.debugLayer!.firstChild, same(background));
+    }
+    await h.container
+        .read(kioskMetersProvider.notifier)
+        .set(MeterStyle.spectrum);
+    h.queue.set(queue(PlayerStateType.playing, 0, 3));
+    await tester.pumpAndSettle();
+    expect(boundary.debugLayer!.firstChild, same(background));
+    tester.view.physicalSize = const Size(600, 1024);
+    await tester.pumpAndSettle();
+    expect(tester.widget<RawImage>(raw), same(layer));
+    expect(tester.getRect(raw), Offset.zero & tester.view.physicalSize);
+    h.queue.set(queue(PlayerStateType.playing, 2, 4));
+    final next = await waitForCover(layer);
+    expect(next.image, isNot(same(layer.image)));
+    h.queue.set(_emptyQueue);
+    await tester.pumpAndSettle();
+    expect(tester.widget<RawImage>(raw), same(next));
+    h.queue.set(_queue(PlayerStateType.playing, seq: 6));
+    await tester.pumpAndSettle();
+    expect(raw, findsNothing);
+    expect(backdropGradient(), findsOneWidget);
   });
 
   testWidgets('the standby gradient schedules no frames while idle', (
@@ -2584,7 +2729,9 @@ void main() {
   });
 
   for (final size in ['large', 'small', 'thumbnail']) {
-    testWidgets('a $size-only image supplies the cover', (tester) async {
+    testWidgets('a $size-only image supplies the cover and backdrop', (
+      tester,
+    ) async {
       const url = 'https://art.example/album.jpg';
       final track = Track(
         id: 'kalinka:spotify:track:1',
@@ -2615,6 +2762,10 @@ void main() {
             title: 'Spotify Connect',
           ),
         ),
+      );
+      expect(
+        tester.widget<KioskBackdrop>(find.byType(KioskBackdrop)).imageUrl,
+        url,
       );
       expect(
         tester.widget<KioskCoverFlow>(find.byType(KioskCoverFlow)).imageUrl,
