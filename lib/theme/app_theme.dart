@@ -256,6 +256,13 @@ class KalinkaColors {
     0x18CDC9BE,
   ); // 0.09 alpha · Streaming module tile bg
 
+  /// The kiosk's cool and berry washes in a single opaque pass.
+  static const kioskGradient = LinearGradient(
+    begin: Alignment.topLeft,
+    end: Alignment.bottomRight,
+    colors: [Color(0xFF0A1926), background, Color(0xFF290D1A)],
+  );
+
   // ── Progress gradient ────────────────────────────────────────────────────
 
   static const progressGradient = LinearGradient(colors: [accent, gold]);

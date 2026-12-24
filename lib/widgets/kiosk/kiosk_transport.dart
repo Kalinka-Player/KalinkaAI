@@ -13,10 +13,7 @@ import '../play_pause_glyph.dart';
 import '../playback_error.dart';
 import '../transport_button.dart';
 
-/// Shuffle, previous, play/pause, next and repeat, sized for a room: a
-/// fingertip at arm's length. Play/pause is a lit ring rather than the
-/// full player's white disc, so it sits on the cover's colours without
-/// outshining them.
+/// Playback controls sized for the kiosk, with a lit ring around play/pause.
 class KioskTransport extends ConsumerWidget {
   final double scale;
 
