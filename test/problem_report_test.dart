@@ -11,6 +11,7 @@ import 'package:kalinka/data_model/log_export.dart';
 import 'package:kalinka/data_model/playqueue_events.dart';
 import 'package:kalinka/data_model/problem_report.dart';
 import 'package:kalinka/providers/app_version_provider.dart';
+import 'package:kalinka/providers/connection_settings_provider.dart';
 import 'package:kalinka/providers/connection_state_provider.dart';
 import 'package:kalinka/providers/log_export_provider.dart';
 import 'package:kalinka/providers/server_info_provider.dart';
@@ -18,7 +19,7 @@ import 'package:kalinka/theme/app_theme.dart';
 import 'package:kalinka/widgets/kalinka_button.dart';
 import 'package:kalinka/widgets/kalinka_dialog.dart';
 import 'package:kalinka/widgets/log_export_dialog.dart';
-import 'package:kalinka/widgets/problem_report_dialog.dart';
+import 'package:kalinka/widgets/problem_report_form.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 
 import 'support/focus.dart';
@@ -272,7 +273,7 @@ void main() {
       expect(urls, hasLength(2));
       expect(find.textContaining('Finish submitting'), findsOneWidget);
       await _tap(tester, _button('Done'));
-      expect(find.byType(ProblemReportDialog), findsNothing);
+      expect(find.byType(ProblemReportForm), findsNothing);
     },
   );
 
@@ -328,6 +329,42 @@ void main() {
     },
   );
 
+  testWidgets('phone uses one field and reviews the full text in place', (
+    tester,
+  ) async {
+    Uri? opened;
+    await _open(tester, (uri) async {
+      opened = uri;
+      return true;
+    }, size: const Size(390, 844));
+    expect(find.byType(KalinkaDialog), findsNothing);
+    expect(find.byType(TextField), findsOneWidget);
+    const description =
+        'The volume control is stuck\nIt should follow the slider.';
+    await tester.enterText(find.byType(TextField), description);
+    await tester.pumpAndSettle();
+    await _tap(tester, find.text('Report details'));
+    await _tap(tester, find.text('Playback and audio'));
+    await _tap(tester, find.text('App and controls'));
+    await _tap(tester, find.text('Not sure'));
+    await _tap(tester, find.text('Last 15 minutes'));
+    await _tap(tester, find.text('Include diagnostics'));
+    expect(await tabTo(tester, _button('Review report')), isTrue);
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await tester.pumpAndSettle();
+    expect(opened, isNull);
+    expect(find.byType(KalinkaDialog), findsNothing);
+    expect(find.text('Review diagnostics'), findsNothing);
+    await _tap(tester, _button('Open GitHub'));
+    expect(opened!.path, '/Kalinka-Player/KalinkaAI/issues/new');
+    final body = opened!.queryParameters['what-happened']!;
+    expect(body, startsWith(description));
+    expect(body, contains('Last 15 minutes'));
+    expect(body, isNot(contains('Diagnostics')));
+    await _tap(tester, _button('Done'));
+    expect(find.byType(ProblemReportForm), findsNothing);
+  });
+
   testWidgets('large text on a short screen keeps the long report selectable', (
     tester,
   ) async {
@@ -373,14 +410,18 @@ Future<void> _tap(WidgetTester tester, Finder finder) async {
 Future<void> _open(
   WidgetTester tester,
   Future<bool> Function(Uri) open, {
-  Size size = const Size(420, 880),
+  Size size = const Size(1024, 880),
   double scale = 1,
 }) async {
-  await tester.binding.setSurfaceSize(size);
-  addTearDown(() => tester.binding.setSurfaceSize(null));
+  tester.view.physicalSize = size;
+  tester.view.devicePixelRatio = 1;
+  addTearDown(tester.view.reset);
   await tester.pumpWidget(
     ProviderScope(
       overrides: [
+        connectionSettingsProvider.overrideWithBuild(
+          (_, _) => const ConnectionSettings(name: 'Test', host: '', port: 0),
+        ),
         connectionStateProvider.overrideWithBuild(
           (_, _) => ConnectionStatus.connected,
         ),
@@ -409,10 +450,7 @@ Future<void> _open(
         home: Scaffold(
           body: Builder(
             builder: (context) => TextButton(
-              onPressed: () => showKalinkaDialog<void>(
-                context: context,
-                builder: (_) => ProblemReportDialog(open: open),
-              ),
+              onPressed: () => showProblemReport(context, open: open),
               child: const Text('Open'),
             ),
           ),

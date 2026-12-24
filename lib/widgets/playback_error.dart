@@ -6,7 +6,7 @@ import '../theme/app_theme.dart';
 import 'hover_text_action.dart';
 import 'kalinka_popover.dart';
 import 'overlay_card.dart';
-import 'problem_report_dialog.dart';
+import 'problem_report_form.dart';
 
 /// Keep Play available for retry. Only the visible transport owns the popup,
 /// even when the expanded phone player covers another mounted mini player.

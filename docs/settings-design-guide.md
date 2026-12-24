@@ -113,7 +113,10 @@ sections. Give each control one owner so plugin enable switches and status views
   with no results.
 - **Diagnostics.** The [log dialog](../lib/widgets/log_export_dialog.dart) selects the time range
   and offers local renderer logs when supported. Closing the dialog must leave a running export intact.
-- **Reporting.** Keep the [review](../lib/widgets/problem_report_dialog.dart), clipboard text and
+- **Reporting.** On phones, show the [report form](../lib/widgets/problem_report_form.dart)
+  and review in the main pane. Use one text field and put category and time under Report
+  details. Back from review restores the draft. A report from an error returns to its caller.
+  Wider windows use the dialog. Keep the review, clipboard text and
   GitHub query in sync with the [draft](../lib/data_model/problem_report.dart). Use known values
   for diagnostics. Keep raw errors, file paths, addresses and log archives out of public drafts.
   Both repositories use `.github/ISSUE_TEMPLATE/bug_report.yml`. Keep the `what-happened` and

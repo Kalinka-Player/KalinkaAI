@@ -18,6 +18,7 @@ import 'package:kalinka/providers/url_resolver.dart';
 import 'package:kalinka/providers/websocket_provider.dart';
 import 'package:kalinka/screens/music_player_screen.dart';
 import 'package:kalinka/widgets/mini_player.dart';
+import 'package:kalinka/widgets/kalinka_dialog.dart';
 import 'package:kalinka/widgets/now_playing_content.dart';
 import 'package:kalinka/widgets/playback_error.dart';
 import 'package:web_socket_channel/web_socket_channel.dart';
@@ -349,6 +350,50 @@ void main() {
       queue.set(failure);
       await tester.pumpAndSettle();
       expect(popup, findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'phone playback error opens a page and Back preserves the edited report',
+    (tester) async {
+      tester.view.physicalSize = const Size(390, 844);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      final queue = await _pumpScreen(tester);
+      queue.set(failure);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Report problem'));
+      await tester.pumpAndSettle();
+      expect(find.byType(KalinkaDialog), findsNothing);
+      expect(find.byType(TextField), findsOneWidget);
+      expect(
+        find.text('Playback failed with an audio device poll error.'),
+        findsOneWidget,
+      );
+      const description = 'First line\nPlayback stopped during the transition.';
+      await tester.enterText(find.byType(TextField), description);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Report details'));
+      await tester.pumpAndSettle();
+      expect(find.text('Last 5 minutes'), findsOneWidget);
+      await tester.tap(find.text('Playback and audio'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('App and controls'));
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(find.text('Review report'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Review report'));
+      await tester.pumpAndSettle();
+      expect(find.byType(KalinkaDialog), findsNothing);
+      expect(find.textContaining('KalinkaAI'), findsOneWidget);
+      expect(find.textContaining('Observed at'), findsNothing);
+      await tester.tap(find.byKey(const ValueKey('settings-back')));
+      await tester.pumpAndSettle();
+      expect(find.text(description), findsOneWidget);
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      expect(find.byType(MiniPlayer), findsOneWidget);
+      expect(find.text('Report details'), findsNothing);
     },
   );
 

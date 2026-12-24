@@ -830,6 +830,54 @@ void main() {
     );
   }
 
+  testWidgets(
+    'phone report stays in the settings pane through typing and rotation',
+    (tester) async {
+      final container = await _pump(tester, size: const Size(390, 844));
+      container.read(settingsOverviewRequestProvider.notifier).open();
+      await tester.pumpAndSettle();
+
+      Future<void> tap(Finder target) async {
+        await tester.ensureVisible(target);
+        await tester.pumpAndSettle();
+        await tester.tap(target);
+        await tester.pumpAndSettle();
+      }
+
+      await tap(find.byKey(const ValueKey('settings-tile-support')));
+      await tap(find.text('Report a problem'));
+      final input = find.descendant(
+        of: find.byType(SettingsPane),
+        matching: find.byType(TextField),
+      );
+      expect(input, findsOneWidget);
+      expect(find.byType(MiniPlayer).hitTestable(), findsOneWidget);
+      const text = 'Playback stops\nI expected another track.';
+      await tester.enterText(input, text);
+      tester.view.viewInsets = const FakeViewPadding(bottom: 320);
+      await tester.pumpAndSettle();
+      final review = find.text('Review report');
+      await tester.ensureVisible(review);
+      await tester.pumpAndSettle();
+      expect(tester.getBottomLeft(review).dy, lessThanOrEqualTo(844 - 320));
+      tester.view.resetViewInsets();
+      tester.view.physicalSize = const Size(844, 390);
+      await tester.pumpAndSettle();
+      expect(find.text(text), findsOneWidget);
+      await tap(review);
+      expect(find.textContaining(text, findRichText: true), findsWidgets);
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      expect(find.text(text), findsOneWidget);
+      tester.view.physicalSize = const Size(390, 844);
+      await tester.pumpAndSettle();
+      await tap(review);
+      await tap(find.text('Done'));
+      expect(find.text('Export recent logs'), findsOneWidget);
+      expect(find.byType(MiniPlayer).hitTestable(), findsOneWidget);
+    },
+  );
+
   testWidgets('the server menu can prepare a connection report offline', (
     tester,
   ) async {
