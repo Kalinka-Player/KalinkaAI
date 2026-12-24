@@ -1088,6 +1088,10 @@ class Catalog {
   /// Explicit queue actions are unaffected (e.g. for radio station lists).
   final bool playIndividually;
 
+  /// It is listed by name, and the server says where in it each letter
+  /// starts ([LetterIndex]).
+  final bool letterIndex;
+
   Catalog({
     required this.id,
     required this.title,
@@ -1100,6 +1104,7 @@ class Catalog {
     this.live = false,
     this.onStorage = false,
     this.playIndividually = false,
+    this.letterIndex = false,
   });
 
   static final empty = Catalog(
@@ -1129,6 +1134,7 @@ class Catalog {
     live: json["live"] == true,
     onStorage: json["on_storage"] == true,
     playIndividually: json["play_individually"] == true,
+    letterIndex: json["letter_index"] == true,
   );
 
   Map<String, dynamic> toJson() => {
@@ -1143,6 +1149,7 @@ class Catalog {
     if (live) "live": live,
     if (onStorage) "on_storage": onStorage,
     if (playIndividually) "play_individually": playIndividually,
+    if (letterIndex) "letter_index": letterIndex,
   };
 
   Catalog copyWith({
@@ -1157,6 +1164,7 @@ class Catalog {
     bool? live,
     bool? onStorage,
     bool? playIndividually,
+    bool? letterIndex,
   }) {
     return Catalog(
       id: id ?? this.id,
@@ -1170,6 +1178,7 @@ class Catalog {
       live: live ?? this.live,
       onStorage: onStorage ?? this.onStorage,
       playIndividually: playIndividually ?? this.playIndividually,
+      letterIndex: letterIndex ?? this.letterIndex,
     );
   }
 }
@@ -1191,6 +1200,25 @@ class BrowseItemsList {
       );
 
   factory BrowseItemsList.empty() => BrowseItemsList(0, 0, 0, []);
+}
+
+/// Where each letter starts in a listing of [total] items sorted by name, in
+/// its order. A page of another total is of a listing changed since.
+class LetterIndex {
+  final int total;
+
+  /// The letter is empty for what is listed ahead of the letters.
+  final List<({String letter, int offset})> letters;
+
+  const LetterIndex({required this.total, required this.letters});
+
+  factory LetterIndex.fromJson(Map<String, dynamic> json) => LetterIndex(
+    total: json["total"],
+    letters: [
+      for (final start in json["letters"])
+        (letter: start["letter"], offset: start["offset"]),
+    ],
+  );
 }
 
 class TrackList {

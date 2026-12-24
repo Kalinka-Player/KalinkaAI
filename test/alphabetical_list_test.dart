@@ -1853,6 +1853,233 @@ void main() {
       expect(_selectedLetter(tester), 'B');
     });
   });
+
+  group('an index the server gives', () {
+    late List<(int, int)> asked;
+    late int built;
+
+    /// 5200 items, 200 to a letter after 3 ahead of them.
+    Future<ScrollPosition> pump(
+      WidgetTester tester, {
+      required int columns,
+      bool headings = true,
+      Future<LetterStarts?> Function()? letters,
+    }) async {
+      asked = [];
+      built = 0;
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: InfiniteListView<String>(
+              columns: columns,
+              columnGap: 0,
+              rowGap: 0,
+              firstChunk: 50,
+              alphabetHeadings: headings,
+              alphabetLabel: (name) => name[0] == '-' ? null : name[0],
+              fetchLetters:
+                  letters ??
+                  () async {
+                    await Future<void>.delayed(
+                      const Duration(milliseconds: 150),
+                    );
+                    return (
+                      total: 5203,
+                      runs: [
+                        (0, null),
+                        for (var i = 0; i < 26; i++)
+                          (3 + i * 200, _alphabet[i]),
+                      ],
+                    );
+                  },
+              forget: (name) => name,
+              itemPlaceholder: (_) {
+                built++;
+                return const SizedBox(key: ValueKey('place'), height: 80);
+              },
+              fetchChunk: (offset, limit) async {
+                asked.add((offset, limit));
+                await Future<void>.delayed(const Duration(milliseconds: 100));
+                return ItemChunk(
+                  total: 5203,
+                  items: [
+                    for (var i = offset; i < offset + limit && i < 5203; i++)
+                      i < 3 ? '- $i' : '${_alphabet[(i - 3) ~/ 200]} $i',
+                  ],
+                );
+              },
+              itemBuilder: (_, name, _, _) {
+                built++;
+                return SizedBox(
+                  height: 80,
+                  child: TextButton(onPressed: () {}, child: Text(name)),
+                );
+              },
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      return tester
+          .widget<AlphabeticalList>(find.byType(AlphabeticalList))
+          .controller
+          .position;
+    }
+
+    int items() => asked.fold(0, (sum, chunk) => sum + chunk.$2);
+    final place = find.byKey(const ValueKey('place'));
+
+    for (final columns in [1, 4]) {
+      testWidgets('goes to any letter at once, reading that alone '
+          '($columns columns)', (tester) async {
+        await pump(tester, columns: columns);
+        for (final letter in ['T', 'C', 'Y', 'A']) {
+          asked.clear();
+          built = 0;
+          await _show(tester);
+          await tester.tap(_railSlot(letter), kind: PointerDeviceKind.mouse);
+          await tester.pumpAndSettle();
+          final start = 3 + _alphabet.indexOf(letter) * 200;
+          expect(find.text('$letter $start').hitTestable(), findsOneWidget);
+          expect(place.hitTestable(), findsNothing);
+          expect(_selectedLetter(tester), letter);
+          final top = columns == 1
+              ? tester.getTopLeft(find.byType(ShelfHeading).first).dy
+              : tester.getTopLeft(find.text('$letter $start')).dy;
+          expect(top, inInclusiveRange(-1, 30));
+          expect(items(), lessThan(200));
+          expect(built, lessThan(400));
+        }
+      });
+
+      testWidgets('lays out only what is near on the way to an end and back '
+          '($columns columns)', (tester) async {
+        final position = await pump(tester, columns: columns);
+        asked.clear();
+        built = 0;
+        position.jumpTo(position.maxScrollExtent);
+        await tester.pumpAndSettle();
+        expect(_selectedLetter(tester), 'Z');
+        expect(place.hitTestable(), findsNothing);
+        position.jumpTo(0);
+        await tester.pumpAndSettle();
+        expect(find.text('- 0').hitTestable(), findsOneWidget);
+        expect(_selectedLetter(tester), 'A');
+        expect(items(), lessThan(400));
+        expect(built, lessThan(800));
+      });
+    }
+
+    testWidgets('scrolls back through the letters without a jump', (
+      tester,
+    ) async {
+      final position = await pump(tester, columns: 1);
+      position.jumpTo(position.maxScrollExtent / 2);
+      await tester.pumpAndSettle();
+      String? watched;
+      double? before;
+      for (var i = 0; i < 200; i++) {
+        if (watched != null && find.text(watched).evaluate().isNotEmpty) {
+          before = tester.getTopLeft(find.text(watched)).dy;
+        } else {
+          before = null;
+        }
+        final pixels = position.pixels;
+        position.jumpTo(pixels - 40);
+        await tester.pump(const Duration(milliseconds: 50));
+        if (before != null && find.text(watched!).evaluate().isNotEmpty) {
+          expect(
+            tester.getTopLeft(find.text(watched)).dy - before,
+            closeTo(40, 1),
+          );
+        }
+        watched = tester
+            .widgetList<Text>(
+              find.descendant(
+                of: find.byType(TextButton),
+                matching: find.byType(Text),
+              ),
+            )
+            .first
+            .data;
+      }
+    });
+
+    testWidgets('takes focus into a letter once it has loaded', (tester) async {
+      await pump(tester, columns: 1);
+      await _show(tester);
+      await tester.tap(_railSlot('C'), kind: PointerDeviceKind.mouse);
+      await tester.pumpAndSettle();
+      Focus.of(tester.element(_glyph('C').first)).requestFocus();
+      await tester.pumpAndSettle();
+      for (var i = 0; i < 10; i++) {
+        await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+        await tester.pump();
+      }
+      await tester.sendKeyEvent(LogicalKeyboardKey.select);
+      await tester.pumpAndSettle();
+      // What was on its way when it was pressed was for a letter passed by.
+      await tester.pump(const Duration(milliseconds: 100));
+      await tester.pumpAndSettle();
+      final letter = _selectedLetter(tester);
+      expect(letter, 'M');
+      expect(
+        find.descendant(
+          of: find.byWidget(primaryFocus!.context!.widget),
+          matching: find.text('M 2403'),
+        ),
+        findsOneWidget,
+      );
+    });
+
+    testWidgets('is done without where there is none', (tester) async {
+      await pump(tester, columns: 1, letters: () async => null);
+      expect(_railSlot('Z'), findsNothing);
+      expect(_selectedLetter(tester), 'A');
+      await pump(
+        tester,
+        columns: 1,
+        letters: () async => throw StateError('offline'),
+      );
+      expect(tester.takeException(), isNull);
+      expect(_selectedLetter(tester), 'A');
+    });
+
+    test('is known of a page pinned or renamed', () {
+      final page = CatalogPage.fromItem(
+        BrowseItem.fromJson({
+          'id': 'kalinka:other:catalog:albums',
+          'name': 'Albums',
+          'can_browse': true,
+          'can_add': false,
+          'catalog': {'id': 'albums', 'title': 'Albums', 'letter_index': true},
+        }),
+      );
+      expect(page.letterIndex, isTrue);
+      expect(
+        CatalogPage.fromJson(page.toJson()).retitled('Mine').letterIndex,
+        isTrue,
+      );
+    });
+
+    test('has the digits under one entry, and none for what is ahead', () {
+      expect(
+        letterRuns(
+          LetterIndex.fromJson({
+            'total': 9,
+            'letters': [
+              {'letter': '', 'offset': 0},
+              {'letter': '1', 'offset': 1},
+              {'letter': '9', 'offset': 3},
+              {'letter': 'A', 'offset': 5},
+              {'letter': '\u0416', 'offset': 8},
+            ],
+          }),
+        ),
+        [(0, null), (1, '#'), (5, 'A'), (8, '\u0416')],
+      );
+    });
+  });
 }
 
 double _pixels(WidgetTester tester) => tester

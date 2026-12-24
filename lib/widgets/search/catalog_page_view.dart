@@ -693,6 +693,9 @@ class _CatalogPageViewState extends ConsumerState<CatalogPageView> {
       // An album's and a folder's rows vary too much in height, under their
       // headings, to hold places for.
       final holdsPlaces = !isAlbum && !page.folderLayout && !previewShelves;
+      final rowShape = gridKind == null || gridKind == BrowseType.track
+          ? ShimmerRowShape.row
+          : ShimmerRowShape.album;
       final rowExtent = grid && gridKind != BrowseType.track
           ? artworkGridRowExtent(
               pane.width - 2 * (16 - ArtworkGridCard.inset),
@@ -701,17 +704,18 @@ class _CatalogPageViewState extends ConsumerState<CatalogPageView> {
               shape: banners ? 3 : coverShape,
               bare: banners,
             )
-          : ShimmerRowShape.row.height + (grid ? 0 : 14);
+          : rowShape.height + (grid ? 0 : rowShape.dividerHeight);
       // Rows of places to fill the pane with until the first items land.
       final paneRows = pane.height.isFinite && rowExtent > 0
           ? (pane.height / rowExtent).ceil().clamp(1, 40)
           : 8;
       final Widget place = !grid
-          ? const Padding(
-              padding: EdgeInsets.symmetric(horizontal: 16),
+          ? Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 16),
               child: BrowseRowsShimmer(
                 count: 1,
                 leadingDivider: true,
+                shape: rowShape,
                 still: true,
               ),
             )
@@ -770,6 +774,21 @@ class _CatalogPageViewState extends ConsumerState<CatalogPageView> {
             : null,
         fastScroll: !previewShelves,
         alphabetLabel: alphabet,
+        // Asked of the library's own lists whether or not they say they have
+        // an index: a page kept from before the server had one does not.
+        fetchLetters: holdsPlaces && (alphabet != null || listing.letterIndex)
+            ? () async {
+                final index = await ref
+                    .read(kalinkaProxyProvider)
+                    .letterIndex(
+                      listing.id!,
+                      filter: query.encoded(capabilities),
+                    );
+                return index == null
+                    ? null
+                    : (total: index.total, runs: letterRuns(index));
+              }
+            : null,
         // A folder heads its folders and tracks, not each letter.
         alphabetHeadings: !page.folderLayout,
         alphabetMinimum: page.folderLayout
@@ -895,7 +914,9 @@ class _CatalogPageViewState extends ConsumerState<CatalogPageView> {
           // Station listings ask to play only the chosen track.
           final trackIds = listing.playIndividually
               ? const <String>[]
-              : trackIdsMemo.of(loaded);
+              : index < loaded.length
+              ? trackIdsMemo.of(loaded)
+              : trackIdsMemo.ofRun(InfiniteListView.runAt(context, index));
           if (grid && columns > 1) {
             return attributed(
               _GridTrack(
@@ -992,7 +1013,11 @@ class _CatalogPageViewState extends ConsumerState<CatalogPageView> {
         initialPlaceholder: holdsPlaces && !grid
             ? Padding(
                 padding: const EdgeInsets.fromLTRB(16, 4, 16, 0),
-                child: BrowseRowsShimmer(count: paneRows, still: true),
+                child: BrowseRowsShimmer(
+                  count: paneRows,
+                  shape: rowShape,
+                  still: true,
+                ),
               )
             : holdsPlaces && gridKind != null
             ? Padding(
@@ -2038,6 +2063,21 @@ class _TrackIdsMemo {
       _forLength = loaded.length;
     }
     return _ids;
+  }
+
+  List<BrowseItem>? _run;
+  List<String> _runIds = const [];
+
+  /// The same of a [run] loaded further down, which is replaced as it grows.
+  List<String> ofRun(List<BrowseItem> run) {
+    if (!identical(run, _run)) {
+      _run = run;
+      _runIds = [
+        for (final item in run)
+          if (item.track != null) item.id,
+      ];
+    }
+    return _runIds;
   }
 
   /// Album positions and whether more than one disc is loaded; album pages only.

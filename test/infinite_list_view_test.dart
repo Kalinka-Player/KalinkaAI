@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kalinka/widgets/infinite_list_view.dart';
@@ -581,4 +583,440 @@ void main() {
       expect(whole(), hasLength(loaded.length));
     });
   });
+
+  group('loading only around where the list is', () {
+    late List<(int, int)> asked;
+    late bool fail;
+    late int available;
+    late int revision;
+    late List<int> run;
+
+    Future<ScrollPosition> pump(
+      WidgetTester tester, {
+      bool first = true,
+      double row = 50,
+    }) async {
+      if (first) {
+        asked = [];
+        fail = false;
+        available = 5000;
+        revision = 0;
+      }
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(700, 500);
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(
+        MaterialApp(
+          home: InfiniteListView<int>(
+            firstChunk: 50,
+            refreshKey: revision,
+            itemPlaceholder: (_) =>
+                const SizedBox(height: 50, child: Text('place')),
+            forget: (item) => item,
+            fetchChunk: (offset, limit) async {
+              asked.add((offset, limit));
+              final now = revision;
+              await Future<void>.delayed(const Duration(milliseconds: 100));
+              if (fail) throw StateError('offline');
+              return ItemChunk(
+                total: 5000,
+                items: [
+                  for (var i = offset; i < offset + limit && i < available; i++)
+                    i + now * 10000,
+                ],
+              );
+            },
+            itemBuilder: (context, item, index, _) => SizedBox(
+              height: row,
+              child: Builder(
+                builder: (context) {
+                  run = InfiniteListView.runAt(context, index);
+                  return Text('$item');
+                },
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      return tester.state<ScrollableState>(find.byType(Scrollable)).position;
+    }
+
+    int items() => asked.fold(0, (sum, chunk) => sum + chunk.$2);
+
+    testWidgets('a jump to the end reads the end alone', (tester) async {
+      final position = await pump(tester);
+      asked.clear();
+      position.jumpTo(position.maxScrollExtent);
+      await tester.pumpAndSettle();
+      expect(find.text('4999').hitTestable(), findsOneWidget);
+      expect(find.text('place'), findsNothing);
+      expect(asked, hasLength(1));
+      expect(items(), lessThan(100));
+      // A row there is queued with those around it.
+      expect(run.first, greaterThan(4900));
+      expect(run.last, 4999);
+
+      asked.clear();
+      position.jumpTo(0);
+      await tester.pumpAndSettle();
+      expect(find.text('0'), findsOneWidget);
+      expect(find.text('place'), findsNothing);
+      expect(items(), lessThan(100));
+    });
+
+    testWidgets('scrolls on from there either way, up to what it has', (
+      tester,
+    ) async {
+      final position = await pump(tester);
+      position.jumpTo(200 * 50);
+      await tester.pumpAndSettle();
+      for (final to in [0.0, 400 * 50.0]) {
+        final step = to < position.pixels ? -50.0 : 50.0;
+        while ((position.pixels - to).abs() > 1) {
+          position.jumpTo(position.pixels + step);
+          await tester.pump(const Duration(milliseconds: 50));
+          expect(find.text('place').hitTestable(), findsNothing);
+          final top = (position.pixels / 50).round();
+          expect(tester.getTopLeft(find.text('$top')).dy, closeTo(0, .1));
+        }
+      }
+      // Met on the way up, the two are one run.
+      expect(run.first, 0);
+    });
+
+    testWidgets('tries again by itself after a failure', (tester) async {
+      final position = await pump(tester);
+      asked.clear();
+      fail = true;
+      position.jumpTo(100000);
+      await tester.pumpAndSettle();
+      expect(find.text('place'), findsWidgets);
+      expect(position.pixels, 100000);
+      fail = false;
+      await tester.pump(const Duration(seconds: 3));
+      await tester.pumpAndSettle();
+      expect(find.text('2000'), findsOneWidget);
+      expect(asked, hasLength(2));
+    });
+
+    testWidgets('a refresh reads the top and what is in sight', (tester) async {
+      final position = await pump(tester);
+      position.jumpTo(100000);
+      await tester.pumpAndSettle();
+      asked.clear();
+      revision = 1;
+      await pump(tester, first: false);
+      expect(find.text('12000'), findsOneWidget);
+      expect(find.text('place'), findsNothing);
+      expect(position.pixels, 100000);
+      expect(asked, hasLength(lessThan(4)));
+      expect(items(), lessThan(200));
+    });
+
+    testWidgets('holds places as tall as its rows turned out', (tester) async {
+      final position = await pump(tester, row: 90);
+      expect(position.maxScrollExtent, closeTo(5000 * 90 - 500, 1));
+      position.jumpTo(position.maxScrollExtent);
+      await tester.pump();
+      expect(tester.getSize(find.byType(ClipRect).last).height, 90);
+      await tester.pumpAndSettle();
+      expect(tester.getBottomLeft(find.text('4999')).dy, closeTo(500, 90));
+      expect(position.pixels, closeTo(position.maxScrollExtent, 1));
+    });
+
+    testWidgets('finds the end of a list shorter than its total', (
+      tester,
+    ) async {
+      final position = await pump(tester);
+      available = 120;
+      position.jumpTo(100000);
+      await tester.pumpAndSettle();
+      expect(find.text('119'), findsOneWidget);
+      expect(find.text('place'), findsNothing);
+      expect(position.maxScrollExtent, 120 * 50 - 500);
+    });
+  });
+
+  group('loading in place holds together when', () {
+    late List<(int, int)> asked;
+    late int available, total, revision, reload;
+    late double Function(int) height;
+    late Future<LetterStarts?> Function()? letters;
+    late bool Function(int offset) fail;
+    late bool labelled;
+    late int columns;
+    late Map<int, FocusNode> nodes;
+    var shift = 0;
+    late Map<int, List<int>> runs;
+
+    LetterStarts starts([int extra = 0]) => (
+      total: 5200 + extra,
+      runs: [
+        for (var i = 0; i < 26; i++)
+          (i * 200 + (i > 0 ? extra : 0), _letters[i]),
+      ],
+    );
+
+    setUp(() {
+      asked = [];
+      available = total = 5200;
+      revision = reload = 0;
+      height = (_) => 50;
+      letters = () async => starts();
+      fail = (_) => false;
+      labelled = true;
+      columns = 1;
+      nodes = {};
+      runs = {};
+      shift = 0;
+    });
+
+    Future<ScrollPosition> pump(
+      WidgetTester tester, {
+      bool settle = true,
+    }) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(700, 500);
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: InfiniteListView<int>(
+              firstChunk: 50,
+              refreshKey: revision,
+              reloadKey: reload,
+              columns: columns,
+              alphabetLabel: labelled
+                  ? (i) => _letters[(i ~/ 200).clamp(0, 25)]
+                  : null,
+              fetchLetters: letters,
+              forget: (i) => i,
+              itemPlaceholder: (_) =>
+                  const SizedBox(height: 50, child: Text('place')),
+              fetchChunk: (offset, limit) async {
+                asked.add((offset, limit));
+                final failing = fail(offset);
+                await Future<void>.delayed(const Duration(milliseconds: 100));
+                if (failing) throw StateError('offline');
+                return ItemChunk(
+                  total: total,
+                  items: [
+                    for (
+                      var i = offset;
+                      i < offset + limit && i < available;
+                      i++
+                    )
+                      i - shift,
+                  ],
+                );
+              },
+              itemBuilder: (context, item, index, _) {
+                runs[index] = InfiniteListView.runAt<int>(context, index);
+                return SizedBox(
+                  height: height(item),
+                  child: KeyboardActivation(
+                    focusNode: nodes[item],
+                    onActivate: () {},
+                    child: Text('$item'),
+                  ),
+                );
+              },
+            ),
+          ),
+        ),
+      );
+      if (settle) await tester.pumpAndSettle();
+      return tester
+          .state<ScrollableState>(find.byType(Scrollable).first)
+          .position;
+    }
+
+    testWidgets('a refresh whose letters fail keeps those it had', (
+      tester,
+    ) async {
+      final p = await pump(tester);
+      p.jumpTo(p.maxScrollExtent * .8);
+      await tester.pumpAndSettle();
+      asked.clear();
+      letters = () async => throw StateError('offline');
+      revision++;
+      await pump(tester);
+      expect(asked.fold(0, (s, c) => s + c.$2), lessThan(400));
+    });
+
+    testWidgets('a chunk failing once the letters are here ends nothing', (
+      tester,
+    ) async {
+      final c = Completer<LetterStarts?>();
+      letters = () => c.future;
+      fail = (offset) => offset == 50;
+      var p = await pump(tester, settle: false);
+      await tester.pump(const Duration(milliseconds: 110)); // first chunk
+      await tester.pump();
+      p = tester.state<ScrollableState>(find.byType(Scrollable).first).position;
+      p.jumpTo(p.maxScrollExtent);
+      await tester.pump(const Duration(milliseconds: 20));
+      c.complete(starts());
+      await tester.pump(const Duration(milliseconds: 10));
+      await tester.pump();
+      await tester.pumpAndSettle();
+      expect(find.text('Retry'), findsNothing);
+      expect(p.maxScrollExtent, greaterThan(200000));
+    });
+
+    testWidgets('items gone from its top are not polled for', (tester) async {
+      letters = null;
+      labelled = false;
+      final p = await pump(tester);
+      p.jumpTo(p.maxScrollExtent);
+      await tester.pumpAndSettle();
+      available = 0;
+      p.jumpTo(0);
+      await tester.pumpAndSettle();
+      asked.clear();
+      for (var i = 0; i < 60; i++) {
+        await tester.pump(const Duration(seconds: 1));
+      }
+      expect(asked, isEmpty);
+    });
+
+    testWidgets('letters may come for a list shorter than its total', (
+      tester,
+    ) async {
+      labelled = false;
+      available = 120;
+      var c = Completer<LetterStarts?>();
+      letters = () => c.future;
+      final p = await pump(tester);
+      p.jumpTo(100000);
+      await tester.pumpAndSettle();
+      c.complete(starts());
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      expect(find.text('119'), findsOneWidget);
+      revision++;
+      letters = () async => starts();
+      await pump(tester);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('a row scrolled away keeps the focus through a refresh', (
+      tester,
+    ) async {
+      final node = nodes[150] = FocusNode();
+      addTearDown(node.dispose);
+      for (final l in [false, true]) {
+        labelled = l;
+        letters = l ? () async => starts() : null;
+        reload++;
+        await tester.pumpWidget(const SizedBox());
+        final p = await pump(tester);
+        p.jumpTo(150 * 50);
+        await tester.pumpAndSettle();
+        node.requestFocus();
+        await tester.pumpAndSettle();
+        expect(node.hasFocus, isTrue);
+        p.jumpTo(100000);
+        await tester.pumpAndSettle();
+        expect(node.hasFocus, isTrue, reason: 'held $l');
+        revision++;
+        await pump(tester);
+        expect(node.hasFocus, isTrue, reason: 'refreshed $l');
+        expect(runs[150], contains(150));
+      }
+    });
+
+    testWidgets('a refresh of an indexed list keeps its rows', (tester) async {
+      letters = null;
+      final node = nodes[3] = FocusNode();
+      addTearDown(node.dispose);
+      await pump(tester);
+      node.requestFocus();
+      await tester.pumpAndSettle();
+      final e = tester.element(find.text('4'));
+      revision++;
+      await pump(tester);
+      expect(node.hasFocus, isTrue);
+      expect(identical(e, tester.element(find.text('4'))), isTrue);
+    });
+
+    testWidgets('rows stay with their letter as it moves down', (tester) async {
+      final node = nodes[1005] = FocusNode();
+      addTearDown(node.dispose);
+      final p = await pump(tester);
+      p.jumpTo(1000 * 50 + 5 * 40);
+      await tester.pumpAndSettle();
+      node.requestFocus();
+      await tester.pumpAndSettle();
+      final e = tester.element(find.text('1007'));
+      letters = () async => starts(1);
+      shift = 1;
+      total = available = 5201;
+      revision++;
+      await pump(tester);
+      expect(identical(e, tester.element(find.text('1007'))), isTrue);
+      expect(node.hasFocus, isTrue);
+    });
+
+    testWidgets('rows of uneven height do not jump on the way up', (
+      tester,
+    ) async {
+      height = (i) => i % 7 == 0 || i % 5 == 0 ? 70 : 50;
+      final p = await pump(tester);
+      p.jumpTo(p.maxScrollExtent / 2);
+      await tester.pumpAndSettle();
+      var worst = 0.0;
+      for (var i = 0; i < 300; i++) {
+        final rows = {
+          for (final e in find.byType(Text).hitTestable().evaluate())
+            if (int.tryParse((e.widget as Text).data!) != null)
+              (e.widget as Text).data!: tester
+                  .getTopLeft(find.byWidget(e.widget))
+                  .dy,
+        };
+        p.jumpTo(p.pixels - 40);
+        await tester.pump(const Duration(milliseconds: 50));
+        for (final MapEntry(:key, :value) in rows.entries) {
+          final f = find.text(key);
+          if (f.evaluate().isEmpty) continue;
+          final d = tester.getTopLeft(f).dy - value - 40;
+          if (d.abs() > worst.abs()) worst = d;
+          break;
+        }
+      }
+      expect(worst.abs(), lessThan(1));
+    });
+
+    testWidgets('its columns or text change far down', (tester) async {
+      final p = await pump(tester);
+      p.jumpTo(40000);
+      await tester.pumpAndSettle();
+      for (final (across, scale) in [(3, 1.0), (1, 1.0), (1, 1.5)]) {
+        asked.clear();
+        columns = across;
+        tester.platformDispatcher.textScaleFactorTestValue = scale;
+        addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+        await pump(tester);
+        expect(find.text('place').hitTestable(), findsNothing);
+        expect(asked.fold(0, (s, c) => s + c.$2), lessThan(300));
+      }
+    });
+
+    testWidgets('another listing measures its own places', (tester) async {
+      letters = null;
+      labelled = false;
+      height = (_) => 90;
+      final p = await pump(tester);
+      height = (_) => 50;
+      reload++;
+      await pump(tester);
+      p.jumpTo(100000);
+      await tester.pump();
+      expect(tester.getSize(find.byType(ClipRect).last).height, 50);
+      await tester.pumpAndSettle();
+    });
+  });
 }
+
+const _letters = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ';
