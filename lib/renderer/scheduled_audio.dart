@@ -10,7 +10,6 @@ import 'dart:math' as math;
 
 import 'package:web/web.dart' as web;
 
-import 'dsd_media_type.dart';
 import 'renderer_backend.dart';
 
 extension type _Chunk(JSObject _) implements JSObject {
@@ -26,18 +25,11 @@ extension type _Chunk(JSObject _) implements JSObject {
 }
 
 class ScheduledAudio {
-  ScheduledAudio(
-    this.device,
-    this.emit,
-    this.onLive,
-    this.dsdOptions,
-    this._volume,
-  );
+  ScheduledAudio(this.device, this.emit, this.onLive, this._volume);
 
   final web.AudioContext device;
   final void Function(BackendEvent) emit;
   final void Function(String, int) onLive;
-  final Map<String, String> Function() dsdOptions;
 
   static bool get supported =>
       globalContext.has('Worker') &&
@@ -86,20 +78,11 @@ class ScheduledAudio {
     _next = item == null ? null : _load(item);
   }
 
-  // A change must also reach an already buffered successor. Leave the
-  // current track on its original settings until a seek or another play.
-  void refreshQueuedDsd() {
-    final next = _next;
-    if (next == null || !isDsdMediaType(next.item.mimeType)) return;
-    next.dispose();
-    _next = _load(next.item);
-  }
-
   _Track _load(PlaybackItem item) {
     final track = _Track(item);
     // Don't call the engine during play() or before the owner holds this track.
     scheduleMicrotask(() {
-      if (!track.disposed) track.load(device, dsdOptions, () => _pump(track));
+      if (!track.disposed) track.load(device, () => _pump(track));
     });
     return track;
   }
@@ -323,26 +306,19 @@ class _Track {
       ? origin! + until / rate
       : null;
 
-  void load(
-    web.AudioContext device,
-    Map<String, String> Function() dsdOptions,
-    void Function() ready,
-  ) {
+  void load(web.AudioContext device, void Function() ready) {
     try {
       if (item.range != null &&
           item.mimeType != 'audio/flac' &&
           item.mimeType != 'audio/wav') {
         throw StateError('This format does not support track frame ranges');
       }
-      final dsd = isDsdMediaType(item.mimeType);
       // Data URLs already contain a complete in-memory file.
-      if (!dsd && item.range == null && item.uri.startsWith('data:')) {
+      if (item.range == null && item.uri.startsWith('data:')) {
         unawaited(_decodeInline(device, ready));
         return;
       }
-      final decoder = worker = web.Worker(
-        (dsd ? 'dsd/dsd_worker.js' : 'cue/worker.js').toJS,
-      );
+      final decoder = worker = web.Worker('cue/worker.js'.toJS);
       decoder.onerror = ((web.Event _) {
         failure = 'The browser audio decoder could not start';
         ready();
@@ -359,7 +335,7 @@ class _Track {
             failure = chunk.error;
             if (chunk.network == true) kind = BackendErrorKind.network;
           } else if (chunk.ended == true) {
-            if (!dsd) frames = chunk.frames.toInt();
+            frames = chunk.frames.toInt();
             complete = true;
           } else {
             if (rate == 0) {
@@ -390,9 +366,7 @@ class _Track {
       decoder.postMessage(
         {
           'type': 'open',
-          if (dsd) 'pcm': true,
-          if (dsd) 'settings': dsdOptions(),
-          (dsd ? 'url' : 'uri'): web.URL(item.uri, web.document.baseURI).href,
+          'uri': web.URL(item.uri, web.document.baseURI).href,
           'format': item.mimeType,
           'rate': item.range?.rate,
           'start': item.range?.start,

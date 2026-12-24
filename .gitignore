@@ -22,7 +22,6 @@ doc/api/
 # project includes source files written in JavaScript.
 *.js
 !web/flutter_bootstrap.js
-!web/dsd/*.js
 !web/cue/*.js
 !web/audio/*.js
 *.js_
