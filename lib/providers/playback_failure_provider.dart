@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../data_model/data_model.dart';
 import '../data_model/playqueue_events.dart';
+import '../data_model/problem_report.dart';
 import '../utils/renderer_fault_text.dart';
 import 'app_state_provider.dart';
 import 'renderer_host_provider.dart' show rendererIdentityProvider;
@@ -13,6 +14,7 @@ import 'renderer_provider.dart';
 /// older reasons by track id until a successful retry or an empty queue.
 typedef PlaybackFailures = ({
   String? current,
+  ReportIncident? incident,
   bool visible,
   Map<String, String> tracks,
 });
@@ -52,6 +54,7 @@ final playbackErrorTextProvider = Provider.autoDispose.family<String, String>((
 
 class PlaybackFailuresNotifier extends Notifier<PlaybackFailures> {
   Timer? _timer;
+  bool _hasPlaybackSnapshot = true;
 
   @override
   PlaybackFailures build() {
@@ -63,6 +66,7 @@ class PlaybackFailuresNotifier extends Notifier<PlaybackFailures> {
     final id = queue.nowPlayingTrack?.id;
     return (
       current: message,
+      incident: null,
       visible: false,
       tracks: {
         if (message != null && id != null && !queue.playbackControl.isExclusive)
@@ -85,6 +89,14 @@ class PlaybackFailuresNotifier extends Notifier<PlaybackFailures> {
         previous.nowPlayingTrack?.id == id;
     final status = next.playbackState.state;
     final update = next.playbackUpdate;
+    // A renderer switch or queue edit can keep the old playback state
+    // until the new output sends its first report.
+    final lastPlayback = _hasPlaybackSnapshot ? previous : null;
+    _hasPlaybackSnapshot =
+        update != null ||
+        (_hasPlaybackSnapshot &&
+            sameTrack &&
+            previous.currentRendererId == next.currentRendererId);
     var tracks = state.tracks;
     if (next.trackList.isEmpty && tracks.isNotEmpty) tracks = const {};
 
@@ -94,6 +106,7 @@ class PlaybackFailuresNotifier extends Notifier<PlaybackFailures> {
       if (!identical(tracks, state.tracks)) {
         state = (
           current: state.current,
+          incident: state.incident,
           visible: state.visible,
           tracks: tracks,
         );
@@ -123,11 +136,23 @@ class PlaybackFailuresNotifier extends Notifier<PlaybackFailures> {
     _timer?.cancel();
     final visible = update == PlaybackUpdate.live && message != null;
     if (visible) _timer = Timer(const Duration(seconds: 5), dismiss);
-    state = (current: message, visible: visible, tracks: tracks);
+    state = (
+      current: message,
+      incident: visible
+          ? ReportIncident.playback(next, previous: lastPlayback)
+          : null,
+      visible: visible,
+      tracks: tracks,
+    );
   }
 
   void dismiss() {
     _timer?.cancel();
-    state = (current: state.current, visible: false, tracks: state.tracks);
+    state = (
+      current: state.current,
+      incident: state.incident,
+      visible: false,
+      tracks: state.tracks,
+    );
   }
 }

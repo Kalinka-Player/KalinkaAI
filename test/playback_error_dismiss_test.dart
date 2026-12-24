@@ -250,6 +250,61 @@ void main() {
   final badge = find.byKey(const ValueKey('playback-error-badge'));
 
   testWidgets(
+    'report keeps the failed play after stop and a subsequent retry',
+    (tester) async {
+      final queue = await _pumpScreen(tester);
+      final playing = _queue(state: PlayerStateType.playing, index: 0, seq: 0);
+      playing.playbackState.playId = 'private-play-id';
+      playing.playbackState.audioInfo = AudioInfo(
+        sampleFormat: 'DSD',
+        sampleRate: 2822400,
+        output: const OutputInfo(
+          sampleRate: 176400,
+          signalPath: SignalPath(
+            steps: [SignalStep(kind: 'dsd_to_pcm', summary: 'Private preset')],
+          ),
+        ),
+      );
+      queue.set(playing);
+      queue.set(failure);
+      queue.set(_queue(state: PlayerStateType.stopped, index: 0, seq: 2));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Report problem'));
+      await tester.pumpAndSettle();
+      expect(popup, findsNothing);
+      expect(
+        find.text('Playback failed with an audio device poll error.'),
+        findsOneWidget,
+      );
+      final retry = _queue(state: PlayerStateType.playing, index: 1, seq: 3);
+      retry.playbackState.audioInfo = AudioInfo(sampleRate: 48000);
+      queue.set(retry);
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(find.text('Review report'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Review report'));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('Signal path · dsd_to_pcm'), findsOneWidget);
+      expect(find.textContaining('176400 Hz'), findsOneWidget);
+      expect(find.textContaining('Private preset'), findsNothing);
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Playback and audio'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('App and controls'));
+      await tester.pumpAndSettle();
+      expect(find.text('Not sure'), findsOneWidget);
+      await tester.ensureVisible(find.text('Review report'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Review report'));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('Signal path'), findsNothing);
+      expect(find.textContaining('48000 Hz'), findsNothing);
+      expect(find.textContaining('Observed at'), findsNothing);
+    },
+  );
+
+  testWidgets(
     'dismiss, navigate and reconnect without reporting an old failure again',
     (tester) async {
       tester.view.physicalSize = const Size(1280, 800);

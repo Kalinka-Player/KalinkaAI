@@ -22,6 +22,7 @@ its available subpages.
 | Drives & shares | Storage settings and any available live drive and share list. |
 | Power & restart | Server restart plus device restart, shutdown and inactivity timer where Supervisor supports them. |
 | Expert settings | Last entry under Streamer. Always use the server schema, including when opened from Audio output. |
+| Help & Support | Report a problem, local log export, documentation and known issues. The server menu also offers reporting when disconnected. |
 
 For schema changes, check [server grouping](../lib/data_model/configuration_sections.dart),
 [renderer grouping](../lib/providers/renderer_dashboard_sections.dart) and the
@@ -112,6 +113,12 @@ sections. Give each control one owner so plugin enable switches and status views
   with no results.
 - **Diagnostics.** The [log dialog](../lib/widgets/log_export_dialog.dart) selects the time range
   and offers local renderer logs when supported. Closing the dialog must leave a running export intact.
+- **Reporting.** Keep the [review](../lib/widgets/problem_report_dialog.dart), clipboard text and
+  GitHub query in sync with the [draft](../lib/data_model/problem_report.dart). Use known values
+  for diagnostics. Keep raw errors, file paths, addresses and log archives out of public drafts.
+  Both repositories use `.github/ISSUE_TEMPLATE/bug_report.yml`. Keep the `what-happened` and
+  `kalinka-server-version` field IDs in both forms and `app-version` in KalinkaAI. The forms
+  on the default branches need these IDs before releasing the client.
 - **Receivers.** In the [receiver panel](../lib/widgets/receiver_panel.dart), distinguish
   unavailable inventory from an empty one. Respect backend action flags. Never replay a timed-out
   command. Clear revealed passwords and invalidate pending reveals on close, backgrounding or
@@ -126,6 +133,8 @@ flutter test test/plugin_catalog_ui_test.dart test/settings_top_bar_test.dart te
 flutter test test/settings_interaction_test.dart test/settings_keyboard_test.dart test/settings_secret_test.dart
 flutter test test/renderer_settings_test.dart test/room_eq_test.dart test/expert_settings_screen_test.dart
 flutter test test/network_settings_test.dart test/drives_and_shares_screen_test.dart test/log_export_screen_test.dart test/receiver_controls_test.dart
+flutter test test/problem_report_test.dart test/playback_error_dismiss_test.dart test/playback_failure_provider_test.dart test/shell_navigation_test.dart
+flutter test --platform chrome test/problem_report_test.dart
 ```
 
 Check phone, 1024 × 600 kiosk and wide panes. Test Back from both entry paths, search jumps,

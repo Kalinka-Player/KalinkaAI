@@ -830,6 +830,32 @@ void main() {
     );
   }
 
+  testWidgets('the server menu can prepare a connection report offline', (
+    tester,
+  ) async {
+    // The off-line shell keeps its animation running behind the sheet.
+    Future<void> advance() async {
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 500));
+    }
+
+    final container = await _pump(tester);
+    (container.read(connectionStateProvider.notifier) as SettableConnection)
+        .set(ConnectionStatus.offline);
+    await advance();
+    await tester.tap(find.byType(ServerChip));
+    await advance();
+    await tester.tap(find.text('Report a problem'));
+    await advance();
+    expect(find.text('Connecting to a streamer'), findsOneWidget);
+    expect(find.text('Download logs separately'), findsNothing);
+    await tester.tap(find.text('Review report'));
+    await advance();
+    expect(find.textContaining('Connection · offline'), findsOneWidget);
+    expect(find.textContaining('Kalinka server version'), findsNothing);
+    expect(find.text('Copy report'), findsOneWidget);
+  });
+
   testWidgets(
     'saved results remain reachable offline and clear with the search',
     (tester) async {

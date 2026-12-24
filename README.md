@@ -76,6 +76,16 @@ A streamer that is not on your network yet can be set up from the app, over Blue
 
 The [installation guide](https://github.com/Kalinka-Player/KalinkaPlayer/blob/main/docs/installation.md) covers the rest: the images, virtual machines, the one-command install, adding music and outputs in other rooms, and troubleshooting.
 
+## Report a problem
+
+Open **Settings → Help & Support → Report a problem**. You can also start from a playback or drive error. If the streamer is offline, open the server menu and choose **Report a problem**.
+
+Describe what happened, then choose **Review report**. Check the [draft and diagnostics](docs/images/problem-report-review.png) for private details. Use **Edit report** to make changes or turn off diagnostics.
+
+**Open GitHub** shares the draft with GitHub. The link may appear in your browser history. Sign in and submit the form on GitHub to create a public issue. If the description is too long for the link, use **Copy report** and paste it into **What happened?**.
+
+**Download logs separately** saves a ZIP for your own review. Kalinka leaves it out of the GitHub draft. Logs can contain listening history, file paths and network addresses.
+
 ## License
 
 The source code is under **Apache-2.0**: see [LICENSE](LICENSE) and [NOTICE](NOTICE).

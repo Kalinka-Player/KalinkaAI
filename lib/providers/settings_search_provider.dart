@@ -154,7 +154,7 @@ SettingsIndex settingsIndex(
       aliases: [
         if (server) item.group,
         switch (item) {
-          SettingsDestination.server => 'server maintenance support',
+          SettingsDestination.server => 'server maintenance',
           SettingsDestination.network =>
             'hostname host name ethernet wifi local address',
           SettingsDestination.sources => 'library streaming services',
@@ -172,6 +172,27 @@ SettingsIndex settingsIndex(
   if (server) {
     _streamer(index, ref, entries);
     _plugins(index, ref);
+  }
+  if (entries.contains(SettingsDestination.support)) {
+    const page = SettingsDestination.support;
+    void item(String title, String group, String aliases) => index.add(
+      page,
+      title,
+      parents: [group],
+      anchor: title,
+      aliases: aliases,
+    );
+    index.add(page, 'Troubleshooting', anchor: 'Troubleshooting');
+    item(
+      'Report a problem',
+      'Troubleshooting',
+      'bug error feedback github diagnostics',
+    );
+    item('Export recent logs', 'Troubleshooting', 'zip download diagnostics');
+    index.add(page, 'Resources', anchor: 'Resources');
+    item('Documentation', 'Resources', 'installation guide setup');
+    item('Known app issues', 'Resources', 'github bugs client');
+    item('Known server issues', 'Resources', 'github bugs playback');
   }
   if (entries.contains(SettingsDestination.display)) {
     void displayRow(String title, [String aliases = '']) => index.add(
