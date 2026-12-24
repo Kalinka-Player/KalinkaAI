@@ -10,7 +10,7 @@ import '../providers/connection_state_provider.dart';
 import '../providers/demo_mode.dart';
 import '../providers/pinned_server.dart';
 import '../providers/server_info_provider.dart';
-import '../providers/settings_updates_provider.dart';
+import '../providers/plugin_issues_provider.dart';
 import '../providers/shell_nav_provider.dart';
 import '../providers/supervisor_api.dart';
 import '../theme/app_theme.dart';
@@ -62,9 +62,7 @@ class ServerSheetContent extends ConsumerWidget {
               iconBackground: KalinkaColors.surfaceOverlay,
               iconColor: KalinkaColors.textSecondary,
               label: 'Settings',
-              badgeDescription: onHome
-                  ? ref.watch(settingsUpdateDescriptionProvider)
-                  : null,
+              notice: onHome ? ref.watch(settingsNoticeProvider) : null,
               focusable: true,
               autofocus: autofocus,
               sublabel: 'Music sources, your player and hi-fi controls',

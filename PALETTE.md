@@ -17,6 +17,7 @@ can sit beside each other. A filter retains a neutral appearance even when selec
 | Secondary action, applied filter or favourite | Neutral surfaces and icons. Distinguish favourite states by heart shape. |
 | Chevron, disclosure arrow, breadcrumb separator, destination or row icon | `textSecondary`, or `textMuted` in sheets. Crimson marks state and actions, never where a row leads. |
 | Update available | On Home, overlay an 8dp `statusPending` dot with a thin surface outline on the Settings gear. Inside Settings, mark affected destinations and Software updates. Keep playback and browsing toolbars clear. |
+| Plugin warning or error | The plugin page's status icon in `statusPendingLight` or `statusError`. Inside Settings, place it beside the plugin's name, or beside Music sources or HiFi control while folded. On Home, overlay a filled version on the Settings gear unless an update is available. Use the same browsing and playback limits as the update dot. |
 | Filter choices | `surfaceElevated` with `textPrimary` outline and label when selected, `borderDefault` and `textSecondary` otherwise. Reserve crimson for the action. |
 | Pending edit | Amber marker and tint. Reserve the marker's space or paint it over the row so the content stays aligned. |
 | Keyboard focus | A 2dp `textPrimary` outline, independent of selection and hover. |

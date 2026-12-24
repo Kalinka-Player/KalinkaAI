@@ -20,6 +20,7 @@ import 'package:kalinka/providers/connection_state_provider.dart';
 import 'package:kalinka/providers/kalinka_player_api_provider.dart';
 import 'package:kalinka/providers/kiosk_provider.dart';
 import 'package:kalinka/providers/listing_presentation_provider.dart';
+import 'package:kalinka/providers/plugin_issues_provider.dart';
 import 'package:kalinka/providers/search_session_provider.dart';
 import 'package:kalinka/providers/source_modules_provider.dart';
 import 'package:kalinka/theme/app_theme.dart';
@@ -293,6 +294,7 @@ Future<ProviderContainer> _pump(
   final container = ProviderContainer(
     overrides: [
       noReceivers,
+      pluginIssuesProvider.overrideWithValue(const {}),
       indexerStatusProvider.overrideWith(_IdleIndexer.new),
       sharedPrefsProvider.overrideWithValue(_prefs),
       kalinkaProxyProvider.overrideWithValue(api),

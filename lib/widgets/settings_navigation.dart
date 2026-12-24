@@ -7,6 +7,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../data_model/settings_destination.dart';
 import '../providers/box_control_provider.dart';
+import '../providers/plugin_issues_provider.dart';
 import '../providers/renderer_provider.dart';
 import '../providers/server_info_provider.dart';
 import '../providers/settings_provider.dart';
@@ -21,6 +22,7 @@ import 'overlay_card.dart' show OverlayCloseButton;
 import 'keyboard/app_keyboard_navigation.dart';
 import 'keyboard/ink_focus_outline.dart';
 import 'search/browse_toolbar_metrics.dart';
+import 'plugin_issue_mark.dart';
 import 'settings_update_badge.dart';
 import 'slide_in_panel.dart';
 
@@ -40,8 +42,10 @@ class SettingsSubpage {
     this.title, {
     required this.active,
     required this.open,
+    this.issue,
   });
   final String id, title;
+  final PluginIssue? issue;
   final bool active;
   final VoidCallback? open;
 }
@@ -80,6 +84,9 @@ class SettingsWorkspace extends ConsumerWidget {
     final update = rendererOnly
         ? (sources: 0, devices: 0, system: false, app: false)
         : ref.watch(settingsUpdatesProvider);
+    final issues = rendererOnly
+        ? (sources: null, devices: null)
+        : ref.watch(pluginIssueSummaryProvider);
     final sections = rendererOnly
         ? null
         : ref.watch(configurationSectionsProvider);
@@ -115,6 +122,7 @@ class SettingsWorkspace extends ConsumerWidget {
           subpages: subpages,
           entries: entries,
           updates: update,
+          issues: issues,
           onSelect: onSelect,
           sidebarWidth: beside ? rail : 0,
           rendererName: rendererName,
@@ -134,6 +142,7 @@ class SettingsNavigation extends InheritedWidget {
     this.subpages = const [],
     required this.entries,
     required this.updates,
+    required this.issues,
     required this.onSelect,
     required this.sidebarWidth,
     required this.rendererName,
@@ -145,6 +154,7 @@ class SettingsNavigation extends InheritedWidget {
   final List<SettingsSubpage> subpages;
   final List<SettingsDestination> entries;
   final SettingsUpdates updates;
+  final PluginIssueSummary issues;
   final SettingsSelection onSelect;
   final String? rendererId;
   final SettingsSearchResult? searchResult;
@@ -221,7 +231,16 @@ class SettingsNavigation extends InheritedWidget {
         : '$count ${count == 1 ? 'update' : 'updates'} available';
   }
 
-  String detailFor(SettingsDestination item) => updateFor(item) ?? item.detail;
+  PluginIssue? issueFor(SettingsDestination item) => switch (item) {
+    SettingsDestination.sources => issues.sources,
+    SettingsDestination.devices => issues.devices,
+    _ => null,
+  };
+
+  String detailFor(SettingsDestination item) {
+    final notes = [?issueFor(item)?.description, ?updateFor(item)];
+    return notes.isEmpty ? item.detail : notes.join(' · ');
+  }
 
   Future<void> search(BuildContext context) async {
     final dest = await showKalinkaBottomSheet<SettingsSearchResult>(
@@ -242,6 +261,7 @@ class SettingsNavigation extends InheritedWidget {
       !listEquals(subpages, oldWidget.subpages) ||
       sidebarWidth != oldWidget.sidebarWidth ||
       updates != oldWidget.updates ||
+      issues != oldWidget.issues ||
       rendererName != oldWidget.rendererName ||
       onSelect != oldWidget.onSelect ||
       rendererId != oldWidget.rendererId ||
@@ -419,6 +439,7 @@ class _NavigationListState extends State<_NavigationList> {
       bool expanded = false,
       bool nested = false,
       String? note,
+      PluginIssue? issue,
     }) {
       void select() {
         if (sheet) {
@@ -440,6 +461,7 @@ class _NavigationListState extends State<_NavigationList> {
           dense: shortRail && nav.entries.length > 10,
           nested: nested,
           note: note,
+          issue: issue,
           onTap: open == null ? null : select,
         ),
       );
@@ -481,6 +503,10 @@ class _NavigationListState extends State<_NavigationList> {
               selected: item == nav.current && current == null,
               expanded: item == nav.current && nav.subpages.isNotEmpty,
               note: nav.updateFor(item),
+              // Once unfolded, the plugins below carry their own marks.
+              issue: item == nav.current && nav.subpages.isNotEmpty
+                  ? null
+                  : nav.issueFor(item),
             ),
             if (item == nav.current)
               for (final page in nav.subpages)
@@ -489,6 +515,7 @@ class _NavigationListState extends State<_NavigationList> {
                   page.title,
                   page.open,
                   selected: page.active,
+                  issue: page.issue,
                   nested: true,
                 ),
           ],
@@ -514,15 +541,21 @@ class _NavItem extends StatelessWidget {
     required this.sheet,
     required this.onTap,
     this.note,
+    this.issue,
   });
   final String id, title;
   final bool selected, expanded, nested, dense, sheet;
   final String? note;
+  final PluginIssue? issue;
   final VoidCallback? onTap;
   @override
   Widget build(BuildContext context) {
     const radius = BorderRadius.all(Radius.circular(8));
-    final label = note == null ? title : '$title, $note';
+    final label = [
+      title,
+      if (issue case final issue?) nested ? issue.label : issue.description,
+      ?note,
+    ].join(', ');
     final accent = selected
         ? KalinkaColors.accentTint
         : KalinkaColors.textPrimary;
@@ -596,6 +629,14 @@ class _NavItem extends StatelessWidget {
                           ),
                         ),
                       ),
+                      if (issue case final issue?) ...[
+                        // Clear the update dot, which overhangs the title.
+                        SizedBox(width: note == null ? 6 : 12),
+                        PluginIssueMark(
+                          issue,
+                          key: ValueKey('settings-issue-$id'),
+                        ),
+                      ],
                       if (expanded || sheet) ...[
                         const SizedBox(width: 6),
                         Icon(
@@ -741,6 +782,10 @@ class _OverviewTile extends StatelessWidget {
     final arrow = Row(
       mainAxisSize: MainAxisSize.min,
       children: [
+        if (nav.issueFor(item) case final issue?) ...[
+          PluginIssueMark(issue, size: 18),
+          const SizedBox(width: 4),
+        ],
         if (nav.updateFor(item) != null)
           const Icon(Icons.circle, size: 8, color: KalinkaColors.statusPending),
         const Icon(

@@ -1,6 +1,7 @@
 import 'package:flutter/foundation.dart' show defaultTargetPlatform;
 import 'package:material_ui/material_ui.dart';
 
+import '../providers/plugin_issues_provider.dart';
 import '../theme/app_theme.dart';
 import 'dialog_scroll_scope.dart';
 import 'kalinka_centered_surface.dart';
@@ -410,7 +411,7 @@ class SheetRow extends StatelessWidget {
   final String label;
 
   /// A dot on the icon, with its meaning in the row's accessible name.
-  final String? badgeDescription;
+  final SettingsNotice? notice;
 
   /// A second line under the label. Empty leaves the row a single line.
   final String sublabel;
@@ -436,7 +437,7 @@ class SheetRow extends StatelessWidget {
     this.iconBackground,
     this.iconColor,
     required this.label,
-    this.badgeDescription,
+    this.notice,
     this.sublabel = '',
     this.labelColor,
     this.trailing,
@@ -452,9 +453,7 @@ class SheetRow extends StatelessWidget {
   Widget build(BuildContext context) {
     final title = Text(
       label,
-      semanticsLabel: badgeDescription == null
-          ? null
-          : '$label, $badgeDescription',
+      semanticsLabel: notice == null ? null : '$label, ${notice!.description}',
       style: KalinkaTextStyles.trayRowLabel.copyWith(color: labelColor),
     );
     return TapHighlight(
@@ -480,11 +479,12 @@ class SheetRow extends StatelessWidget {
                   color: iconBackground,
                   borderRadius: BorderRadius.circular(10),
                 ),
-                child: badgeDescription == null
+                child: notice == null
                     ? Icon(icon, size: iconSize, color: iconColor)
                     : Center(
                         child: SettingsUpdateBadge.icon(
                           background: iconBackground!,
+                          issue: notice!.issue,
                           child: Icon(icon, size: iconSize, color: iconColor),
                         ),
                       ),

@@ -24,6 +24,7 @@ import 'package:kalinka/providers/app_update_provider.dart';
 import 'package:kalinka/providers/app_version_provider.dart';
 import 'package:kalinka/providers/settings_updates_provider.dart';
 import 'package:kalinka/providers/update_preview.dart';
+import 'package:kalinka/widgets/plugin_issue_mark.dart';
 import 'package:kalinka/widgets/settings_update_badge.dart';
 import 'package:kalinka/providers/box_control_provider.dart';
 import 'package:kalinka/providers/power_off_status_provider.dart';
@@ -37,6 +38,7 @@ import 'package:kalinka/providers/collections_provider.dart';
 import 'package:kalinka/providers/connection_state_provider.dart';
 import 'package:kalinka/providers/modules_state_provider.dart';
 import 'package:kalinka/providers/plugin_catalog_provider.dart';
+import 'package:kalinka/providers/plugin_issues_provider.dart';
 import 'package:kalinka/providers/queue_features_provider.dart';
 import 'package:kalinka/providers/renderer_host_provider.dart';
 import 'package:kalinka/providers/storage_volumes_provider.dart';
@@ -637,6 +639,177 @@ void main() {
       expect(tester.takeException(), isNull);
     });
   }
+
+  for (final (name, size, settingsKey) in [
+    ('phone', const Size(375, 812), 'music-sources-settings-button'),
+    ('desktop', const Size(1440, 900), 'navigation-configuration'),
+    ('tablet', const Size(900, 900), 'navigation-configuration'),
+  ]) {
+    testWidgets('$name marks plugin issues on the gear and in Settings', (
+      tester,
+    ) async {
+      final key = GlobalKey();
+      var updates = (sources: 0, devices: 0, system: false, app: false);
+      final container = await _pump(
+        tester,
+        size: size,
+        reducedMotion: true,
+        captureKey: key,
+        extra: [settingsUpdatesProvider.overrideWith((ref) => updates)],
+      );
+      ModuleInfo module(
+        String id,
+        String title,
+        ModuleState state, {
+        bool enabled = true,
+      }) => ModuleInfo(name: id, title: title, enabled: enabled, state: state);
+      Future<void> report({
+        ModuleState library = ModuleState.ready,
+        ModuleState amplifier = ModuleState.ready,
+        bool amplifierOn = true,
+      }) async {
+        container.read(modulesStateProvider.notifier).state = AsyncData(
+          ModulesAndDevices(
+            inputModules: [
+              module('localfiles', 'My Library', library),
+              module('jamendo', 'Jamendo', ModuleState.ready),
+            ],
+            devices: [
+              module('musiccast', 'MusicCast', amplifier, enabled: amplifierOn),
+              // It has no plugin page, so nothing to lead to.
+              module('kalinka-renderer', 'Renderer', ModuleState.error),
+            ],
+          ),
+        );
+        await tester.pumpAndSettle();
+      }
+
+      final settings = find.byKey(ValueKey(settingsKey));
+      final gear = find.descendant(
+        of: settings,
+        matching: find.byIcon(Icons.settings_outlined),
+      );
+      final mark = find.descendant(
+        of: settings,
+        matching: find.byKey(const ValueKey('settings-gear-issue')),
+      );
+      final dot = find.descendant(
+        of: settings,
+        matching: find.byKey(const ValueKey('settings-gear-dot')),
+      );
+      PluginIssue shown(Finder within) => tester
+          .widget<PluginIssueMark>(
+            find.descendant(
+              of: within,
+              matching: find.byType(PluginIssueMark),
+              matchRoot: true,
+            ),
+          )
+          .issue;
+
+      await report();
+      final original = tester.getRect(gear);
+      expect(mark, findsNothing);
+      await report(amplifier: ModuleState.error, amplifierOn: false);
+      expect(mark, findsNothing, reason: 'a disabled plugin is no issue');
+      await report(library: ModuleState.warning);
+      expect(shown(mark), PluginIssue.warning);
+      expect(findTooltip('Settings, Plugin warning'), findsWidgets);
+      await capture(tester, key, 'issue-warning-$name');
+      await report(library: ModuleState.warning, amplifier: ModuleState.error);
+      expect(shown(mark), PluginIssue.error);
+      expect(findTooltip('Settings, Plugin error'), findsWidgets);
+      expect(tester.getRect(gear), original);
+      await capture(tester, key, 'issue-error-$name');
+
+      // An update takes the gear's one mark, and hands it back.
+      updates = (sources: 0, devices: 0, system: true, app: false);
+      container.invalidate(settingsUpdatesProvider);
+      await tester.pumpAndSettle();
+      expect(mark, findsNothing);
+      expect(dot, findsOneWidget);
+      updates = (sources: 1, devices: 0, system: false, app: false);
+      container.invalidate(settingsUpdatesProvider);
+      await tester.pumpAndSettle();
+      expect(dot, findsOneWidget);
+
+      await tester.ensureVisible(settings);
+      await tester.tap(settings);
+      await tester.pumpAndSettle();
+      // Opening Settings rereads the modules.
+      await report(library: ModuleState.warning, amplifier: ModuleState.error);
+      final sources = find.byKey(const ValueKey('settings-tile-sources'));
+      expect(shown(sources), PluginIssue.warning);
+      expect(
+        find.descendant(of: sources, matching: find.byIcon(Icons.circle)),
+        findsOneWidget,
+      );
+      expect(
+        shown(find.byKey(const ValueKey('settings-tile-devices'))),
+        PluginIssue.error,
+      );
+      await capture(tester, key, 'issue-overview-$name');
+
+      Finder row(String id) => find.byKey(ValueKey('settings-nav-$id'));
+      Finder rowMark(String id) =>
+          find.descendant(of: row(id), matching: find.byType(PluginIssueMark));
+      final menu = find.byKey(const ValueKey('settings-sections'));
+      Future<void> showMenu() async {
+        if (menu.evaluate().isEmpty) return;
+        await tester.tap(menu.last);
+        await tester.pumpAndSettle();
+      }
+
+      await showMenu();
+      expect(shown(row('sources')), PluginIssue.warning);
+      expect(shown(row('devices')), PluginIssue.error);
+      await capture(tester, key, 'issue-folded-$name');
+      await tester.tap(row('sources'));
+      await tester.pumpAndSettle();
+      await showMenu();
+      expect(rowMark('sources'), findsNothing);
+      expect(shown(row('plugin-localfiles')), PluginIssue.warning);
+      expect(rowMark('plugin-jamendo'), findsNothing);
+      expect(shown(row('devices')), PluginIssue.error);
+      await capture(tester, key, 'issue-unfolded-$name');
+      await report();
+      if (menu.evaluate().isEmpty) {
+        expect(find.byType(PluginIssueMark), findsNothing);
+      }
+      expect(tester.takeException(), isNull);
+    });
+  }
+
+  testWidgets('a plugin issue stays off the gear while browsing or in kiosk', (
+    tester,
+  ) async {
+    final container = await _pump(tester);
+    container.read(modulesStateProvider.notifier).state = AsyncData(
+      ModulesAndDevices(
+        inputModules: [
+          ModuleInfo(
+            name: 'localfiles',
+            title: 'My Library',
+            enabled: true,
+            state: ModuleState.warning,
+          ),
+        ],
+        devices: const [],
+      ),
+    );
+    await tester.pumpAndSettle();
+    final mark = find.byKey(const ValueKey('settings-gear-issue'));
+    expect(mark, findsWidgets);
+    await tester.tap(_nav('source-localfiles'));
+    await tester.pumpAndSettle();
+    expect(mark, findsNothing);
+    await tester.tap(_nav('home'));
+    await tester.pumpAndSettle();
+    expect(mark, findsWidgets);
+    container.read(kioskProvider.notifier).enter();
+    await tester.pumpAndSettle();
+    expect(mark, findsNothing);
+  });
 
   testWidgets(
     'an app update follows the Home gear and General, never browsing or kiosk',

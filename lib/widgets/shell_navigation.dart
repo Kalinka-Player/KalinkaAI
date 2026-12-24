@@ -14,7 +14,7 @@ import '../providers/connection_state_provider.dart';
 import '../providers/receiver_provider.dart';
 import '../providers/search_session_provider.dart';
 import '../providers/shell_nav_provider.dart';
-import '../providers/settings_updates_provider.dart';
+import '../providers/plugin_issues_provider.dart';
 import '../providers/source_modules_provider.dart' show colorForSourceName;
 import '../providers/supervisor_api.dart';
 import '../theme/app_theme.dart';
@@ -157,7 +157,7 @@ class _ShellNavigationState extends ConsumerState<ShellNavigation> {
       ShellDestination destination, {
       bool selected = false,
       bool available = true,
-      bool updateBadge = false,
+      SettingsNotice? notice,
       String? compactLabel,
       String? tooltip,
       CatalogSource? source,
@@ -173,7 +173,7 @@ class _ShellNavigationState extends ConsumerState<ShellNavigation> {
         key: ValueKey('navigation-$id'),
         label: label,
         compactLabel: compactLabel,
-        updateBadge: updateBadge,
+        notice: notice,
         tooltip: tooltip,
         icon: icon,
         // A source's icon in its own colour, as its badges are.
@@ -337,12 +337,12 @@ class _ShellNavigationState extends ConsumerState<ShellNavigation> {
     ];
     // At the rail's foot.
     final configurable = ref.watch(configurationAvailableProvider);
-    final updates =
+    final notice =
         shown == BrowseDestination.home &&
             session.atHome &&
             !widget.playerOpen &&
             !ref.watch(homeCustomisationProvider)
-        ? ref.watch(settingsUpdateDescriptionProvider)
+        ? ref.watch(settingsNoticeProvider)
         : null;
     final foot = <_Item>[
       if (configurable)
@@ -352,8 +352,8 @@ class _ShellNavigationState extends ConsumerState<ShellNavigation> {
           Icons.settings_outlined,
           ShellDestination.configuration,
           selected: widget.configurationOpen && !widget.changeServerOpen,
-          updateBadge: updates != null,
-          tooltip: updates == null ? null : 'Settings, $updates',
+          notice: notice,
+          tooltip: notice == null ? null : 'Settings, ${notice.description}',
           below: controls.isEmpty ? null : divider,
         ),
       for (final c in controls) control(c),
@@ -663,7 +663,7 @@ class _ShelfLayout extends SingleChildLayoutDelegate {
 class _NavigationButton extends StatelessWidget {
   final String label;
   final String? compactLabel;
-  final bool updateBadge;
+  final SettingsNotice? notice;
   final String? tooltip;
   final IconData icon;
   final ModuleIcons? icons;
@@ -686,7 +686,7 @@ class _NavigationButton extends StatelessWidget {
     super.key,
     required this.label,
     this.compactLabel,
-    this.updateBadge = false,
+    this.notice,
     this.tooltip,
     required this.icon,
     this.icons,
@@ -760,9 +760,10 @@ class _NavigationButton extends StatelessWidget {
               ),
             )
           : count == null
-          ? (updateBadge
+          ? (notice != null
                 ? SettingsUpdateBadge.icon(
                     background: KalinkaColors.surfaceBase,
+                    issue: notice!.issue,
                     child: artwork,
                   )
                 : artwork)
@@ -846,7 +847,7 @@ class _NavigationButton extends StatelessWidget {
           );
     final button = MergeSemantics(
       child: Semantics(
-        label: minutes != null || updateBadge
+        label: minutes != null || notice != null
             ? tooltip
             : count == null
             ? label
