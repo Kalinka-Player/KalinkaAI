@@ -9,6 +9,7 @@ Use the guide for the code you are changing. Each links to the implementation an
 | Change navigation, search, catalog pages or playback actions | [Browsing and playback](docs/browsing-design-guide.md) |
 | Change Home pins, previews or layout | [Home catalogs](docs/home-catalogs.md) |
 | Change Android playback routes, notifications or hardware volume | [Android output switcher](docs/android-output-switcher.md) |
+| Make a companion change in KalinkaPlayer | Read the server checkout’s `AGENTS.md` first. For API changes, follow its `RELEASING.md`. The SDK and REST API versions may each change at most once between app releases. |
 
 Run the relevant tests from the repository root. For UI changes, check the affected pane
 with touch, pointer and keyboard. Use [Flutter captures](docs/settings-design-guide.md#verify)

@@ -24,7 +24,7 @@ import 'cover_favorite_button.dart';
 import 'item_menu.dart';
 import 'row_play_button.dart';
 import 'selection_mark.dart';
-import 'track_row_support.dart' show ArtStandIn;
+import 'track_row_support.dart' show ArtStandIn, artistCountLabel;
 
 /// An artwork grid item: square covers and round artist portraits followed by
 /// a name and detail, or a catalog's card with its name on it. The cover and
@@ -48,6 +48,12 @@ class ArtworkGridCard extends ConsumerStatefulWidget {
   /// between two covers, so frames abut and two outlines side by side meet.
   static const inset = kKalinkaFrameInset;
 
+  static EdgeInsets paddingFor(bool compact) =>
+      EdgeInsets.symmetric(horizontal: inset, vertical: compact ? 6 : inset);
+
+  static double captionGap(bool compact) => compact ? 6 : 8;
+  static const detailGap = 2.0;
+
   const ArtworkGridCard({
     super.key,
     required this.item,
@@ -70,11 +76,7 @@ class ArtworkGridCard extends ConsumerStatefulWidget {
     }
     final artist = item.artist;
     if (artist != null) {
-      final count = artist.albumCount;
-      return (
-        artist.name,
-        count == null ? '' : '$count ${count == 1 ? 'album' : 'albums'}',
-      );
+      return (artist.name, artistCountLabel(artist));
     }
     final playlist = item.playlist;
     if (playlist != null) {
@@ -211,10 +213,7 @@ class _ArtworkGridCardState extends ConsumerState<ArtworkGridCard> {
                 child: child,
               ),
               child: Padding(
-                padding: EdgeInsets.symmetric(
-                  horizontal: _inset,
-                  vertical: widget.compact ? 6 : _inset,
-                ),
+                padding: ArtworkGridCard.paddingFor(widget.compact),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   mainAxisSize: MainAxisSize.min,
@@ -229,7 +228,9 @@ class _ArtworkGridCardState extends ConsumerState<ArtworkGridCard> {
                       showSource: showSource,
                     ),
                     if (!catalog) ...[
-                      SizedBox(height: widget.compact ? 6 : 8),
+                      SizedBox(
+                        height: ArtworkGridCard.captionGap(widget.compact),
+                      ),
                       _withMenu(
                         menu ? !selecting : null,
                         ExcludeSemantics(
@@ -243,11 +244,13 @@ class _ArtworkGridCardState extends ConsumerState<ArtworkGridCard> {
                                       ? KalinkaColors.accentTint
                                       : null,
                                 ),
-                                maxLines: 2,
+                                maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
                               ),
                               if (showSource || detail.isNotEmpty) ...[
-                                const SizedBox(height: 2),
+                                const SizedBox(
+                                  height: ArtworkGridCard.detailGap,
+                                ),
                                 Row(
                                   children: [
                                     if (showSource) ...[

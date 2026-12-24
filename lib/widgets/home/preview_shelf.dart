@@ -20,7 +20,8 @@ import '../scroll_edge_fade.dart';
 import '../search/search_zero_state.dart' show kHomeSideInset;
 import '../search_cards/artwork_grid.dart';
 import '../search_cards/browse_item_rows.dart';
-import '../search_cards/track_row_support.dart' show CornerGlyph;
+import '../search_cards/track_row_support.dart'
+    show CornerGlyph, artistCountLabel;
 import '../tap_highlight.dart' show kalinkaOverlay;
 import 'home_preview_layout.dart';
 
@@ -117,21 +118,52 @@ class AdaptiveAlbumPreview extends StatelessWidget {
   });
 
   @override
-  Widget build(BuildContext context) => LayoutBuilder(
-    builder: (context, constraints) {
-      final width = constraints.maxWidth;
-      Widget tile(int index, double size) => _Tile(
-        key: ValueKey('home-album-${items[index].id}'),
-        item: items[index],
+  Widget build(BuildContext context) => _layout(
+    count: items.length,
+    wide: wide,
+    large: large,
+    single: single,
+    largeCover: largeCover,
+    storageId: storageId,
+    tile: (index, size) => _Tile(
+      key: ValueKey('home-album-${items[index].id}'),
+      item: items[index],
+      size: size,
+      shape: 1,
+      onOpen: onOpen,
+      inFolder: false,
+    ),
+  );
+
+  /// A shelf set to Large already knows its layout before its items arrive.
+  static Widget largePlaceholder(Preview preview) => ShimmerPulse(
+    child: _layout(
+      count: preview.itemsCount ?? 3,
+      wide: true,
+      large: true,
+      storageId: 'placeholder',
+      tile: (_, size) => _TilePlaceholder(
         size: size,
+        round: preview.contentType == PreviewContentType.artist,
         shape: 1,
-        onOpen: onOpen,
-        inFolder: false,
-      );
+      ),
+    ),
+  );
+
+  static Widget _layout({
+    required int count,
+    required bool wide,
+    required bool large,
+    required String storageId,
+    required Widget Function(int, double) tile,
+    bool single = false,
+    double largeCover = homeAlbumLargeCover,
+  }) => LayoutBuilder(
+    builder: (context, constraints) {
       final plan = homeAlbumLayout(
-        width: width,
+        width: constraints.maxWidth,
         captionExtent: homeAlbumCaptionExtent(context),
-        count: items.length,
+        count: count,
         wide: wide,
         large: large,
         single: single,
@@ -190,7 +222,7 @@ class AdaptiveAlbumPreview extends StatelessWidget {
               scrollCacheExtent: ScrollCacheExtent.pixels(
                 size + 2 * _Tile.inset,
               ),
-              itemCount: items.length,
+              itemCount: count,
               itemBuilder: (_, index) => tile(index, size),
             ),
           ),
@@ -275,7 +307,12 @@ class PreviewShelfShimmer extends StatelessWidget {
   Widget build(BuildContext context) {
     final count = preview?.itemsCount ?? 3;
     if (preview?.type != PreviewType.imageText) {
-      return BrowseRowsShimmer(count: count.clamp(1, 5));
+      return BrowseRowsShimmer.listing(
+        count: count.clamp(1, 5),
+        shape: preview?.type == PreviewType.folder
+            ? ShimmerRowShape.folder
+            : ShimmerRowShape.forPreview(preview?.contentType),
+      );
     }
     return ExcludeSemantics(
       child: ShimmerPulse(
@@ -288,6 +325,7 @@ class PreviewShelfShimmer extends StatelessWidget {
           storageId: 'placeholder',
           tile: (_, size) => _TilePlaceholder(
             size: size,
+            round: preview?.contentType == PreviewContentType.artist,
             shape: PreviewShelf._shapeOf(preview),
           ),
         ),
@@ -413,18 +451,24 @@ class _TilePlaceholder extends StatelessWidget {
   final double size;
   final double shape;
 
-  const _TilePlaceholder({required this.size, required this.shape});
+  final bool round;
+  const _TilePlaceholder({
+    required this.size,
+    required this.shape,
+    required this.round,
+  });
 
   @override
   Widget build(BuildContext context) {
+    final width = round ? size : size * shape;
     final scaler = MediaQuery.textScalerOf(context);
-    Widget bar(TextStyle style, double width, double height) => SizedBox(
+    Widget bar(TextStyle style, double width) => SizedBox(
       height: homeAlbumCaptionLine(context, style).height,
       child: Align(
         alignment: AlignmentDirectional.centerStart,
         child: ShimmerBlock(
           width: width,
-          height: scaler.scale(height),
+          height: scaler.scale(style.fontSize!),
           radius: 4,
         ),
       ),
@@ -432,14 +476,18 @@ class _TilePlaceholder extends StatelessWidget {
     return Padding(
       padding: const EdgeInsets.all(_Tile.inset),
       child: SizedBox(
-        width: size * shape,
+        width: width,
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            ShimmerBlock(width: size * shape, height: size, radius: 8),
+            ShimmerBlock(
+              width: width,
+              height: size,
+              radius: round ? size / 2 : 8,
+            ),
             const SizedBox(height: _Tile.artGap),
-            bar(_Tile.titleStyle, size * 0.75, 11),
-            bar(_Tile.subtitleStyle, size * 0.5, 9),
+            bar(_Tile.titleStyle, width * 0.75),
+            bar(_Tile.subtitleStyle, width * 0.5),
           ],
         ),
       ),
@@ -515,7 +563,10 @@ class _TileState extends ConsumerState<_Tile> {
   String get _subtitle {
     if (item.album != null) return item.album!.artist?.name ?? '';
     if (item.track != null) return item.track!.performer?.name ?? '';
-    if (item.artist != null) return 'Artist';
+    if (item.artist != null) {
+      final count = artistCountLabel(item.artist);
+      return count.isEmpty ? 'Artist' : count;
+    }
     return item.subname ?? '';
   }
 

@@ -15,6 +15,7 @@ import 'package:kalinka/providers/search_session_provider.dart';
 import 'package:kalinka/providers/source_modules_provider.dart';
 import 'package:kalinka/widgets/browse_filters/presentation_toggle.dart';
 import 'package:kalinka/widgets/loading_shimmer.dart';
+import 'package:kalinka/widgets/procedural_album_art.dart';
 import 'package:kalinka/widgets/search/catalog_page_view.dart';
 import 'package:kalinka/widgets/search_cards/artwork_grid.dart';
 import 'package:kalinka/widgets/search_cards/artwork_grid_card.dart';
@@ -196,6 +197,7 @@ Future<ProviderContainer> _pump(
     UncontrolledProviderScope(
       container: container,
       child: MaterialApp(
+        theme: AppTheme.dark(),
         builder: (_, child) => RepaintBoundary(key: _capture, child: child),
         home: Scaffold(
           // Grid/List sits in the bar above the page, as Find Music sets it.
@@ -315,6 +317,13 @@ void main() {
       final name = '${layout.name}-${size.width.toInt()}';
       await captureForReview(tester, _capture, 'waiting-$name');
       final first = grid ? tester.getRect(place.first) : null;
+      final blocks = find.byType(ShimmerBlock);
+      final cover = tester.getRect(blocks.first);
+      final title = tester.getRect(blocks.at(1));
+      final subtitle = tester.getRect(blocks.at(2));
+      expect(title.height, KalinkaTextStyles.trackRowTitle.fontSize);
+      expect(subtitle.height, KalinkaTextStyles.trackRowSubtitle.fontSize);
+      expect(title.height, greaterThan(subtitle.height));
 
       final next = Completer<void>();
       final landing = api.hold!;
@@ -326,12 +335,52 @@ void main() {
       expect(find.byType(ShimmerBlock), findsNothing);
       expect(api.asked, hasLength(1));
       await captureForReview(tester, _capture, 'landed-$name');
+      final label = find.textContaining('Album 0 with').first;
+      final nameBox = tester.getRect(label);
+      expect(title.left, nameBox.left);
+      expect(subtitle.left, nameBox.left);
+      expect(title.center.dy, closeTo(nameBox.center.dy, .5));
       if (first != null) {
         expect(tester.getRect(find.byType(ArtworkGridCard).first), first);
+        expect(tester.widget<Text>(label).maxLines, 1);
+        expect(tester.widget<Text>(label).overflow, TextOverflow.ellipsis);
+        expect(title.right, lessThanOrEqualTo(nameBox.right));
+        expect(
+          subtitle.center.dy,
+          closeTo(tester.getCenter(find.text('2026').first).dy, .5),
+        );
+      } else {
+        expect(tester.getRect(find.byType(ProceduralAlbumArt).first), cover);
       }
       next.complete();
     });
   }
+
+  testWidgets('grid caption bars follow large type in a short landscape pane', (
+    tester,
+  ) async {
+    tester.platformDispatcher.textScaleFactorTestValue = 2;
+    addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+    final api = _LongApi()..hold = Completer();
+    await _pump(tester, const Size(844, 390), api: api);
+    final blocks = find.descendant(
+      of: find.byType(ArtworkGridPlaceholder).first,
+      matching: find.byType(ShimmerBlock),
+    );
+    final title = tester.getRect(blocks.at(1));
+    final detail = tester.getRect(blocks.at(2));
+    expect(blocks, findsNWidgets(3));
+    expect(title.height, 2 * KalinkaTextStyles.trackRowTitle.fontSize!);
+    expect(detail.height, 2 * KalinkaTextStyles.trackRowSubtitle.fontSize!);
+    api.hold!.complete();
+    await tester.pumpAndSettle();
+    final name = tester.getRect(find.textContaining('Album 0 with').first);
+    expect(title.center.dy, closeTo(name.center.dy, .5));
+    expect(
+      detail.center.dy,
+      closeTo(tester.getCenter(find.text('2026').first).dy, .5),
+    );
+  });
 
   for (final compact in [false, true]) {
     testWidgets(

@@ -67,3 +67,38 @@ class ShimmerBlock extends StatelessWidget {
     ),
   );
 }
+
+/// One line of a caption. Let Flutter lay out the same font and text scale
+/// as the label and centre the ink within that line, including its leading.
+class ShimmerLine extends StatelessWidget {
+  final TextStyle style;
+  final double widthFactor;
+  final double maxWidth;
+
+  const ShimmerLine(
+    this.style, {
+    super.key,
+    required this.widthFactor,
+    this.maxWidth = double.infinity,
+  });
+
+  @override
+  Widget build(BuildContext context) => Stack(
+    alignment: AlignmentDirectional.centerStart,
+    children: [
+      Text(' ', style: style, maxLines: 1),
+      FractionallySizedBox(
+        alignment: AlignmentDirectional.centerStart,
+        widthFactor: widthFactor,
+        child: Align(
+          alignment: AlignmentDirectional.centerStart,
+          child: ShimmerBlock(
+            width: maxWidth,
+            height: MediaQuery.textScalerOf(context).scale(style.fontSize!),
+            radius: 4,
+          ),
+        ),
+      ),
+    ],
+  );
+}
