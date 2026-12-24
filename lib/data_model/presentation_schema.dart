@@ -5,6 +5,8 @@
 // to render what it receives — no re-mapping, no name-based heuristics, no
 // hard-coded labels or banners.
 
+import 'package:flutter/foundation.dart' show listEquals;
+
 import 'module_icons.dart';
 
 /// Two-tier UI prominence, matching the backend.
@@ -111,16 +113,23 @@ class OptionSpec {
   final String label;
   final String? description;
 
+  /// Choices for a linked dropdown while this option is selected.
+  final List<OptionSpec>? childOptions;
+
   const OptionSpec({
     required this.value,
     required this.label,
     this.description,
+    this.childOptions,
   });
 
   factory OptionSpec.fromJson(Map<String, dynamic> j) => OptionSpec(
     value: j['value'] as String,
     label: j['label'] as String,
     description: j['description'] as String?,
+    childOptions: j['child_options'] is List
+        ? _listOf(j['child_options'], OptionSpec.fromJson)
+        : null,
   );
 
   @override
@@ -128,10 +137,16 @@ class OptionSpec {
       other is OptionSpec &&
       other.value == value &&
       other.label == label &&
-      other.description == description;
+      other.description == description &&
+      listEquals(other.childOptions, childOptions);
 
   @override
-  int get hashCode => Object.hash(value, label, description);
+  int get hashCode => Object.hash(
+    value,
+    label,
+    description,
+    Object.hashAll(childOptions ?? const []),
+  );
 }
 
 /// An error blocks Apply; a warning is shown beside the field and saved anyway.
@@ -252,6 +267,9 @@ class FieldSpec {
   // rather than inferred from the resolved options: an empty result must
   // still show the browse control, or it would come and go.
   final bool dynamicOptions;
+
+  /// Another field whose current selection supplies this dropdown's options.
+  final String? optionsFrom;
   final Importance importance;
   final Setup setup;
 
@@ -276,6 +294,7 @@ class FieldSpec {
     this.readonly = false,
     this.dynamic_ = false,
     this.dynamicOptions = false,
+    this.optionsFrom,
     this.importance = Importance.simple,
     this.setup = Setup.hidden,
     this.apply,
@@ -300,6 +319,7 @@ class FieldSpec {
     readonly: j['readonly'] as bool? ?? false,
     dynamic_: j['dynamic'] as bool? ?? false,
     dynamicOptions: j['dynamic_options'] as bool? ?? false,
+    optionsFrom: j['options_from'] as String?,
     importance: Importance.fromName(j['importance'] as String?),
     setup: Setup.fromName(j['setup'] as String?),
     apply: Apply.fromName(j['apply'] as String?),

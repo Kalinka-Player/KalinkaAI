@@ -94,7 +94,27 @@ class SettingsState {
   /// Live option list for [path] if the backend resolved one this
   /// refresh, else null (caller should fall back to the schema's
   /// static enum_values).
-  List<OptionSpec>? optionsFor(String path) => enumOptions[path];
+  List<OptionSpec>? optionsFor(String path) {
+    final seen = <String>{};
+
+    List<OptionSpec>? resolve(String key) {
+      final parent = schema?.field(key)?.optionsFrom;
+      if (parent == null) return enumOptions[key];
+      if (!seen.add(key)) return const [];
+      final choices = resolve(parent);
+      if (choices == null) return enumOptions[key];
+      final selected =
+          getEffective(parent) ?? schema?.field(parent)?.defaultValue;
+      for (final choice in choices) {
+        if (choice.value == selected) {
+          return choice.childOptions ?? enumOptions[key];
+        }
+      }
+      return const [];
+    }
+
+    return resolve(path);
+  }
 
   List<ConfigIssue> issuesFor(String path) => issues[path] ?? const [];
 
@@ -296,8 +316,7 @@ class SettingsNotifier extends Notifier<SettingsState> {
     if (jsonEquals(value, existing)) return; // No-op write
     final newStaged = Map<String, dynamic>.from(state.stagedChanges);
     newStaged[path] = value;
-    state = state.copyWith(stagedChanges: newStaged);
-    _scheduleValidation();
+    _updateDraft(path, newStaged);
   }
 
   /// The server's value at [path] for telling a revert from an edit. An unset
@@ -315,7 +334,37 @@ class SettingsNotifier extends Notifier<SettingsState> {
   void unstageChange(String path) {
     final newStaged = Map<String, dynamic>.from(state.stagedChanges);
     newStaged.remove(path);
-    state = state.copyWith(stagedChanges: newStaged);
+    _updateDraft(path, newStaged);
+  }
+
+  void _updateDraft(String path, Map<String, dynamic> staged) {
+    final draft = state.copyWith(stagedChanges: staged);
+    // A hidden intermediate selector (e.g. a zone) may no longer exist.
+    if (draft.schema?.field(path)?.widget == WidgetKind.enumDropdown) {
+      for (final field in draft.schema!.expertFields) {
+        if (field.optionsFrom != path) continue;
+        final choices = draft.optionsFor(field.path) ?? const [];
+        final stored = _stored(field.path);
+        final current = draft.getEffective(field.path);
+        final valid = choices.any((c) => c.value == current);
+        // Undo an automatic fallback when returning to the original parent.
+        final wasForced =
+            !staged.containsKey(path) &&
+            current == field.defaultValue &&
+            !(state.optionsFor(field.path) ?? const []).any(
+              (c) => c.value == stored,
+            );
+        if (valid && !wasForced) continue;
+        if (choices.any((c) => c.value == stored)) {
+          staged.remove(field.path);
+        } else if (choices.any(
+          (c) => c.value == field.defaultValue && c.childOptions != null,
+        )) {
+          staged[field.path] = field.defaultValue;
+        }
+      }
+    }
+    state = draft;
     _scheduleValidation();
   }
 
