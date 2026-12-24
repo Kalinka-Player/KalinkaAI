@@ -31,6 +31,16 @@ typedef ChunkFetcher<T> = Future<ItemChunk<T>> Function(int offset, int limit);
 /// run's first item and its label, null for items ahead of the letters.
 typedef LetterStarts = ({int total, List<(int, String?)> runs});
 
+/// The first position a placeholder fills. The index can describe the
+/// folder/track split and total even before the first items arrive.
+typedef ListPlaceholder<T> = ({
+  int index,
+  bool leading,
+  List<T> loaded,
+  int total,
+  int? tracksFrom,
+});
+
 /// Where a list was left: what it had loaded and how far down it was, to
 /// open there again. Items left under another reload key are not the list's.
 class ListPlace<T> {
@@ -163,16 +173,16 @@ class InfiniteListView<T> extends StatefulWidget {
   final double sideHeaderWidth;
 
   /// Shown while the first chunk loads (typically a shimmer list).
-  final Widget? initialPlaceholder;
+  final Widget Function(ListPlaceholder<T>)? initialPlaceholder;
 
   /// Appended while the next chunk loads.
-  final Widget? loadMorePlaceholder;
+  final Widget Function(ListPlaceholder<T>)? loadMorePlaceholder;
 
   /// Stands in for each item not loaded yet. Given, and the total known, the
   /// list is as long as it will be from its first chunk on, and loads up to
   /// wherever it is scrolled. Best still and as tall as what it stands in
   /// for. A list with [fullWidth] rows goes without.
-  final WidgetBuilder? itemPlaceholder;
+  final Widget Function(ListPlaceholder<T>)? itemPlaceholder;
 
   final WidgetBuilder? emptyBuilder;
   final Widget Function(BuildContext context, VoidCallback retry)? errorBuilder;
@@ -1408,13 +1418,24 @@ class _InfiniteListViewState<T> extends State<InfiniteListView<T>> {
   }
 
   Widget _buildList(BuildContext context) {
+    ListPlaceholder<T> placeAt(int index, {bool leading = false}) => (
+      index: index,
+      leading: leading,
+      loaded: _items,
+      total: _initialLoading && _letters != null ? _mappedTotal : _total,
+      tracksFrom: _tracksFrom,
+    );
+
     if (_initialLoading) {
+      final placeholder = widget.initialPlaceholder?.call(
+        placeAt(0, leading: true),
+      );
       if (_customLayout) {
         return _customScroll(
-          _stateSliver(widget.initialPlaceholder ?? const SizedBox.shrink()),
+          _stateSliver(placeholder ?? const SizedBox.shrink()),
         );
       }
-      final waiting = [?widget.header, ?widget.initialPlaceholder];
+      final waiting = [?widget.header, ?placeholder];
       return RowsView(
         leaps: false,
         // Restarted, it stays on the position [_toTop] put at the top, rather
@@ -1517,42 +1538,47 @@ class _InfiniteListViewState<T> extends State<InfiniteListView<T>> {
     }
 
     /// The row of places from item [first] on, not loaded or forgotten.
-    Widget placeRow(BuildContext context, int first, {bool leading = false}) =>
-        columns == 1
-        ? switch (sizes.loaded[(leading, _isTrack(first))] ??
-              sizes.loaded[(false, _isTrack(first))]) {
-            null => widget.itemPlaceholder!(context),
-            // Any gap it has above it is what a leading row goes without.
-            final height => SizedBox(
-              height: height,
-              child: ClipRect(
-                child: OverflowBox(
-                  minHeight: 0,
-                  maxHeight: double.infinity,
-                  alignment: Alignment.bottomCenter,
-                  child: widget.itemPlaceholder!(context),
-                ),
+    Widget placeRow(int first, {bool leading = false}) {
+      if (columns == 1) {
+        final child = widget.itemPlaceholder!(placeAt(first, leading: leading));
+        // Group headings are part of the first row. Only ordinary rows
+        // should be fitted to the measured height of their neighbours.
+        if (first == 0 || first == _tracksFrom) return child;
+        final track = _isTrack(first);
+        final height =
+            sizes.loaded[(leading, track)] ?? sizes.loaded[(false, track)];
+        if (height == null) return child;
+        return SizedBox(
+          height: height,
+          child: ClipRect(
+            child: OverflowBox(
+              minHeight: 0,
+              maxHeight: double.infinity,
+              alignment: Alignment.bottomCenter,
+              child: child,
+            ),
+          ),
+        );
+      }
+      return Padding(
+        padding: widget.rowPadding.copyWith(
+          top: widget.rowPadding.top + (leading ? 0 : widget.rowGap),
+        ),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            for (var c = 0; c < columns; c++) ...[
+              if (c > 0) SizedBox(width: widget.columnGap),
+              Expanded(
+                child: first + c < _total
+                    ? widget.itemPlaceholder!(placeAt(first + c))
+                    : const SizedBox.shrink(),
               ),
-            ),
-          }
-        : Padding(
-            padding: widget.rowPadding.copyWith(
-              top: widget.rowPadding.top + (leading ? 0 : widget.rowGap),
-            ),
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                for (var c = 0; c < columns; c++) ...[
-                  if (c > 0) SizedBox(width: widget.columnGap),
-                  Expanded(
-                    child: first + c < _total
-                        ? widget.itemPlaceholder!(context)
-                        : const SizedBox.shrink(),
-                  ),
-                ],
-              ],
-            ),
-          );
+            ],
+          ],
+        ),
+      );
+    }
 
     Widget buildRow(
       BuildContext context,
@@ -1564,7 +1590,7 @@ class _InfiniteListViewState<T> extends State<InfiniteListView<T>> {
       if (end == _items.length) _builtTo = end;
       if (widget.itemPlaceholder != null) {
         for (var i = first; i < end; i++) {
-          if (!_whole(i)) return placeRow(context, first, leading: leading);
+          if (!_whole(i)) return placeRow(first, leading: leading);
         }
       }
       if (columns > 1 && widget.fullWidth?.call(_at(first)) != true) {
@@ -1589,7 +1615,7 @@ class _InfiniteListViewState<T> extends State<InfiniteListView<T>> {
                           ),
                         )
                       : holdsPlaces && first + c < _total
-                      ? widget.itemPlaceholder!(context)
+                      ? widget.itemPlaceholder!(placeAt(first + c))
                       : const SizedBox.shrink(),
                 ),
               ],
@@ -1629,7 +1655,7 @@ class _InfiniteListViewState<T> extends State<InfiniteListView<T>> {
       if (_loadMoreFailed) {
         return _RetryFooter(onRetry: _retryLoadMore);
       }
-      return widget.loadMorePlaceholder!;
+      return widget.loadMorePlaceholder!(placeAt(_items.length));
     }
 
     /// Has [row], of items [first] to [end], tell the list it is built.
@@ -1712,7 +1738,7 @@ class _InfiniteListViewState<T> extends State<InfiniteListView<T>> {
           final first = (loadedRows + row) * columns;
           // The first is built wherever it is, and says nothing.
           if (row > 0) _need(first + columns);
-          return placeRow(context, first);
+          return placeRow(first);
         },
         placesNear: widget.prefetchExtent,
         onPlacesNear: () => _loadMore(math.max(_needed, _items.length + 1)),
@@ -1746,7 +1772,7 @@ class _InfiniteListViewState<T> extends State<InfiniteListView<T>> {
       final first = starts.isEmpty ? row * columns : starts[row];
       if (holdsPlaces && !_sparse) {
         _need(first + columns);
-        if (first >= _items.length) return placeRow(context, first);
+        if (first >= _items.length) return placeRow(first);
       }
       final end = starts.isEmpty
           ? math.min(first + columns, _length)

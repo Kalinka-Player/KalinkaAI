@@ -12,6 +12,7 @@ import '../../providers/pinned_catalogs_provider.dart';
 import '../../providers/search_session_provider.dart';
 import '../../providers/source_modules_provider.dart';
 import '../../theme/app_theme.dart';
+import '../browse_rows_shimmer.dart';
 import '../search_cards/browse_navigation_scope.dart';
 import '../shelf_heading.dart';
 import 'catalog_tile.dart';
@@ -455,6 +456,12 @@ class PinnedCatalogPreview extends StatelessWidget {
         child: heading,
       );
     }
+    Widget listPlaceholder(int rows) => HomeListPreviewShimmer(
+      rowsPerColumn: rows,
+      shape: pin.page.folderLayout
+          ? ShimmerRowShape.folder
+          : ShimmerRowShape.forPreview(pin.page.preview?.contentType),
+    );
     if (pin.preview.adaptive) {
       final rowsPerColumn =
           pin.preview == HomePreviewType.automatic && automaticListRows != null
@@ -485,15 +492,13 @@ class PinnedCatalogPreview extends StatelessWidget {
             heading,
             const SizedBox(height: kHomeHeadingGap),
             loadingSources
-                ? HomeListPreviewShimmer(rowsPerColumn: rowsPerColumn)
+                ? listPlaceholder(rowsPerColumn)
                 : ref
                       .watch(homePinContentProvider(request))
                       .when(
                         skipLoadingOnReload: false,
                         skipLoadingOnRefresh: false,
-                        loading: () => HomeListPreviewShimmer(
-                          rowsPerColumn: rowsPerColumn,
-                        ),
+                        loading: () => listPlaceholder(rowsPerColumn),
                         error: (_, _) => TextButton.icon(
                           onPressed: () {
                             ref.invalidate(
@@ -566,12 +571,13 @@ class PinnedCatalogPreview extends StatelessWidget {
           ? PreviewType.imageText
           : PreviewType.tile,
       itemsCount: limit,
+      contentType: pin.page.preview?.contentType,
       // The shape and size of card its catalog asks for.
       aspectRatio: pin.page.preview?.aspectRatio,
       cardSize: pin.page.preview?.cardSize,
     );
     Widget placeholder() => pin.preview == HomePreviewType.list
-        ? const HomeListPreviewShimmer(rowsPerColumn: 5)
+        ? listPlaceholder(5)
         : PreviewShelfShimmer(preview: preview);
     return Padding(
       padding: const EdgeInsets.only(bottom: kHomePinGap),

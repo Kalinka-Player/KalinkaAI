@@ -21,6 +21,16 @@ import 'track_row_support.dart';
 class SearchFolderRow extends ConsumerStatefulWidget {
   final BrowseItem item;
 
+  static const artwork = 68.0;
+  static const gap = 16.0;
+  static const verticalPadding = 5.0;
+  static const radius = 8.0;
+  static const glyph = Positioned(
+    right: 4,
+    bottom: 4,
+    child: CornerGlyph(Icons.folder_outlined),
+  );
+
   const SearchFolderRow({super.key, required this.item});
 
   @override
@@ -86,22 +96,23 @@ class _SearchFolderRowState extends ConsumerState<SearchFolderRow>
                     color: selected
                         ? KalinkaColors.accent.withValues(alpha: 0.07)
                         : Colors.transparent,
-                    padding: const EdgeInsets.symmetric(vertical: 5),
+                    padding: const EdgeInsets.symmetric(
+                      vertical: SearchFolderRow.verticalPadding,
+                    ),
                     child: Row(
                       children: [
                         SizedBox(
-                          width: 68,
-                          height: 68,
+                          width: SearchFolderRow.artwork,
+                          height: SearchFolderRow.artwork,
                           child: Stack(
                             children: [
-                              TrackThumb(item: item, size: 68, radius: 8),
+                              TrackThumb(
+                                item: item,
+                                size: SearchFolderRow.artwork,
+                                radius: SearchFolderRow.radius,
+                              ),
                               // Unless the thumbnail is already the folder icon.
-                              if (!drawsItemIcon(item))
-                                const Positioned(
-                                  right: 4,
-                                  bottom: 4,
-                                  child: CornerGlyph(Icons.folder_outlined),
-                                ),
+                              if (!drawsItemIcon(item)) SearchFolderRow.glyph,
                               if (longPressing && longPressProgress > 0)
                                 Positioned.fill(
                                   child: CustomPaint(
@@ -112,11 +123,14 @@ class _SearchFolderRowState extends ConsumerState<SearchFolderRow>
                                   ),
                                 ),
                               if (selectionMode)
-                                SelectionMark(selected: selected, radius: 8),
+                                SelectionMark(
+                                  selected: selected,
+                                  radius: SearchFolderRow.radius,
+                                ),
                             ],
                           ),
                         ),
-                        const SizedBox(width: 16),
+                        const SizedBox(width: SearchFolderRow.gap),
                         Expanded(
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,

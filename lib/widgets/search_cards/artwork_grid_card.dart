@@ -48,6 +48,12 @@ class ArtworkGridCard extends ConsumerStatefulWidget {
   /// between two covers, so frames abut and two outlines side by side meet.
   static const inset = kKalinkaFrameInset;
 
+  static EdgeInsets paddingFor(bool compact) =>
+      EdgeInsets.symmetric(horizontal: inset, vertical: compact ? 6 : inset);
+
+  static double captionGap(bool compact) => compact ? 6 : 8;
+  static const detailGap = 2.0;
+
   const ArtworkGridCard({
     super.key,
     required this.item,
@@ -211,10 +217,7 @@ class _ArtworkGridCardState extends ConsumerState<ArtworkGridCard> {
                 child: child,
               ),
               child: Padding(
-                padding: EdgeInsets.symmetric(
-                  horizontal: _inset,
-                  vertical: widget.compact ? 6 : _inset,
-                ),
+                padding: ArtworkGridCard.paddingFor(widget.compact),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   mainAxisSize: MainAxisSize.min,
@@ -229,7 +232,9 @@ class _ArtworkGridCardState extends ConsumerState<ArtworkGridCard> {
                       showSource: showSource,
                     ),
                     if (!catalog) ...[
-                      SizedBox(height: widget.compact ? 6 : 8),
+                      SizedBox(
+                        height: ArtworkGridCard.captionGap(widget.compact),
+                      ),
                       _withMenu(
                         menu ? !selecting : null,
                         ExcludeSemantics(
@@ -247,7 +252,9 @@ class _ArtworkGridCardState extends ConsumerState<ArtworkGridCard> {
                                 overflow: TextOverflow.ellipsis,
                               ),
                               if (showSource || detail.isNotEmpty) ...[
-                                const SizedBox(height: 2),
+                                const SizedBox(
+                                  height: ArtworkGridCard.detailGap,
+                                ),
                                 Row(
                                   children: [
                                     if (showSource) ...[
