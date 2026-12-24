@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../favorite_toggle.dart';
 import '../home/catalog_pin_button.dart';

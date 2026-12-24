@@ -1,7 +1,7 @@
 import 'dart:typed_data' show ByteData;
 
 import 'package:flutter/foundation.dart' show kIsWeb, visibleForTesting;
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart' show FontLoader;
 
 /// Supplies the bytes of a color emoji font.

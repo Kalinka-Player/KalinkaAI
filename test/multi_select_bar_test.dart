@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -15,6 +15,7 @@ import 'package:kalinka/widgets/selection_overlay.dart';
 
 import 'support/queue_api.dart';
 import 'support/queue_server.dart';
+import 'support/tooltip.dart';
 
 const _t1 = 'kalinka:localfiles:track:t1';
 const _t2 = 'kalinka:localfiles:track:t2';
@@ -107,7 +108,7 @@ void main() {
     for (final action in actions) {
       expect(find.text(action), findsOneWidget, reason: action);
     }
-    expect(find.byTooltip('More actions'), findsNothing);
+    expect(findTooltip('More actions'), findsNothing);
   });
 
   testWidgets('short of room, a floating bar sets Play next and then Add to '
@@ -116,12 +117,12 @@ void main() {
     expect(find.text('Play next'), findsNothing);
     expect(find.text('Add to collection'), findsOneWidget);
 
-    await tester.tap(find.byTooltip('More actions'));
+    await tester.tap(findTooltip('More actions'));
     await tester.pumpAndSettle();
     expect(find.text('Play all'), findsNothing);
     expect(find.text('Play next'), findsOneWidget);
 
-    await tester.tap(find.byTooltip('Back'));
+    await tester.tap(findTooltip('Back'));
     await tester.pumpAndSettle();
     expect(find.text('Play all'), findsOneWidget);
     expect(find.text('Play next'), findsNothing);
@@ -129,7 +130,7 @@ void main() {
 
   testWidgets('a docked bar scrolls its actions sideways', (tester) async {
     await openBar(tester, QueueApi(), width: 400);
-    expect(find.byTooltip('More actions'), findsNothing);
+    expect(findTooltip('More actions'), findsNothing);
     for (final action in actions) {
       expect(find.text(action), findsOneWidget, reason: action);
     }

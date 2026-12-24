@@ -1,6 +1,6 @@
 import 'dart:math' as math;
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import '../providers/connection_state_provider.dart' show ConnectionStatus;
 import '../theme/app_theme.dart';
 

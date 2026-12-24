@@ -1,5 +1,5 @@
-import 'package:flutter/cupertino.dart' show CupertinoIcons;
-import 'package:flutter/material.dart';
+import 'package:cupertino_ui/cupertino_ui.dart' show CupertinoIcons;
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -41,6 +41,7 @@ import 'package:kalinka/widgets/shelf_heading.dart';
 import 'package:kalinka/widgets/source_badge.dart';
 
 import 'support/home_shell.dart';
+import 'support/tooltip.dart';
 
 BrowseItem catalog(
   String id,
@@ -754,7 +755,7 @@ void main() {
       );
       expect(find.byIcon(Icons.check_rounded), findsOneWidget);
       await tester.pump(const Duration(seconds: 2));
-      await tester.tap(find.byTooltip('Small preview'));
+      await tester.tap(findTooltip('Small preview'));
       await tester.pumpAndSettle();
       expect(find.byType(BottomSheet), findsNothing);
       expect(
@@ -990,9 +991,9 @@ void main() {
         findsOneWidget,
       );
       expect(tester.takeException(), isNull);
-      await tester.ensureVisible(find.byTooltip('Shortcut only'));
+      await tester.ensureVisible(findTooltip('Shortcut only'));
       await tester.pumpAndSettle();
-      await tester.tap(find.byTooltip('Shortcut only'));
+      await tester.tap(findTooltip('Shortcut only'));
       await tester.pumpAndSettle();
       expect(
         container.read(pinnedCatalogsProvider)!.single.preview,

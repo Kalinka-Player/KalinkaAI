@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -16,6 +16,7 @@ import 'package:kalinka/widgets/player_view_switch.dart';
 import 'package:kalinka/widgets/renderer_switcher.dart';
 
 import 'support/home_shell.dart';
+import 'support/tooltip.dart';
 
 class _Connected extends ConnectionStateNotifier {
   @override
@@ -110,7 +111,7 @@ void main() {
         final viewSwitch = tester.getRect(find.byType(PlayerViewSwitch));
         final collapse = tester.getRect(find.byTooltip('Minimise player'));
         final fullscreen = tester.getRect(
-          find.byTooltip('Now-playing display'),
+          findTooltip('Now-playing display'),
         );
         expect(header.contains(viewSwitch.topLeft), isTrue);
         expect(header.contains(viewSwitch.bottomRight), isTrue);

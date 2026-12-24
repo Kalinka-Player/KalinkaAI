@@ -3,7 +3,7 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:ui' as ui;
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart' show LogicalKeyboardKey, MethodChannel;
 import 'package:kalinka/widgets/settings_navigation.dart';
 import 'package:flutter/rendering.dart' show OffsetLayer, RenderRepaintBoundary;
@@ -93,6 +93,7 @@ import 'support/server_answer.dart';
 import 'support/settings_fonts.dart';
 import 'support/setup_api_fake.dart';
 import 'support/soundcard_fakes.dart' show FakeBox;
+import 'support/tooltip.dart';
 
 PluginCatalog _catalog({
   String status = 'available',
@@ -2525,7 +2526,7 @@ void main() {
       );
       await _screen(tester, container);
       expect(
-        find.byTooltip('Cannot apply yet, check Service name'),
+        findTooltip('Cannot apply yet, check Service name'),
         findsOneWidget,
       );
       await tester.tap(_apply);
@@ -2564,7 +2565,7 @@ void main() {
       );
       await _screen(tester, container, size: const Size(320, 640), scale: 1.8);
       expect(
-        find.byTooltip('Apply 1 change, restarts Kalinka'),
+        findTooltip('Apply 1 change, restarts Kalinka'),
         findsOneWidget,
       );
       // No room for their names beside the title: glyphs only, still in
@@ -2755,7 +2756,7 @@ void main() {
     );
     await _screen(tester, container);
     expect(find.textContaining('restart'), findsNothing);
-    expect(find.byTooltip('Apply 1 change'), findsOneWidget);
+    expect(findTooltip('Apply 1 change'), findsOneWidget);
     await tester.tap(_apply);
     await tester.pumpAndSettle();
     expect(restart.calls, 0);
@@ -3872,7 +3873,7 @@ void main() {
           find.byKey(const ValueKey('settings-connection-status')),
         );
         expect((dot.decoration as BoxDecoration).color, color);
-        expect(find.byTooltip(label), findsOneWidget);
+        expect(findTooltip(label), findsOneWidget);
         expect(find.bySemanticsLabel('Living room, $label'), findsOneWidget);
       }
       expect(tester.takeException(), isNull);
@@ -4001,7 +4002,7 @@ void main() {
         for (final key in ['settings-back', 'settings-sections']) {
           expect(find.byKey(ValueKey(key)).hitTestable(), findsOneWidget);
         }
-        expect(find.byTooltip('Server online').hitTestable(), findsOneWidget);
+        expect(findTooltip('Server online').hitTestable(), findsOneWidget);
         scroll.jumpTo(0);
         await tester.pumpAndSettle();
         expect(tester.getRect(tabs), resting);

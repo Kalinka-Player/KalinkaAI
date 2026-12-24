@@ -39,18 +39,7 @@ jobs:
           channel: stable
           cache: true
       - run: flutter pub get
-      # 3.50 deprecates package:flutter/material.dart and cupertino.dart for
-      # the material_ui and cupertino_ui packages. Those infos pass until the
-      # app moves to them; every other issue fails the job.
-      - name: flutter analyze
-        run: |
-          set -o pipefail
-          flutter analyze --no-fatal-infos | tee analyze.log
-          if grep -E '^ *info • ' analyze.log | grep -vE \
-              "'package:flutter/(material|cupertino)\.dart' is deprecated"; then
-            echo "::error::flutter analyze reported the infos above"
-            exit 1
-          fi
+      - run: flutter analyze
       # Nothing else compiles the kiosk before a release. This also catches a
       # Flutter version whose engine scripts/flutterpi.sha256 does not have. A
       # step here rather than a job, so the required Analyze check covers it.

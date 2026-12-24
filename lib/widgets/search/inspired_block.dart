@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../../data_model/browse_filters.dart';
 import '../../data_model/data_model.dart';

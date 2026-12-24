@@ -3,7 +3,7 @@ import 'dart:io';
 import 'dart:ui' as ui;
 
 import 'package:dio/dio.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
@@ -35,6 +35,7 @@ import 'package:kalinka/widgets/transport_controls.dart';
 
 import 'support/favorites_server.dart';
 import 'support/home_shell.dart';
+import 'support/tooltip.dart';
 
 class _Api extends KalinkaWsApi {
   _Api(super.ref);
@@ -96,9 +97,9 @@ class _FavoritesApi extends _DislikeApi with FavoritesServer {
 }
 
 const _dislikes = QueueFeatures(similar: true, dislike: true);
-final _dislike = find.byTooltip('Not like this');
-final _heart = find.byTooltip('Add to favourites');
-final _hearted = find.byTooltip('Remove from favourites');
+final _dislike = findTooltip('Not like this');
+final _heart = findTooltip('Add to favourites');
+final _hearted = findTooltip('Remove from favourites');
 
 /// Which of the thumb-down and the heart a layout is checked with.
 const _titleActionCases = [
@@ -1032,7 +1033,7 @@ void main() {
           expect(headerOutput, findsOneWidget);
           final output = tester.getRect(headerOutput);
           final fullscreen = tester.getRect(
-            find.byTooltip('Now-playing display'),
+            findTooltip('Now-playing display'),
           );
           final tabs = tester.getRect(find.byType(PlayerViewSwitch));
           expect(output.height, greaterThanOrEqualTo(48));

@@ -1,6 +1,6 @@
 import 'dart:async';
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 /// Wall-clock time, rebuilt on each minute boundary rather than on a
 /// free-running tick.

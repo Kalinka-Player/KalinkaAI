@@ -1,6 +1,6 @@
 import 'dart:ui' as ui;
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 /// A centred, transparent-edged radial gradient painted from a small texture.
 /// Its transform still controls the exact position and elliptical shape. The

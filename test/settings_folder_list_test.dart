@@ -2,7 +2,7 @@
 // and verdicts both land on. Text edits are staged while typing, without
 // losing focus or committing again when a row is left.
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:kalinka/data_model/presentation_schema.dart';

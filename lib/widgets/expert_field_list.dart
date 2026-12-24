@@ -1,6 +1,6 @@
 import 'dart:async';
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 // Not re-exported through material.dart as of Flutter 3.44.
 
 import '../data_model/presentation_schema.dart';

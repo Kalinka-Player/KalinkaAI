@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kalinka/data_model/room_eq.dart';
@@ -6,6 +6,7 @@ import 'package:kalinka/theme/app_theme.dart';
 import 'package:kalinka/widgets/room_eq/band_editor_header.dart';
 
 import 'support/settings_fonts.dart';
+import 'support/tooltip.dart';
 
 void main() {
   setUpAll(loadSettingsFonts);
@@ -45,7 +46,7 @@ void main() {
       }
 
       final menu = find.byType(DropdownButton<FilterShape>);
-      final remove = find.byTooltip('Remove band 10');
+      final remove = findTooltip('Remove band 10');
       await show(720);
       expect(
         find.descendant(of: remove, matching: find.text('Remove')),

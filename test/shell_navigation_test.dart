@@ -2,7 +2,7 @@ import 'dart:io';
 import 'dart:ui' as ui;
 
 import 'package:flutter/foundation.dart' show defaultTargetPlatform, kIsWeb;
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -76,6 +76,7 @@ import 'package:kalinka/widgets/settings_renderer.dart';
 
 import 'support/focus.dart';
 import 'support/home_shell.dart';
+import 'support/tooltip.dart';
 
 final _modules = [
   for (final (id, title, icon) in [
@@ -611,7 +612,7 @@ void main() {
         updates = next;
         container.invalidate(settingsUpdatesProvider);
         await tester.pumpAndSettle();
-        expect(find.byTooltip('Settings, $description'), findsWidgets);
+        expect(findTooltip('Settings, $description'), findsWidgets);
         expect(find.byIcon(Icons.system_update_alt), findsNothing);
         expect((
           tester.getRect(gear),
@@ -780,7 +781,7 @@ void main() {
           );
           expect(button.onPressed, isNull);
           expect(
-            find.byTooltip('Search results appear after your first search'),
+            findTooltip('Search results appear after your first search'),
             findsOneWidget,
           );
         }
@@ -1466,7 +1467,7 @@ void main() {
     container.invalidate(currentPowerOffStatusProvider);
     await tester.pumpAndSettle();
     expect(onPower(find.text('1m')).hitTestable(), findsOneWidget);
-    expect(find.byTooltip('Power off in 1 minute'), findsOneWidget);
+    expect(findTooltip('Power off in 1 minute'), findsOneWidget);
     timer = null;
     container.invalidate(currentPowerOffStatusProvider);
     await tester.pumpAndSettle();
@@ -1624,7 +1625,7 @@ void main() {
         );
         await tester.tap(output.hitTestable());
         await tester.pumpAndSettle();
-        expect(find.byTooltip('Output settings').hitTestable(), findsOneWidget);
+        expect(findTooltip('Output settings').hitTestable(), findsOneWidget);
       },
     );
   }
@@ -1774,7 +1775,7 @@ void main() {
         }
 
         await activate(output);
-        await activate(find.byTooltip('Output settings'));
+        await activate(findTooltip('Output settings'));
         final panel = find.byType(RendererSettingsScreen);
         expect(focusIsOn(panel), isTrue);
         expect(FocusManager.instance.primaryFocus, isA<FocusScopeNode>());
@@ -2227,7 +2228,7 @@ void main() {
         await tester.pump();
         await tester.sendKeyEvent(LogicalKeyboardKey.enter);
         await tester.pumpAndSettle();
-        final gear = find.byTooltip('Output settings');
+        final gear = findTooltip('Output settings');
         traversableFocusNodesIn(gear).first.requestFocus();
         await tester.pump();
         await tester.sendKeyEvent(LogicalKeyboardKey.enter);
@@ -2354,7 +2355,7 @@ void main() {
           .first,
     );
     await tester.pumpAndSettle();
-    await tester.tap(find.byTooltip('Output settings').hitTestable().first);
+    await tester.tap(findTooltip('Output settings').hitTestable().first);
     await tester.pumpAndSettle();
     expect(find.text('Apply your changes?'), findsNothing);
     expect(tester.state(page), same(state));
