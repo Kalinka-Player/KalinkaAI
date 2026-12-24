@@ -24,7 +24,7 @@ import 'cover_favorite_button.dart';
 import 'item_menu.dart';
 import 'row_play_button.dart';
 import 'selection_mark.dart';
-import 'track_row_support.dart' show ArtStandIn;
+import 'track_row_support.dart' show ArtStandIn, artistCountLabel;
 
 /// An artwork grid item: square covers and round artist portraits followed by
 /// a name and detail, or a catalog's card with its name on it. The cover and
@@ -76,11 +76,7 @@ class ArtworkGridCard extends ConsumerStatefulWidget {
     }
     final artist = item.artist;
     if (artist != null) {
-      final count = artist.albumCount;
-      return (
-        artist.name,
-        count == null ? '' : '$count ${count == 1 ? 'album' : 'albums'}',
-      );
+      return (artist.name, artistCountLabel(artist));
     }
     final playlist = item.playlist;
     if (playlist != null) {

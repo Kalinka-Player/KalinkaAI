@@ -20,7 +20,8 @@ import '../scroll_edge_fade.dart';
 import '../search/search_zero_state.dart' show kHomeSideInset;
 import '../search_cards/artwork_grid.dart';
 import '../search_cards/browse_item_rows.dart';
-import '../search_cards/track_row_support.dart' show CornerGlyph;
+import '../search_cards/track_row_support.dart'
+    show CornerGlyph, artistCountLabel;
 import '../tap_highlight.dart' show kalinkaOverlay;
 import 'home_preview_layout.dart';
 
@@ -562,7 +563,10 @@ class _TileState extends ConsumerState<_Tile> {
   String get _subtitle {
     if (item.album != null) return item.album!.artist?.name ?? '';
     if (item.track != null) return item.track!.performer?.name ?? '';
-    if (item.artist != null) return 'Artist';
+    if (item.artist != null) {
+      final count = artistCountLabel(item.artist);
+      return count.isEmpty ? 'Artist' : count;
+    }
     return item.subname ?? '';
   }
 

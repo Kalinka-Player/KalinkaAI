@@ -55,15 +55,26 @@ import 'package:kalinka/widgets/search_cards/track_row_support.dart';
 import 'package:kalinka/widgets/browse_filters/search_filter_overlay.dart';
 import 'package:kalinka/widgets/browse_filters/active_filter_chips.dart';
 
-BrowseItem _artist(String source, String id, String name, MatchTier tier) =>
-    BrowseItem(
-      id: 'kalinka:$source:artist:$id',
-      name: name,
-      canBrowse: true,
-      canAdd: false,
-      artist: Artist(id: 'kalinka:$source:artist:$id', name: name),
-      match: NameMatch(tier: tier, score: tier == MatchTier.exact ? 100 : 60),
-    );
+BrowseItem _artist(
+  String source,
+  String id,
+  String name,
+  MatchTier tier, {
+  int? albums,
+  int? tracks,
+}) => BrowseItem(
+  id: 'kalinka:$source:artist:$id',
+  name: name,
+  canBrowse: true,
+  canAdd: false,
+  artist: Artist(
+    id: 'kalinka:$source:artist:$id',
+    name: name,
+    albumCount: albums,
+    looseTrackCount: tracks,
+  ),
+  match: NameMatch(tier: tier, score: tier == MatchTier.exact ? 100 : 60),
+);
 
 BrowseItem _track(
   String source,
@@ -1295,8 +1306,10 @@ void main() {
                   _artist(
                     'localfiles',
                     '$i',
-                    'A long artist name $i',
+                    'A long artist name $i from the library',
                     MatchTier.partial,
+                    albums: i.isOdd ? 3 : null,
+                    tracks: i.isEven ? 4 : null,
                   ),
               ],
             },
@@ -1321,10 +1334,16 @@ void main() {
         );
         expect(artistName.maxLines, 1);
         expect(artistName.overflow, TextOverflow.ellipsis);
+        expect(find.text('4 tracks'), findsWidgets);
         await _capture(tester, key, 'search-artists-grid-${width.toInt()}');
         await tester.tap(find.byTooltip('List view'));
         await tester.pumpAndSettle();
         expect(find.byType(SearchArtistRow), findsWidgets);
+        expect(
+          find.text('Artist · 4 tracks', findRichText: true),
+          findsWidgets,
+        );
+        await _capture(tester, key, 'search-artists-list-${width.toInt()}');
         final before = container.read(listingPresentationProvider);
         tester.view.physicalSize = const Size(1600, 1000);
         await tester.pumpAndSettle();
@@ -1336,6 +1355,7 @@ void main() {
         );
         expect(container.read(listingPresentationProvider), before);
         expect(find.byType(SearchArtistRow), findsWidgets);
+        expect(find.text('4 tracks'), findsWidgets);
         expect(tester.takeException(), isNull);
       },
     );

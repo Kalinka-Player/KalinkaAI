@@ -21,6 +21,15 @@ import '../procedural_album_art.dart';
 /// the genuinely identical logic lives here so the per-type widgets only carry
 /// what actually differs (their layout).
 
+/// Artists with no releases can still have tracks on compilations or singles.
+String artistCountLabel(Artist? artist) {
+  final albums = artist?.albumCount ?? 0;
+  if (albums > 0) return '$albums ${albums == 1 ? 'album' : 'albums'}';
+  final tracks = artist?.looseTrackCount ?? 0;
+  if (tracks > 0) return '$tracks ${tracks == 1 ? 'track' : 'tracks'}';
+  return '';
+}
+
 /// The icon a source names for an item without art, or null for a name
 /// this app does not draw.
 IconData? itemIcon(String? name) => switch (name) {
