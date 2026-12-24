@@ -248,7 +248,7 @@ class _ArtworkGridCardState extends ConsumerState<ArtworkGridCard> {
                                       ? KalinkaColors.accentTint
                                       : null,
                                 ),
-                                maxLines: 2,
+                                maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
                               ),
                               if (showSource || detail.isNotEmpty) ...[

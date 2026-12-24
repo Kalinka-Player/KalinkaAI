@@ -461,13 +461,13 @@ class _TilePlaceholder extends StatelessWidget {
   Widget build(BuildContext context) {
     final width = round ? size : size * shape;
     final scaler = MediaQuery.textScalerOf(context);
-    Widget bar(TextStyle style, double width, double height) => SizedBox(
+    Widget bar(TextStyle style, double width) => SizedBox(
       height: homeAlbumCaptionLine(context, style).height,
       child: Align(
         alignment: AlignmentDirectional.centerStart,
         child: ShimmerBlock(
           width: width,
-          height: scaler.scale(height),
+          height: scaler.scale(style.fontSize!),
           radius: 4,
         ),
       ),
@@ -485,8 +485,8 @@ class _TilePlaceholder extends StatelessWidget {
               radius: round ? size / 2 : 8,
             ),
             const SizedBox(height: _Tile.artGap),
-            bar(_Tile.titleStyle, width * 0.75, 11),
-            bar(_Tile.subtitleStyle, width * 0.5, 9),
+            bar(_Tile.titleStyle, width * 0.75),
+            bar(_Tile.subtitleStyle, width * 0.5),
           ],
         ),
       ),

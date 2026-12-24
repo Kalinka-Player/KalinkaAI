@@ -1222,7 +1222,7 @@ void main() {
                   album: Album(
                     id: '$i',
                     title: i % 3 == 0
-                        ? 'Album $i with a longer title that wraps across lines'
+                        ? 'Album $i with a longer title that needs an ellipsis'
                         : 'Album $i',
                     year: i % 2 == 0 ? 2020 : null,
                   ),
@@ -1316,6 +1316,11 @@ void main() {
         expect(find.byTooltip('List view'), findsOneWidget);
         expect(find.byTooltip('Grid view'), findsNothing);
         expect(find.byType(ArtworkGridCard), findsWidgets);
+        final artistName = tester.widget<Text>(
+          find.textContaining('A long artist name').first,
+        );
+        expect(artistName.maxLines, 1);
+        expect(artistName.overflow, TextOverflow.ellipsis);
         await _capture(tester, key, 'search-artists-grid-${width.toInt()}');
         await tester.tap(find.byTooltip('List view'));
         await tester.pumpAndSettle();
