@@ -4,11 +4,14 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../data_model/data_model.dart';
 import '../../data_model/kalinka_ws_api.dart';
 import '../../providers/app_state_provider.dart';
 import '../../providers/connection_settings_provider.dart';
 import '../../providers/connection_state_provider.dart';
 import '../../providers/kalinka_ws_api_provider.dart';
+import '../../providers/kiosk_provider.dart';
+import '../../providers/kiosk_standby_provider.dart';
 import '../../providers/now_playing_provider.dart';
 import '../../providers/renderer_provider.dart';
 import '../../providers/volume_activity_provider.dart';
@@ -58,6 +61,10 @@ class KioskMediaKeys {
       LogicalKeyboardKey.mediaTrackPrevious =>
         transport.canPrev ? const QueueCommand.prev() : null,
       _ when transport.playPauseDisabled => null,
+      LogicalKeyboardKey.mediaPlay || LogicalKeyboardKey.mediaPlayPause
+          when transport.playerState == PlayerStateType.stopped &&
+              ref.read(kioskActiveProvider) =>
+        ref.read(kioskQueueStartProvider)?.command,
       _ => playPauseCommand(
         transport.playerState,
         exclusive: transport.exclusive,

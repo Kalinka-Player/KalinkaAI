@@ -11,6 +11,7 @@ import '../../providers/display_power_provider.dart';
 import '../../providers/display_settings_provider.dart';
 import '../../providers/kiosk_provider.dart';
 import '../../providers/onboarding_provider.dart';
+import '../../providers/toast_provider.dart';
 import '../../screens/kiosk_screen.dart';
 import '../../utils/display_power.dart';
 import 'kiosk_display_layout.dart';
@@ -305,7 +306,14 @@ class _LocalKioskHostState extends ConsumerState<LocalKioskHost> {
                       child: HeroControllerScope.none(
                         child: Navigator(
                           onGenerateRoute: (_) => MaterialPageRoute<void>(
-                            builder: (_) => const KioskScreen(),
+                            // The app and its toast host are offstage. Keep
+                            // the display's feedback separate from Home.
+                            builder: (_) => ProviderScope(
+                              overrides: [
+                                toastProvider.overrideWith(ToastNotifier.new),
+                              ],
+                              child: const KioskScreen(),
+                            ),
                           ),
                         ),
                       ),
