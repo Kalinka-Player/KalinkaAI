@@ -1,3 +1,7 @@
+import 'dart:async';
+
+import 'package:flutter/gestures.dart' show PointerDeviceKind;
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/misc.dart' show Override;
@@ -7,12 +11,18 @@ import 'package:kalinka/data_model/playqueue_events.dart';
 import 'package:kalinka/providers/app_state_provider.dart';
 import 'package:kalinka/providers/bit_perfect_provider.dart';
 import 'package:kalinka/providers/kalinka_player_api_provider.dart';
+import 'package:kalinka/providers/kiosk_provider.dart';
 import 'package:kalinka/providers/playback_time_provider.dart';
-import 'package:kalinka/widgets/stream_info_dialog.dart';
 import 'package:kalinka/providers/renderer_provider.dart';
 import 'package:kalinka/providers/source_modules_provider.dart';
+import 'package:kalinka/providers/toast_provider.dart';
 import 'package:kalinka/theme/app_theme.dart';
 import 'package:kalinka/widgets/audio_signal_path.dart';
+import 'package:kalinka/widgets/kalinka_button.dart';
+import 'package:kalinka/widgets/kalinka_dialog.dart';
+import 'package:kalinka/widgets/stream_info_dialog.dart';
+
+import 'support/focus.dart';
 
 // The dialog is a debug read-out of /queue/state, so what it must get right is
 // which fields it takes from the state and how it renders a value the server
@@ -756,10 +766,11 @@ void main() {
 
     /// The dialog over a page, as Now Playing opens it; folders it opens
     /// land in [opened].
-    Future<void> openDialog(
+    Future<ProviderContainer> openDialog(
       WidgetTester tester,
       List<Override> overrides, {
       List<BrowseItem>? opened,
+      bool expandDetails = true,
     }) async {
       await tester.pumpWidget(
         ProviderScope(
@@ -768,7 +779,7 @@ void main() {
             home: Scaffold(
               body: Builder(
                 builder: (context) => TextButton(
-                  onPressed: () => showDialog<void>(
+                  onPressed: () => showKalinkaDialog<void>(
                     context: context,
                     builder: (_) => StreamInfoDialog(
                       onOpenItem: (item) => opened?.add(item),
@@ -783,10 +794,139 @@ void main() {
       );
       await tester.tap(find.text('Open'));
       await tester.pumpAndSettle();
-      await tester.ensureVisible(find.text('Stream details'));
-      await tester.tap(find.text('Stream details'));
-      await tester.pumpAndSettle();
+      if (expandDetails) {
+        await tester.ensureVisible(find.text('Stream details'));
+        await tester.tap(find.text('Stream details'));
+        await tester.pumpAndSettle();
+      }
+      return ProviderScope.containerOf(
+        tester.element(find.byType(MaterialApp)),
+      );
     }
+
+    void mockClipboard(
+      WidgetTester tester,
+      Future<void> Function(String) write,
+    ) {
+      final messenger = tester.binding.defaultBinaryMessenger;
+      messenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
+        if (call.method == 'Clipboard.setData') {
+          await write((call.arguments as Map)['text'] as String);
+        }
+        return null;
+      });
+      addTearDown(
+        () => messenger.setMockMethodCallHandler(SystemChannels.platform, null),
+      );
+    }
+
+    testWidgets('Copy includes the path, DSP and collapsed stream details '
+        'and waits for the clipboard', (tester) async {
+      final writes = <String>[];
+      final pending = Completer<void>();
+      mockClipboard(tester, (text) {
+        writes.add(text);
+        return pending.future;
+      });
+      final container = await openDialog(
+        tester,
+        _overrides(
+          _converted()..streamUrl = 'https://cdn.test/42.flac',
+          api: _Api(file: _file),
+          events: const {
+            'clipping': {'clipped_samples': 1200},
+          },
+        ),
+        expandDetails: false,
+      );
+      expect(find.text('FILE'), findsNothing);
+      await tester.tap(find.text('Copy'));
+      await tester.pump();
+      expect(find.text('Signal path'), findsOneWidget);
+      expect(container.read(toastProvider), isEmpty);
+      await tester.tap(find.text('Copy'));
+      expect(writes, hasLength(1));
+      expect(
+        writes.single.split('\n'),
+        containsAllInOrder([
+          'Signal path',
+          'Source: DSD64 2.8 MHz',
+          'Decoded stream: DSD64 · 2.8224 MHz · Stereo',
+          'DSD to PCM: DSD64 to 176.4 kHz, 30 kHz filter [≈ Altered]',
+          'DSD gain: +2.8 dB [≈ Altered]',
+          'Dither: TPDF at 24 bits [≈ Altered]',
+          startsWith('Output: 176.4 kHz'),
+          'DSP latency: 0.3 ms',
+          'Clipped: 1200',
+          '',
+          'Stream details',
+          'Title: Sonata',
+          'Album: Nocturnes · 1899',
+          'ID: kalinka:localfiles:track:42',
+          'Position: 1:23',
+          'Format: DSD64 2.8 MHz',
+          'URL: https://cdn.test/42.flac',
+          'File: $_file',
+        ]),
+      );
+
+      pending.complete();
+      await tester.pumpAndSettle();
+      expect(find.text('Signal path'), findsNothing);
+      expect(
+        container.read(toastProvider).single.message,
+        'Signal path copied',
+      );
+      await tester.pump(const Duration(seconds: 6));
+    });
+
+    testWidgets('a refused copy leaves the dialog open for a keyboard retry', (
+      tester,
+    ) async {
+      var attempts = 0;
+      mockClipboard(tester, (text) async {
+        if (++attempts == 1) throw PlatformException(code: 'copy_fail');
+      });
+      final container = await openDialog(tester, _overrides(_playing()));
+      await tester.tap(find.text('Copy'), kind: PointerDeviceKind.mouse);
+      await tester.pumpAndSettle();
+      expect(container.read(toastProvider).single.isError, isTrue);
+      final copy = find.widgetWithText(KalinkaButton, 'Copy');
+      expect(await tabTo(tester, copy), isTrue);
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.pumpAndSettle();
+      expect(attempts, 2);
+      expect(find.text('Signal path'), findsNothing);
+      expect(container.read(toastProvider).last.isError, isFalse);
+      await tester.pump(const Duration(seconds: 6));
+    });
+
+    testWidgets('kiosk mode hides Copy and keeps Close', (tester) async {
+      final container = await openDialog(tester, _overrides(_playing()));
+      final kiosk = container.read(kioskProvider.notifier);
+      kiosk.enter();
+      await tester.pumpAndSettle();
+      expect(find.text('Copy'), findsNothing);
+      expect(find.text('Close'), findsOneWidget);
+      kiosk.exit();
+      await tester.pumpAndSettle();
+      expect(find.text('Copy'), findsOneWidget);
+    });
+
+    testWidgets('the built-in display also hides Copy while browsing', (
+      tester,
+    ) async {
+      final container = await openDialog(tester, [
+        ..._overrides(_playing()),
+        localDisplayKioskProvider.overrideWithValue(true),
+      ]);
+      container.read(kioskProvider.notifier).exit();
+      await tester.pumpAndSettle();
+      expect(find.text('Copy'), findsNothing);
+      await tester.tap(find.text('Close'));
+      await tester.pumpAndSettle();
+      expect(find.text('Signal path'), findsNothing);
+    });
 
     testWidgets('lists the file among the stream details, and opens its '
         'folder once the dialog closes', (tester) async {

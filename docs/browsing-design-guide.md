@@ -99,6 +99,10 @@ Now Playing. Keep favourites and their pending state scoped to the source.
 
 Tracks, albums and playlists carry a [⋮ menu](../lib/widgets/search_cards/item_menu.dart): last in a row, and beside the name on a grid card. It is a popup menu under the ⋮, right edges aligned, where `kalinkaUsesPopovers` holds, and a bottom sheet otherwise, in three groups split by dividers: Play now, Play next and Add to queue; Go to album, Go to artist, Open folder and Show file path, which opens the File popup Now Playing uses; then the favourite and Add to collection. Offer only what the item supports: album and artist links whose source has catalogues, a file only where the track has a `filePath`, and never the album or folder page the row is already on. In a list the ⋮ ends at the tile's right edge. An album, playlist or collection row adds a play button once the row is wide enough for a track's Album column; a narrower one leaves playing to the menu. Play now on a track row plays as tapping the row does. While items are being picked, a track row drops the controls after its time and their room, and the TIME heading moves with it. Everything a tap would pick then carries a [selection mark](../lib/widgets/search_cards/selection_mark.dart) on its cover, or in place of its number on an album page: an empty circle, then a check.
 
+In Now Playing, **Copy** in the [Signal path dialog](../lib/widgets/stream_info_dialog.dart)
+includes every stage, DSP reading and stream detail, even when **Stream details** is collapsed.
+Hide **Copy** in kiosk mode and on the streamer's built-in display.
+
 Now Playing shows the playing track's file as the **File** row of Stream details in its Signal path, asking the server for the path when the queued copy has none. The row opens the [file popup](../lib/widgets/track_file_sheet.dart), which copies the path and opens `folderId` as a visit.
 
 On pull-to-refresh, retain visible content until the replacement succeeds. Restart paging at

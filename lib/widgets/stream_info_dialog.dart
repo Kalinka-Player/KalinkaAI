@@ -1,10 +1,10 @@
 import 'package:material_ui/material_ui.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../data_model/data_model.dart';
 import '../providers/app_state_provider.dart';
 import '../providers/bit_perfect_provider.dart';
+import '../providers/kiosk_provider.dart';
 import '../providers/playback_time_provider.dart';
 import '../providers/renderer_provider.dart';
 import '../providers/search_session_provider.dart';
@@ -13,6 +13,7 @@ import '../providers/toast_provider.dart';
 import '../providers/track_file_provider.dart';
 import '../theme/app_theme.dart';
 import '../utils/click_cursor.dart';
+import '../utils/copy_text.dart';
 import '../utils/playback_utils.dart';
 import 'audio_signal_path.dart';
 import 'dsp_readout.dart';
@@ -121,18 +122,25 @@ String _stream(
 
 /// Technical read-out of the stream now playing, for when what comes out of
 /// the speakers needs explaining. Show via [showKalinkaDialog].
-class StreamInfoDialog extends ConsumerWidget {
+class StreamInfoDialog extends ConsumerStatefulWidget {
   /// Opens the folder of the playing track's file, once the dialog has
   /// closed. Without it the folder opens in browsing.
   final ValueChanged<BrowseItem>? onOpenItem;
 
   const StreamInfoDialog({super.key, this.onOpenItem});
 
+  @override
+  ConsumerState<StreamInfoDialog> createState() => _StreamInfoDialogState();
+}
+
+class _StreamInfoDialogState extends ConsumerState<StreamInfoDialog> {
   /// Past this the fields scroll rather than growing the card.
   static const double _maxFieldsHeight = 440;
 
+  bool _copying = false;
+
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  Widget build(BuildContext context) {
     final state = ref.watch(playerStateProvider);
     final bitPerfect = ref.watch(bitPerfectProvider);
     final fields = streamInfoFields(
@@ -175,6 +183,10 @@ class StreamInfoDialog extends ConsumerWidget {
         ? current
         : ref.watch(freshTrackProvider(current.id)).value;
     final file = fileTrack?.filePath;
+    final canCopy =
+        fields.isNotEmpty &&
+        !ref.watch(localDisplayKioskProvider) &&
+        !ref.watch(kioskActiveProvider);
 
     return KalinkaDialog(
       side: KalinkaDialogSide.player,
@@ -198,33 +210,16 @@ class StreamInfoDialog extends ConsumerWidget {
                   : _FieldRow((
                       label: 'File',
                       value: file,
-                    ), onTap: () => _showFile(context, ref, fileTrack!)),
+                    ), onTap: () => _showFile(fileTrack!)),
             ),
       actions: [
-        if (fields.isNotEmpty)
+        if (canCopy)
           KalinkaButton(
             label: 'Copy',
             variant: KalinkaButtonVariant.neutral,
             fullWidth: true,
-            onTap: () {
-              // Captured before the pop: the dialog's ref goes with it.
-              final toast = ref.read(toastProvider.notifier);
-              Clipboard.setData(
-                ClipboardData(
-                  text: [
-                    for (final stage in stages)
-                      '${stage.label}: ${stage.detail}',
-                    for (final reading in readings)
-                      '${reading.label}: ${reading.value}',
-                    for (final field in fields)
-                      '${field.label}: ${field.value}',
-                    if (file != null) 'File: $file',
-                  ].join('\n'),
-                ),
-              );
-              Navigator.pop(context);
-              toast.show('Signal path copied', inPanel: true);
-            },
+            enabled: !_copying,
+            onTap: () => _copy(stages, readings, fields, file),
           ),
         KalinkaButton(
           label: 'Close',
@@ -235,16 +230,53 @@ class StreamInfoDialog extends ConsumerWidget {
     );
   }
 
-  /// The file's popup over the dialog; a folder chosen there closes both.
-  Future<void> _showFile(
-    BuildContext context,
-    WidgetRef ref,
-    Track track,
+  Future<void> _copy(
+    List<SignalStage> stages,
+    List<DspReading> readings,
+    List<StreamInfoField> fields,
+    String? file,
   ) async {
+    if (_copying) return;
+    setState(() => _copying = true);
+    final text = [
+      if (stages.isNotEmpty) ...[
+        'Signal path',
+        for (final stage in stages)
+          [
+            stage.label,
+            if (stage.detail.isNotEmpty) ': ${stage.detail}',
+            if (stage.bitPerfect case final kept?) ' [${stepMarkText(kept)}]',
+          ].join(),
+        for (final reading in readings) '${reading.label}: ${reading.value}',
+        '',
+      ],
+      'Stream details',
+      for (final field in fields) '${field.label}: ${field.value}',
+      if (file != null) 'File: $file',
+    ].join('\n');
+
+    final toast = ref.read(toastProvider.notifier);
+    try {
+      await copyText(text);
+    } catch (_) {
+      if (!mounted) return;
+      toast.show("Couldn't copy the signal path", isError: true, inPanel: true);
+      return;
+    } finally {
+      if (mounted) setState(() => _copying = false);
+    }
+    if (!mounted || ModalRoute.isCurrentOf(context) != true) return;
+    Navigator.pop(context);
+    toast.show('Signal path copied', inPanel: true);
+  }
+
+  /// The file's popup over the dialog; a folder chosen there closes both.
+  Future<void> _showFile(Track track) async {
     final open =
-        onOpenItem ?? ref.read(searchSessionProvider.notifier).openBrowseItem;
+        widget.onOpenItem ??
+        ref.read(searchSessionProvider.notifier).openBrowseItem;
     final folder = await showTrackFile(context, track, inPanel: true);
-    if (folder == null || !context.mounted) return;
+    if (folder == null || !mounted) return;
     Navigator.pop(context);
     open(folder);
   }

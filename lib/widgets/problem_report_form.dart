@@ -1,5 +1,4 @@
 import 'package:material_ui/material_ui.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:url_launcher/url_launcher.dart';
 
@@ -10,6 +9,7 @@ import '../providers/connection_state_provider.dart';
 import '../providers/playback_failure_provider.dart';
 import '../providers/problem_report_provider.dart';
 import '../theme/app_theme.dart';
+import '../utils/copy_text.dart';
 import 'configuration_appearance.dart';
 import 'configuration_page.dart';
 import 'kalinka_button.dart';
@@ -367,7 +367,7 @@ class _ReviewState extends State<_Review> {
     if (_busy) return;
     setState(() => _busy = true);
     try {
-      await Clipboard.setData(ClipboardData(text: widget.report.text));
+      await copyText(widget.report.text);
       _status = 'Report copied.';
     } catch (_) {
       _status =
