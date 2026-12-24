@@ -20,7 +20,7 @@ The description must show the change was tested on the device the issue is about
 
 ## Sending a change
 
-Use Flutter **3.50.3** (Dart **3.14**) to match CI, and the checked-in Gradle wrapper for Android builds. The code must also keep compiling on Flutter 3.47.9, which still builds the on-device display (kiosk) package; CI analyzes on both.
+Use Flutter **3.50.3** (Dart **3.14**) to match CI, and the checked-in Gradle wrapper for Android builds.
 
 Fork the repository, create a feature branch, and open a pull request describing what changed and why. Run `flutter analyze` and `flutter test` for the area you touched; note that the repository is not `dart format` clean as a whole, so format only the code you actually changed rather than reformatting whole files.
 
@@ -45,9 +45,30 @@ Omit the flag on your next run to use live update checks.
 
 [Android Home preview](docs/images/controller-update-android.png) · [Server-managed Home preview](docs/images/streamer-update-indicator.png)
 
+## The on-device display
+
+`scripts/build_kiosk_deb.sh` builds the kiosk package for 64-bit Raspberry Pis on an x64 Linux host. It needs no tool beyond Flutter: `scripts/build_flutterpi_bundle.sh` compiles the app with ordinary `flutter` commands and the [engine builds for flutter-pi](https://github.com/ardera/flutter-ci/releases), which it checks against `scripts/flutterpi.sha256`. After a Flutter upgrade, run it once; it prints the checksums to verify and add.
+
+To measure performance on a Pi, build a profile package, copy it to the Pi and install it there with `sudo apt install ./<file>.deb`. It replaces the installed kiosk and uses the same settings.
+
+```sh
+scripts/build_kiosk_deb.sh --profile
+```
+
+Then open a tunnel, and read the address of the VM service from the log:
+
+```sh
+ssh -L 8181:127.0.0.1:8181 <pi>
+journalctl -u kalinka-kiosk | grep 'VM service' | tail -1
+```
+
+Pass that address to `dart devtools` on your computer. When you are done, reinstall the release package with `sudo apt install --allow-downgrades ./kalinka-kiosk_<version>_arm64.deb`.
+
+`--cpu=pi4-64` or `--cpu=pi5-64` uses an engine tuned for that model. Releases use the generic one, which runs on the Pi 3, 4 and 5.
+
 ## CI and merging
 
-The Tests workflow runs `flutter analyze` and the full `flutter test` suite on each pull request's test merge with its base branch, on merge-queue commits, and on every push to `main`. Keep the checkout on the event's commit, not just the PR head: independently passing changes can fail when combined. Only superseded PR runs are cancelled; each push to `main` keeps its own run.
+The Tests workflow runs `flutter analyze`, a kiosk build and the full `flutter test` suite on each pull request's test merge with its base branch, on merge-queue commits, and on every push to `main`. Keep the checkout on the event's commit, not just the PR head: independently passing changes can fail when combined. Only superseded PR runs are cancelled; each push to `main` keeps its own run.
 
 The `main` ruleset must require **Analyze** and **Unit and widget tests**, with **Require branches to be up to date before merging** enabled. After another PR merges, update the next branch and wait for fresh checks before merging it. Old green checks cannot establish that it works with the new base. If using a merge queue, the workflow's `merge_group` trigger runs the same checks on the queued combination. Do not bypass these checks for routine merges.
 
