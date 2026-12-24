@@ -3,7 +3,7 @@ import 'package:flutter/widgets.dart';
 import '../../providers/settings_binding.dart';
 
 export '../../providers/settings_binding.dart'
-    show EnumOptionSource, SettingsBinding;
+    show ActiveFields, EnumOptionSource, SettingsBinding;
 
 /// Supplies the [SettingsBinding] the schema widgets below it render against.
 ///

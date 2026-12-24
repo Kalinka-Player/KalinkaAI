@@ -8,6 +8,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'package:kalinka/data_model/settings_destination.dart';
 import 'package:kalinka/data_model/data_model.dart'
     show
         RendererInfo,
@@ -1375,6 +1376,108 @@ void main() {
       await tester.pumpAndSettle();
     }
 
+    testWidgets('the transcoder comes right before All output settings', (
+      tester,
+    ) async {
+      await tester.binding.setSurfaceSize(const Size(1200, 800));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      final config = jsonDecode(_configPayload);
+      (config['sections'] as List).add({
+        'path': 'core.transcoder',
+        'title': 'Transcoder',
+        'fields': [
+          {
+            'path': 'core.transcoder.mode',
+            'title': 'Transcoder',
+            'type': 'enum',
+            'value': 'automatic',
+            'options': [
+              {'value': 'automatic', 'label': 'Automatic'},
+            ],
+          },
+        ],
+      });
+      await tester.pumpWidget(wrap(_FakeApi(payload: jsonEncode(config))));
+      await tester.pumpAndSettle();
+
+      final pages = tester
+          .widgetList(
+            find.byWidgetPredicate(
+              (w) => switch (w.key) {
+                ValueKey<String>(:final value) => value.startsWith(
+                  'settings-nav-',
+                ),
+                _ => false,
+              },
+            ),
+          )
+          .map((w) => (w.key! as ValueKey<String>).value)
+          .toList();
+      final transcoder = pages.indexOf('settings-nav-renderer-core.transcoder');
+      expect(transcoder, isNonNegative);
+      expect(pages[transcoder + 1], 'settings-nav-${outputExpertPage.id}');
+    });
+
+    testWidgets('a DSD step the transcoder did opens its page', (tester) async {
+      await tester.binding.setSurfaceSize(const Size(1200, 800));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      final config = jsonDecode(_configPayload);
+      (config['sections'] as List).add({
+        'path': 'core.transcoder',
+        'title': 'Transcoder',
+        'fields': [
+          {
+            'path': 'core.transcoder.mode',
+            'title': 'Transcoder',
+            'type': 'enum',
+            'value': 'enabled',
+            'options': [
+              {'value': 'enabled', 'label': 'Enabled'},
+            ],
+          },
+        ],
+      });
+      final track = homeTrack('kalinka:localfiles:track:1');
+      final queue = SettableQueue(
+        PlayQueueState(
+          currentRendererId: rendererId,
+          playbackState: PlaybackState(
+            state: PlayerStateType.playing,
+            currentTrack: track,
+            mimeType: 'audio/flac',
+            audioInfo: AudioInfo(
+              sampleFormat: 'DSD',
+              sampleRate: 2822400,
+              channels: 2,
+              bitsPerSample: 1,
+              output: OutputInfo(
+                sampleFormat: 'PCM24_LE',
+                sampleRate: 176400,
+                bitsPerSample: 24,
+                channels: 2,
+                signalPath: const SignalPath(
+                  steps: [SignalStep(kind: 'dsd_to_pcm', name: 'DSD to PCM')],
+                ),
+              ),
+            ),
+          ),
+          trackList: [track],
+          playbackMode: PlayQueueState.empty.playbackMode,
+          seq: 1,
+        ),
+      );
+      await pumpChain(tester, queue, _FakeApi(payload: jsonEncode(config)));
+      final diagram = find.byType(PlaybackChainDiagram);
+      if (diagram.evaluate().isEmpty) {
+        await tester.tap(find.text('Signal path'));
+        await tester.pumpAndSettle();
+      }
+
+      tester.widget<PlaybackChainDiagram>(diagram).shortcutFor('dsd_to_pcm')!();
+      await tester.pumpAndSettle();
+      expect(find.widgetWithText(SettingsTopBar, 'Transcoder'), findsOneWidget);
+    });
+
     testWidgets('all output settings stay under Audio output', (tester) async {
       await tester.binding.setSurfaceSize(const Size(1200, 800));
       addTearDown(() => tester.binding.setSurfaceSize(null));
@@ -2494,10 +2597,7 @@ void main() {
       await openSection(tester, 'Room EQ');
       await choose(tester, 'Off', 'Test filter');
       expect(api.writes, isEmpty);
-      expect(
-        findTooltip('Apply 1 change, playback will stop'),
-        findsOneWidget,
-      );
+      expect(findTooltip('Apply 1 change, playback will stop'), findsOneWidget);
     });
 
     testWidgets(
@@ -2583,10 +2683,7 @@ void main() {
       await tester.tap(find.text('HiFiBerry Digi+ Pro'));
       await tester.pumpAndSettle();
 
-      expect(
-        findTooltip('Apply 1 change, playback will stop'),
-        findsOneWidget,
-      );
+      expect(findTooltip('Apply 1 change, playback will stop'), findsOneWidget);
 
       await tester.tap(_apply);
       await tester.pumpAndSettle();

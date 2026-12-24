@@ -233,6 +233,21 @@ enum Apply {
   };
 }
 
+/// Limits a field to when the one at [path] has one of [values].
+class ActiveWhen {
+  final String path;
+  final List<String> values;
+
+  const ActiveWhen(this.path, this.values);
+
+  static ActiveWhen? fromJson(Object? raw) {
+    if (raw is! Map) return null;
+    final path = raw['path'], values = raw['values'];
+    if (path is! String || values is! List) return null;
+    return ActiveWhen(path, [for (final v in values) v.toString()]);
+  }
+}
+
 class FieldSpec {
   /// A one-shot action consumed on save, without restarting the server.
   final bool applyImmediately;
@@ -260,6 +275,9 @@ class FieldSpec {
   final List<String>? enumValues;
   final Constraints? constraints;
 
+  /// Null when the field always has an effect.
+  final ActiveWhen? activeWhen;
+
   /// Opens a group of its own, under this title, where a page lays its
   /// settings out in groups.
   final String? heading;
@@ -281,6 +299,7 @@ class FieldSpec {
     this.apply,
     this.enumValues,
     this.constraints,
+    this.activeWhen,
     this.heading,
   });
 

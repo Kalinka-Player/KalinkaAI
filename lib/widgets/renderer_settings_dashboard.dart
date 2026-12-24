@@ -80,6 +80,9 @@ class _RendererSettingsDashboardState
     extends ConsumerState<RendererSettingsDashboard> {
   final _targets = <String, GlobalKey<SettingsJumpTargetState>>{};
 
+  static const _transcoderSection = 'core.transcoder';
+  static const _dsdConversionStages = {'dsd_to_pcm', 'dsd_gain'};
+
   static const _stageFields = <String, List<String>>{
     'output': ['output.device', 'output.driver'],
     'software_volume': ['output.volume_mode'],
@@ -156,6 +159,10 @@ class _RendererSettingsDashboardState
           context,
           OpenSpeakerRouting(crossover: kind == speakerCrossoverStage),
         );
+      }
+      if (_dsdConversionStages.contains(kind) &&
+          state.values['$_transcoderSection.mode'] == 'enabled') {
+        return () => widget.onSection(_transcoderSection);
       }
       final section = switch (kind) {
         'peq'

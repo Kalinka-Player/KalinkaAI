@@ -25,7 +25,7 @@ class SettingsRow extends StatelessWidget {
   final String? sublabel;
   final String? helpDetails;
   final bool isStaged;
-  final Widget control;
+  final Widget _control;
   final bool isVertical;
 
   /// Set the control beside the description, stacking them in compact panes.
@@ -50,6 +50,9 @@ class SettingsRow extends StatelessWidget {
   final double gutter;
   final EdgeInsetsGeometry? contentPadding;
 
+  /// False greys the row out and locks the control; its help still opens.
+  final bool enabled;
+
   const SettingsRow({
     super.key,
     required this.label,
@@ -57,7 +60,7 @@ class SettingsRow extends StatelessWidget {
     this.sublabel,
     this.helpDetails,
     this.isStaged = false,
-    required this.control,
+    required this._control,
     this.isVertical = false,
     this.splitColumns = false,
     this.compactControl = false,
@@ -66,7 +69,20 @@ class SettingsRow extends StatelessWidget {
     this.status,
     this.gutter = kSettingsGutter,
     this.contentPadding,
+    this.enabled = true,
   });
+
+  // Always wrapped: adding wrappers later would remount the control.
+  Widget get control => Semantics(
+    enabled: enabled ? null : false,
+    child: ExcludeFocus(
+      excluding: !enabled,
+      child: IgnorePointer(
+        ignoring: !enabled,
+        child: Opacity(opacity: enabled ? 1 : 0.4, child: _control),
+      ),
+    ),
+  );
 
   @override
   Widget build(BuildContext context) {
@@ -200,7 +216,14 @@ class SettingsRow extends StatelessWidget {
             runSpacing: 2,
             crossAxisAlignment: WrapCrossAlignment.center,
             children: [
-              Text(label, style: KalinkaTextStyles.trayRowLabel),
+              Text(
+                label,
+                style: enabled
+                    ? KalinkaTextStyles.trayRowLabel
+                    : KalinkaTextStyles.trayRowLabel.copyWith(
+                        color: KalinkaColors.textMuted,
+                      ),
+              ),
               if (helpDetails?.trim().isNotEmpty ?? false)
                 SettingsHelpButton(label: label, details: helpDetails!),
               if (isStaged && ConfigurationAppearance.active(context))

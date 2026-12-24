@@ -8,6 +8,8 @@
 // Values are text on the wire in both directions, as they are in the
 // renderer's native config; [RendererConfigField.type] says how to read them.
 
+import 'presentation_schema.dart' show ActiveWhen;
+
 /// How a renderer field's value should be interpreted.
 enum RendererFieldType {
   string,
@@ -211,6 +213,7 @@ class RendererConfigField {
   /// Shown beside the value, e.g. `ms`. Empty when the number stands alone.
   final String unit;
   final RendererFieldWidget widget;
+  final ActiveWhen? activeWhen;
 
   const RendererConfigField({
     required this.path,
@@ -230,6 +233,7 @@ class RendererConfigField {
     this.range,
     this.unit = '',
     this.widget = RendererFieldWidget.unspecified,
+    this.activeWhen,
   });
 
   factory RendererConfigField.fromJson(Map<String, dynamic> j) =>
@@ -256,6 +260,7 @@ class RendererConfigField {
         range: RendererFieldRange.fromJson(j['range']),
         unit: (j['unit'] ?? '') as String,
         widget: RendererFieldWidget.fromName(j['widget'] as String?),
+        activeWhen: ActiveWhen.fromJson(j['active_when']),
       );
 }
 

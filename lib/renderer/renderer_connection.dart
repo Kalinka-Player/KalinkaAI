@@ -14,9 +14,6 @@ final _logger = Logger();
 
 const _protocolVersion = 2;
 
-/// Nothing is configurable in the browser, so the empty schema never changes.
-const _configVersion = '1';
-
 enum RendererDisconnectKind { retryable, terminal }
 
 class RendererConnection {
@@ -26,6 +23,8 @@ class RendererConnection {
   final void Function(RendererDisconnectKind kind)? _onDisconnected;
   late final StreamSubscription<dynamic> _incomingSub;
   late final StreamSubscription<RendererOutbound> _engineSub;
+  late final StreamSubscription<void> _capabilitiesSub;
+  late pb.Capabilities _statedCapabilities;
 
   int _outId = 0;
   String _serverId = '';
@@ -41,7 +40,11 @@ class RendererConnection {
     this._onWelcomed,
     this._onDisconnected,
   }) : _engine = engine {
+    _statedCapabilities = engine.capabilities;
     _engineSub = engine.messages.listen(_dispatchOutbound);
+    _capabilitiesSub = engine.capabilitiesChanged.listen(
+      (_) => _restateCapabilities(),
+    );
     _incomingSub = incoming.listen(
       _onFrame,
       onError: (Object e) {
@@ -62,7 +65,7 @@ class RendererConnection {
           ..softwareVersion = identity.softwareVersion
           ..kind = pb.RendererKind.RENDERER_KIND_WEB
           ..platform = (pb.Platform()..os = identity.os)
-          ..capabilities = engine.capabilities
+          ..capabilities = _statedCapabilities
           ..activeSessionId = engine.activeSessionId
           ..sessionOwnerServerId = engine.sessionOwnerServerId),
     );
@@ -95,6 +98,7 @@ class RendererConnection {
     _engine.detachConnection(this);
     _incomingSub.cancel();
     _engineSub.cancel();
+    _capabilitiesSub.cancel();
     if (kind != null && !_disconnectNotified) {
       _disconnectNotified = true;
       _onDisconnected?.call(kind);
@@ -104,6 +108,46 @@ class RendererConnection {
   void _dispatchOutbound(RendererOutbound outbound) {
     if (identical(outbound.connection, this)) _dispatch(outbound.envelope);
   }
+
+  void _restateCapabilities() {
+    final current = _engine.capabilities;
+    if (!_welcomed || current == _statedCapabilities) return;
+    _statedCapabilities = current;
+    _dispatch(
+      pb.Envelope()
+        ..capabilitiesChanged = pb.CapabilitiesChanged(capabilities: current),
+    );
+  }
+
+  /// The browser has no settings, only the rate it plays at to show.
+  pb.ConfigSnapshot get _config {
+    final rate = _engine.capabilities.outputRatesHz.firstOrNull;
+    return pb.ConfigSnapshot(
+      configVersion: _configVersion,
+      sections: [
+        if (rate != null)
+          pb.ConfigSection(
+            path: 'output',
+            title: 'Output',
+            fields: [
+              pb.ConfigField(
+                path: 'output.sample_rate',
+                title: 'Sample rate',
+                type: pb.ConfigFieldType.CONFIG_FIELD_TYPE_STRING,
+                value: '${_kHz(rate)} kHz, set by the system',
+                readOnly: true,
+                importance: pb.ConfigImportance.CONFIG_IMPORTANCE_SIMPLE,
+              ),
+            ],
+          ),
+      ],
+    );
+  }
+
+  String get _configVersion => '${_engine.capabilities.outputRatesHz}';
+
+  static String _kHz(int rate) =>
+      (rate / 1000).toString().replaceFirst(RegExp(r'\.0$'), '');
 
   /// Stamp the per-connection message id and put [envelope] on the wire.
   void _dispatch(pb.Envelope envelope) {
@@ -153,6 +197,7 @@ class RendererConnection {
         _welcomed = true;
         _serverId = envelope.welcome.serverId;
         _engine.attachConnection(this, _serverId);
+        _restateCapabilities();
         _onWelcomed?.call();
       case pb.Envelope_Payload.sessionOpen:
         final open = envelope.sessionOpen;
@@ -179,7 +224,7 @@ class RendererConnection {
         _dispatch(
           pb.Envelope()
             ..inReplyTo = envelope.messageId
-            ..configSnapshot = pb.ConfigSnapshot(configVersion: _configVersion),
+            ..configSnapshot = _config,
         );
       case pb.Envelope_Payload.configUpdate:
         final result = pb.ConfigResult(

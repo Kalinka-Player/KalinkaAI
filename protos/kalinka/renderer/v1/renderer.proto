@@ -12,6 +12,8 @@ syntax = "proto3";
 
 package kalinka.renderer.v1;
 
+import "kalinka/audio/v1/audio.proto";
+
 option optimize_for = LITE_RUNTIME;
 
 message Envelope {
@@ -133,45 +135,10 @@ message Platform {
 // VolumeState so the Core's existing accessors keep working unchanged.
 // ============================================================================
 
-message AudioFormat {
-  uint32 sample_rate_hz = 1;
-  uint32 channels = 2;
-  uint32 bits_per_sample = 3;
-  string sample_format = 4;  // sampleFormatToString(), e.g. "S24_LE"
-
-  reserved 5, 6, 7;
-  reserved "stream_kind", "stream_size_units", "duration_ms";
-}
-
 // The output side of playback: what the device runs at, and how it is held.
 message DeviceInfo {
-  AudioFormat format = 1;
+  kalinka.audio.v1.AudioFormat format = 1;
   DeviceAccess access = 2;
-}
-
-// One step the renderer takes the decoded samples through on their way to the
-// device.
-message SignalStep {
-  // Stable, for a client to key on: "dsd_to_pcm", "dsd_gain", "dither".
-  string kind = 1;
-  // For a listener: "DSD to PCM".
-  string name = 2;
-  // How it is set, for a listener: "DSD64 to 176.4 kHz, 30 kHz filter".
-  string summary = 3;
-  // Every sample leaves the step with the value it came in with, at most
-  // zero-padded into a wider integer container. Unset means it alters them,
-  // as every step from a renderer older than the field does.
-  bool bit_perfect = 4;
-}
-
-// What the renderer does to the samples between the decoder and the device, in
-// order: every format change and every computation, the software volume
-// included. A path whose steps are all bit_perfect reaches the device as
-// decoded.
-message SignalPath {
-  repeated SignalStep steps = 1;
-  // Audio the processing holds back ahead of what is heard, in milliseconds.
-  double latency_ms = 2;
 }
 
 // Something that happened during playback, sent as it happens. Unlike
@@ -218,13 +185,6 @@ message Clipping {
   uint64 clipped_samples = 1;
 }
 
-// A track in a seekable image. Both boundaries count decoded sample frames.
-message FrameRange {
-  uint64 start_frame = 1;
-  uint64 end_frame = 2;  // exclusive
-  uint32 sample_rate_hz = 3;
-}
-
 message Source {
   string uri = 1;           // http(s)://, file://
   string mime_type = 2;     // "audio/flac", "audio/mpeg"
@@ -233,7 +193,7 @@ message Source {
   uint64 start_offset_ms = 4;
   // Only for formats advertising frame_ranges. Seeks, positions and duration
   // are relative to the track, including when resuming partway through it.
-  FrameRange frame_range = 5;
+  kalinka.audio.v1.FrameRange frame_range = 5;
 }
 
 message VolumeState {
@@ -256,7 +216,7 @@ message ErrorInfo {
 message StateSnapshot {
   PlaybackState playback_state = 1;
   optional Source current_source = 2;
-  optional AudioFormat format = 3;
+  optional kalinka.audio.v1.AudioFormat format = 3;
 
   // Advanced to send time by the renderer. The native StreamState.timestamp is
   // a steady_clock value local to the renderer process and is not on the wire.
@@ -280,7 +240,7 @@ message StateSnapshot {
   optional uint64 duration_ms = 14;
 
   // See PlaybackStateChanged.signal_path.
-  optional SignalPath signal_path = 15;
+  optional kalinka.audio.v1.SignalPath signal_path = 15;
 
   reserved 8;   // output_devices; the list is configuration
   reserved 12;  // ownership; superseded by playback sessions (design §3.3)
@@ -334,6 +294,11 @@ message Capabilities {
   // names no card, as ALSA's "default" or PipeWire's does, and from a renderer
   // that predates it.
   OutputDevice output_device = 7;
+  // PCM rates played without resampling. Empty when unknown, as behind a sound
+  // server.
+  repeated uint32 output_rates_hz = 8;
+  // PCM rates taken, resampled on the way out or not. Empty when unknown.
+  repeated uint32 accepted_rates_hz = 9;
 }
 
 // A sound card, and whether it is there: a USB DAC switched off or unplugged
@@ -558,7 +523,7 @@ message PlaybackStateChanged {
   // What the renderer decoded out of the stream. Restated every time, so a
   // Core replaces rather than merges: absent means nothing is decoded, never
   // that the format is unchanged.
-  optional AudioFormat format = 7;
+  optional kalinka.audio.v1.AudioFormat format = 7;
 
   // The output side, against `format` above for what the decoder produced.
   // Answering "is this bit-perfect" takes both of them and the volume state;
@@ -571,7 +536,8 @@ message PlaybackStateChanged {
   optional uint64 duration_ms = 9;
 
   // Set only on a STOPPED without a source_token: a setting that rebuilt the
-  // audio graph stopped a source it was playing, preparing or paused on. The
+  // audio graph, or moved the volume to another stage than fixed output,
+  // stopped a source it was playing, preparing or paused on. The
   // session carries on, so a Core may play the source again; if the new graph
   // could not be built, that play tries once more and otherwise reports the
   // output unavailable. A Core that ignores it sees the plain stop older
@@ -586,7 +552,7 @@ message PlaybackStateChanged {
   // What was done to the decoded samples on the way to `device_info`. Absent
   // when they reach the device as decoded, the volume aside. Restated, as
   // `format` is, whenever it changes.
-  optional SignalPath signal_path = 13;
+  optional kalinka.audio.v1.SignalPath signal_path = 13;
 }
 
 // Emitted on AudioGraphNodeState::SOURCE_CHANGED — the gapless crossover.

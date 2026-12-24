@@ -93,6 +93,9 @@ sections. Give each control one owner so plugin enable switches and status views
 
 ## Device-specific checks
 
+- **Transcoder.** An output's `core.transcoder` section is a subpage above All output
+  settings. Grey out a field whose `active_when` is not met, going by staged edits, and keep
+  its (i) usable.
 - **Audio output.** Keep renderer selection in the
   [dashboard](../lib/widgets/renderer_settings_dashboard.dart). Subpages show the renderer
   read-only because available pages vary. Start the [signal path](../lib/widgets/playback_chain_diagram.dart)

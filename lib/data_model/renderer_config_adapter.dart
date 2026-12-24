@@ -188,6 +188,7 @@ FieldSpec _toFieldSpec(RendererConfigField field) {
       RendererFieldImportance.simple => Importance.simple,
     },
     constraints: _constraintsFor(field),
+    activeWhen: field.activeWhen,
   );
 }
 

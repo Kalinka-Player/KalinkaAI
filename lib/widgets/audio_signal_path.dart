@@ -62,6 +62,7 @@ const _rateKeepingSteps = {
   'integer',
   'zero_padding',
   'repack',
+  'encode',
 };
 
 // Accept only identified PCM formats. A PCM-width carrier may contain DoP.
@@ -161,6 +162,7 @@ List<SignalStage> signalStages(
             'preamp' => Icons.volume_up_outlined,
             'volume' => Icons.volume_down_outlined,
             'dither' => Icons.grain_rounded,
+            'encode' => Icons.compress_rounded,
             'channels' => Icons.call_split_rounded,
             'float' ||
             'integer' ||

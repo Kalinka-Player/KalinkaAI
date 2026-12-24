@@ -394,6 +394,7 @@ class _ExpertRow extends StatelessWidget {
       sublabel: field.help?.isNotEmpty == true ? field.help : null,
       helpDetails: field.helpDetails,
       isStaged: binding.isStaged(field.path),
+      enabled: binding.isActive(field),
       issues: binding.issuesFor(field.path),
       splitColumns: true,
       compactControl: toggle,

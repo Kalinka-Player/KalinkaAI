@@ -34,6 +34,7 @@ const _steps = {
   'repack',
   'dsd_to_pcm',
   'resample',
+  'encode',
 };
 const _codecs = {
   'PCM',

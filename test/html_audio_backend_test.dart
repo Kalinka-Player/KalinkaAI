@@ -2,10 +2,13 @@
 library;
 
 import 'dart:async';
+import 'dart:js_interop';
+import 'dart:js_interop_unsafe';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kalinka/renderer/html_audio_backend.dart';
 import 'package:kalinka/renderer/renderer_backend.dart';
+import 'package:web/web.dart' as web;
 
 // Zero-length WAV used for interrupted-load tests.
 const _silence =
@@ -48,6 +51,27 @@ void main() {
     expect(formats['audio/flac']!.frameRanges, isTrue);
     expect(formats['audio/wav']!.frameRanges, isTrue);
     expect(formats['audio/mp4']!.frameRanges, isFalse);
+  });
+
+  test('the output rate is the one the browser plays at', () async {
+    expect(backend.mixRateHz, inInclusiveRange(8000, 768000));
+    backend.refreshMixRate();
+    await Future<void>.delayed(Duration.zero);
+    expect(events.whereType<BackendMixRateChanged>(), isEmpty);
+  });
+
+  test('coming back to the window asks for the rate again', () async {
+    final contexts = globalContext['AudioContext'];
+    addTearDown(() => globalContext['AudioContext'] = contexts);
+    globalContext.callMethod(
+      'eval'.toJS,
+      'AudioContext = class { sampleRate = 16000; close() { return Promise.resolve(); } }'
+          .toJS,
+    );
+    web.window.dispatchEvent(web.Event('focus'));
+    await Future<void>.delayed(Duration.zero);
+    expect(events.whereType<BackendMixRateChanged>(), hasLength(1));
+    expect(backend.mixRateHz, 16000);
   });
 
   test('a range on a DSD source cannot start the entire disc', () async {

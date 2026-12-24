@@ -6,6 +6,8 @@ import 'package:fake_async/fake_async.dart';
 import 'package:fixnum/fixnum.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:kalinka/generated/kalinka/audio/v1/audio.pb.dart'
+    show FrameRange;
 import 'package:kalinka/generated/kalinka/renderer/v1/renderer.pb.dart' as pb;
 import 'package:kalinka/providers/connection_settings_provider.dart';
 import 'package:kalinka/providers/connection_state_provider.dart';
@@ -31,6 +33,16 @@ class FakeBackend implements RendererAudioBackend {
 
   @override
   List<PlayableContainer> formats = const [];
+
+  int? _mixRateHz;
+
+  @override
+  int? get mixRateHz => _mixRateHz;
+
+  set mixRateHz(int? rate) {
+    _mixRateHz = rate;
+    _events.add(const BackendMixRateChanged());
+  }
 
   @override
   int positionMs = 0;
@@ -262,6 +274,26 @@ void main() {
     expect(capabilities.levels, isFalse);
   });
 
+  test('the output rate is stated, shown and restated when it changes', () {
+    final h = Harness();
+    h.backend.mixRateHz = 48000;
+    expect(h.sent.where((e) => e.hasCapabilitiesChanged()), isEmpty);
+
+    h.welcome();
+    expect(h.last.capabilitiesChanged.capabilities.outputRatesHz, [48000]);
+    final before = h.sent.length;
+    h.backend.mixRateHz = 48000;
+    expect(h.sent, hasLength(before));
+    h.backend.mixRateHz = 44100;
+    expect(h.last.capabilitiesChanged.capabilities.outputRatesHz, [44100]);
+
+    h.deliver(pb.Envelope()..configRequest = pb.ConfigRequest());
+    final field = h.last.configSnapshot.sections.single.fields.single;
+    expect(field.path, 'output.sample_rate');
+    expect(field.value, '44.1 kHz, set by the system');
+    expect(field.readOnly, isTrue);
+  });
+
   test('message ids are monotonic per connection', () {
     final h = Harness();
     h.welcome();
@@ -389,13 +421,13 @@ void main() {
       ..openSession('s1');
     const url = 'http://media/album.flac';
     final first = Harness._source('first', url, 1700)
-      ..frameRange = pb.FrameRange(
+      ..frameRange = FrameRange(
         startFrame: Int64(4300000000),
         endFrame: Int64(4301000000),
         sampleRateHz: 192000,
       );
     final second = Harness._source('second', url, 125)
-      ..frameRange = pb.FrameRange(
+      ..frameRange = FrameRange(
         startFrame: Int64(4301000000),
         endFrame: Int64(4302000000),
         sampleRateHz: 192000,
