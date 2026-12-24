@@ -49,7 +49,8 @@ final reportDiagnosticsProvider = Provider.autoDispose
         connection: connection.name,
         app: version,
         server: info?.version ?? updates?.currentVersion,
-        supervisor: box?.info.version ?? updates?.supervisorCurrentVersion,
+        supervisor:
+            box?.info.version ?? updates?.versionOf('kalinka-supervisor'),
         incident: context.incident,
         queue:
             connected &&
