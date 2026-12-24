@@ -13,7 +13,6 @@ import '../providers/settings_updates_provider.dart';
 import '../providers/shell_nav_provider.dart';
 import '../providers/supervisor_api.dart';
 import '../theme/app_theme.dart';
-import 'app_update_notice.dart';
 import 'kalinka_bottom_sheet.dart';
 import 'kalinka_popover.dart';
 import 'keyboard/app_keyboard_navigation.dart';
@@ -24,7 +23,8 @@ enum ServerSheetAction { openDiscovery, openPlugins, powerOff }
 /// The server menu's body, shown through [showKalinkaBottomSheet]: a bottom
 /// sheet on phone, a dialog on wider windows.
 class ServerSheetContent extends ConsumerWidget {
-  const ServerSheetContent({super.key});
+  final bool onHome;
+  const ServerSheetContent({super.key, this.onHome = false});
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -60,7 +60,9 @@ class ServerSheetContent extends ConsumerWidget {
               iconBackground: KalinkaColors.surfaceOverlay,
               iconColor: KalinkaColors.textSecondary,
               label: 'Settings',
-              badgeDescription: ref.watch(settingsUpdateDescriptionProvider),
+              badgeDescription: onHome
+                  ? ref.watch(settingsUpdateDescriptionProvider)
+                  : null,
               focusable: true,
               autofocus: autofocus,
               sublabel: 'Music sources, your player and hi-fi controls',
@@ -104,10 +106,6 @@ class ServerSheetContent extends ConsumerWidget {
           _PowerOffRow(
             autofocus: autofocus && !hasSettings && !canSelectServer,
             onTap: () => Navigator.pop(context, ServerSheetAction.powerOff),
-          ),
-          const Padding(
-            padding: EdgeInsets.symmetric(horizontal: 16),
-            child: AppUpdateNotice(inMenu: true),
           ),
           const _AppVersionFooter(),
         ],

@@ -78,7 +78,7 @@ class SettingsWorkspace extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final update = rendererOnly
-        ? (sources: 0, devices: 0, system: false)
+        ? (sources: 0, devices: 0, system: false, app: false)
         : ref.watch(settingsUpdatesProvider);
     final sections = rendererOnly
         ? null
@@ -206,8 +206,10 @@ class SettingsNavigation extends InheritedWidget {
       context.dependOnInheritedWidgetOfExactType<SettingsNavigation>();
 
   String? updateFor(SettingsDestination item) {
-    if (item == SettingsDestination.server && updates.system) {
-      return 'System update available';
+    if (item == SettingsDestination.server) {
+      if (updates.app && updates.system) return 'Updates available';
+      if (updates.app) return 'App update available';
+      if (updates.system) return 'System update available';
     }
     final count = switch (item) {
       SettingsDestination.sources => updates.sources,

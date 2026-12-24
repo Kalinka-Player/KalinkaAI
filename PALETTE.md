@@ -16,7 +16,7 @@ can sit beside each other. A filter retains a neutral appearance even when selec
 | Current track or selected Settings destination | Subtle tint with a persistent marker. Keep animated playback bars neutral. |
 | Secondary action, applied filter or favourite | Neutral surfaces and icons. Distinguish favourite states by heart shape. |
 | Chevron, disclosure arrow, breadcrumb separator, destination or row icon | `textSecondary`, or `textMuted` in sheets. Crimson marks state and actions, never where a row leads. |
-| Update available | A `statusPending` dot, the same on the rail, sidebar, tabs and Overview tiles. |
+| Update available | On Home, overlay an 8dp `statusPending` dot with a thin surface outline on the Settings gear. Inside Settings, mark affected destinations and Software updates. Keep playback and browsing toolbars clear. |
 | Filter choices | `surfaceElevated` with `textPrimary` outline and label when selected, `borderDefault` and `textSecondary` otherwise. Reserve crimson for the action. |
 | Pending edit | Amber marker and tint. Reserve the marker's space or paint it over the row so the content stays aligned. |
 | Keyboard focus | A 2dp `textPrimary` outline, independent of selection and hover. |
