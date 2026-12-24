@@ -3,14 +3,10 @@
 library;
 
 import 'dart:async';
-import 'dart:convert';
 import 'dart:js_interop';
 
 import 'package:web/web.dart' as web;
 
-import 'browser_settings.dart';
-import 'dsd_media_source.dart';
-import 'dsd_media_type.dart';
 import 'renderer_backend.dart';
 import 'scheduled_audio.dart';
 
@@ -29,7 +25,7 @@ String _container(String value) {
   };
 }
 
-class HtmlAudioBackend implements RendererAudioBackend, ConfigurableRenderer {
+class HtmlAudioBackend implements RendererAudioBackend {
   web.HTMLAudioElement? _live;
   web.AudioContext? _formatContext;
   ScheduledAudio? _scheduled;
@@ -54,53 +50,9 @@ class HtmlAudioBackend implements RendererAudioBackend, ConfigurableRenderer {
     }
   }
 
-  static const _storageKey = 'kalinka.renderer.dsd.v1';
-
-  // Check both DSD rate families before exposing a conversion multiple.
-  bool _supportsRate(int multiple) {
-    try {
-      for (final base in [44100, 48000]) {
-        web.AudioBuffer(
-          web.AudioBufferOptions(
-            length: 1,
-            numberOfChannels: 1,
-            sampleRate: base * multiple,
-          ),
-        );
-      }
-      return true;
-    } catch (_) {
-      return false;
-    }
-  }
-
-  @override
-  late final BrowserSettings settings = _settings();
-
-  BrowserSettings _settings() {
-    if (!_canSchedule || !canConvertDsd) return BrowserSettings.empty();
-    Map<String, String> saved = {};
-    try {
-      final raw = web.window.localStorage.getItem(_storageKey);
-      if (raw != null) saved = Map<String, String>.from(jsonDecode(raw) as Map);
-    } catch (_) {
-      // Unavailable storage or invalid saved data must not prevent playback.
-    }
-    return BrowserSettings.dsd(
-      rates: {
-        for (final n in [1, 2, 4, 8])
-          if (_supportsRate(n)) '${n}x',
-      },
-      saved: saved,
-      save: (values) {
-        web.window.localStorage.setItem(_storageKey, jsonEncode(values));
-        _scheduled?.refreshQueuedDsd();
-      },
-    );
-  }
-
   // Advertise the worker decoders. HTMLMediaElement.canPlayType cannot tell
-  // whether Web Audio can play a file (notably ALAC and Musepack).
+  // whether Web Audio can play a file (notably ALAC and Musepack). DSD is left
+  // out, so that the server sends it converted instead of whole.
   @override
   late final List<PlayableContainer> formats = [
     if (_canSchedule) ...[
@@ -111,7 +63,6 @@ class HtmlAudioBackend implements RendererAudioBackend, ConfigurableRenderer {
       const PlayableContainer('audio/mp4', ['aac', 'flac', 'alac', 'opus']),
       const PlayableContainer('audio/aac'),
       const PlayableContainer('audio/x-musepack'),
-      if (canConvertDsd) const PlayableContainer('audio/dsd'),
     ],
   ];
 
@@ -221,7 +172,7 @@ class HtmlAudioBackend implements RendererAudioBackend, ConfigurableRenderer {
     _generation = generation;
     _retireLive();
     if (!advance) _discardSchedule();
-    if (!_canSchedule || (isDsdMediaType(mimeType) && !canConvertDsd)) {
+    if (!_canSchedule) {
       _events.add(
         BackendFailed(
           generation,
@@ -235,7 +186,6 @@ class HtmlAudioBackend implements RendererAudioBackend, ConfigurableRenderer {
       _formatContext!,
       _events.add,
       _playLive,
-      () => settings.values,
       _volume,
     );
     player.play(

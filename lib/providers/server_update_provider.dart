@@ -6,36 +6,97 @@ import 'kalinka_player_api_provider.dart';
 
 final _logger = Logger();
 
+Uri? _releasePage(String repo, String tagPrefix, String? version) =>
+    version != null && RegExp(r'^\d+\.\d+\.\d+$').hasMatch(version)
+    ? Uri.https(
+        'github.com',
+        '/Kalinka-Player/$repo/releases/tag/$tagPrefix$version',
+      )
+    : null;
+
+/// Where one separately packaged part of the player stands.
+class PackageUpdate {
+  final String name;
+
+  /// What to call it on screen, in the server's words.
+  final String label;
+
+  /// Null while it is not installed.
+  final String? currentVersion;
+  final String? latestVersion;
+  final bool updateAvailable;
+  final Uri? releaseNotes;
+
+  const PackageUpdate({
+    required this.name,
+    required this.label,
+    this.currentVersion,
+    this.latestVersion,
+    this.updateAvailable = false,
+    this.releaseNotes,
+  });
+
+  /// The packages of a `GET /server/update` answer. The server names them, so
+  /// one this app has never heard of is shown like any other.
+  static List<PackageUpdate> listFrom(Map<String, dynamic> info) {
+    final listed = info['packages'];
+    if (listed is! List) return _beforeTheList(info);
+    return [
+      for (final package in listed.cast<Map<String, dynamic>>())
+        PackageUpdate(
+          name: package['name'] as String,
+          label: package['label'] as String,
+          currentVersion: package['current_version'] as String?,
+          latestVersion: package['latest_version'] as String?,
+          updateAvailable: (package['update_available'] ?? false) as bool,
+          releaseNotes: _webPage(package['release_url'] as String?),
+        ),
+    ];
+  }
+
+  static Uri? _webPage(String? url) {
+    final uri = url == null ? null : Uri.tryParse(url);
+    return uri != null && uri.isScheme('https') ? uri : null;
+  }
+
+  /// Servers before API 0.32 send a set of fields for each of these three.
+  static List<PackageUpdate> _beforeTheList(Map<String, dynamic> info) => [
+    for (final (key, label, repo, tagPrefix) in const [
+      ('renderer', 'Renderer', 'KalinkaPlayer', 'kalinka-renderer-v'),
+      ('supervisor', 'Supervisor', 'KalinkaPlayer', 'kalinka-supervisor-v'),
+      ('web', 'Web player', 'KalinkaAI', 'v'),
+    ])
+      PackageUpdate(
+        name: 'kalinka-$key',
+        label: label,
+        currentVersion: info['${key}_current_version'] as String?,
+        latestVersion: info['${key}_latest_version'] as String?,
+        updateAvailable: (info['${key}_update_available'] ?? false) as bool,
+        releaseNotes: _releasePage(
+          repo,
+          tagPrefix,
+          info['${key}_latest_version'] as String?,
+        ),
+      ),
+  ];
+}
+
 /// What the server reports about an available release update.
 class ServerUpdateInfo {
   final String currentVersion;
   final String? latestVersion;
   final bool updateAvailable;
   final bool upgradeSupported;
-  final String? rendererCurrentVersion;
-  final String? rendererLatestVersion;
-  final bool rendererUpdateAvailable;
-  final String? supervisorCurrentVersion;
-  final String? supervisorLatestVersion;
-  final bool supervisorUpdateAvailable;
-  final String? webCurrentVersion;
-  final String? webLatestVersion;
-  final bool webUpdateAvailable;
+
+  /// What is packaged apart from the server, as the server lists it.
+  final List<PackageUpdate> packages;
 
   const ServerUpdateInfo({
     required this.currentVersion,
     required this.latestVersion,
     required this.updateAvailable,
     required this.upgradeSupported,
-    this.rendererCurrentVersion,
-    this.rendererLatestVersion,
-    this.rendererUpdateAvailable = false,
-    this.supervisorCurrentVersion,
-    this.supervisorLatestVersion,
-    this.supervisorUpdateAvailable = false,
-    this.webCurrentVersion,
-    this.webLatestVersion,
-    this.webUpdateAvailable = false,
+    this.packages = const [],
   });
 
   /// True when the app should offer the upgrade.
@@ -46,16 +107,27 @@ class ServerUpdateInfo {
       latestVersion!.trim().isNotEmpty;
 
   /// [latestVersion] is not newer than what the server runs, by the order the
-  /// server itself uses, so only the renderer, supervisor or web player
-  /// packages move and the server's version never changes. A build newer than
+  /// server itself uses, so only packages of their own move and the server's
+  /// version never changes. A build newer than
   /// the latest release, such as 5.17.0rc1 against 5.16.0, is one.
   bool get packagesOnly =>
       latestVersion == null || !isNewerVersion(latestVersion!, currentVersion);
 
-  bool get packagesBehind =>
-      rendererUpdateAvailable ||
-      supervisorUpdateAvailable ||
-      webUpdateAvailable;
+  Iterable<PackageUpdate> get _behind =>
+      packages.where((package) => package.updateAvailable);
+
+  bool get packagesBehind => _behind.isNotEmpty;
+
+  /// The installed version of the package called [name], if it is there.
+  String? versionOf(String name) => packages
+      .where((package) => package.name == name)
+      .firstOrNull
+      ?.currentVersion;
+
+  /// Whether every package that was behind in [started] is installed now. dpkg
+  /// reports one it is still unpacking as not installed, and so not behind.
+  bool installedAll(ServerUpdateInfo started) =>
+      started._behind.every((package) => versionOf(package.name) != null);
 
   /// Describe the versions the installer will change. Availability remains
   /// the backend's decision; the bundle target is also the upgrade API token.
@@ -63,43 +135,24 @@ class ServerUpdateInfo {
       ? const []
       : [
           if (!packagesOnly) _change('Server', currentVersion, latestVersion),
-          if (rendererUpdateAvailable)
-            _change('Renderer', rendererCurrentVersion, rendererLatestVersion),
-          if (supervisorUpdateAvailable)
+          for (final package in _behind)
             _change(
-              'Supervisor',
-              supervisorCurrentVersion,
-              supervisorLatestVersion,
+              package.label,
+              package.currentVersion,
+              package.latestVersion,
             ),
-          if (webUpdateAvailable)
-            _change('Web player', webCurrentVersion, webLatestVersion),
         ];
 
-  /// The server, renderer and supervisor publish separate tags. The web
-  /// player ships with the controller. Never link the unchanged bundle.
+  /// Each part has a release of its own. Never link the unchanged server's.
   Map<String, Uri> get releaseNotes {
     if (!updateAvailable) return const {};
-    final links = <String, Uri>{};
-    void add(String name, String prefix, String? version) {
-      if (version == null || !RegExp(r'^\d+\.\d+\.\d+$').hasMatch(version)) {
-        return;
-      }
-      final repo = prefix == 'v' ? 'KalinkaAI' : 'KalinkaPlayer';
-      links[name] = Uri.https(
-        'github.com',
-        '/Kalinka-Player/$repo/releases/tag/$prefix$version',
-      );
-    }
-
-    if (!packagesOnly) add('Server', 'kalinka-v', latestVersion);
-    if (rendererUpdateAvailable) {
-      add('Renderer', 'kalinka-renderer-v', rendererLatestVersion);
-    }
-    if (supervisorUpdateAvailable) {
-      add('Supervisor', 'kalinka-supervisor-v', supervisorLatestVersion);
-    }
-    if (webUpdateAvailable) add('Web player', 'v', webLatestVersion);
-    return links;
+    final server = packagesOnly
+        ? null
+        : _releasePage('KalinkaPlayer', 'kalinka-v', latestVersion);
+    return {
+      'Server': ?server,
+      for (final package in _behind) package.label: ?package.releaseNotes,
+    };
   }
 
   static String _change(String name, String? current, String? latest) {
@@ -125,17 +178,7 @@ final serverUpdateProvider = FutureProvider<ServerUpdateInfo?>((ref) async {
       latestVersion: info['latest_version'] as String?,
       updateAvailable: (info['update_available'] ?? false) as bool,
       upgradeSupported: (info['upgrade_supported'] ?? false) as bool,
-      rendererCurrentVersion: info['renderer_current_version'] as String?,
-      rendererLatestVersion: info['renderer_latest_version'] as String?,
-      rendererUpdateAvailable:
-          (info['renderer_update_available'] ?? false) as bool,
-      supervisorCurrentVersion: info['supervisor_current_version'] as String?,
-      supervisorLatestVersion: info['supervisor_latest_version'] as String?,
-      supervisorUpdateAvailable:
-          (info['supervisor_update_available'] ?? false) as bool,
-      webCurrentVersion: info['web_current_version'] as String?,
-      webLatestVersion: info['web_latest_version'] as String?,
-      webUpdateAvailable: (info['web_update_available'] ?? false) as bool,
+      packages: PackageUpdate.listFrom(info),
     );
   } catch (e) {
     _logger.w('Server update check failed', error: e);
