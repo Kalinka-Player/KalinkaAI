@@ -259,7 +259,7 @@ void main() {
         of: places.first,
         matching: find.byType(ShimmerBlock),
       );
-      expect(blocks, findsNWidgets(4));
+      expect(blocks, findsNWidgets(3));
       expect(tester.getSize(blocks.at(1)).width, greaterThan(50));
       await captureForReview(tester, _capture, 'places-${size.width.toInt()}');
 
@@ -320,8 +320,10 @@ void main() {
       final blocks = find.byType(ShimmerBlock);
       final cover = tester.getRect(blocks.first);
       final title = tester.getRect(blocks.at(1));
-      final subtitle = tester.getRect(blocks.at(grid ? 3 : 2));
-      final nextLine = grid ? tester.getRect(blocks.at(2)) : null;
+      final subtitle = tester.getRect(blocks.at(2));
+      expect(title.height, KalinkaTextStyles.trackRowTitle.fontSize);
+      expect(subtitle.height, KalinkaTextStyles.trackRowSubtitle.fontSize);
+      expect(title.height, greaterThan(subtitle.height));
 
       final next = Completer<void>();
       final landing = api.hold!;
@@ -333,16 +335,15 @@ void main() {
       expect(find.byType(ShimmerBlock), findsNothing);
       expect(api.asked, hasLength(1));
       await captureForReview(tester, _capture, 'landed-$name');
-      final nameBox = tester.getRect(find.textContaining('Album 0 with').first);
+      final label = find.textContaining('Album 0 with').first;
+      final nameBox = tester.getRect(label);
       expect(title.left, nameBox.left);
       expect(subtitle.left, nameBox.left);
+      expect(title.center.dy, closeTo(nameBox.center.dy, .5));
       if (first != null) {
         expect(tester.getRect(find.byType(ArtworkGridCard).first), first);
-        expect(title.center.dy, closeTo(nameBox.top + nameBox.height / 4, .5));
-        expect(
-          nextLine!.center.dy,
-          closeTo(nameBox.bottom - nameBox.height / 4, .5),
-        );
+        expect(tester.widget<Text>(label).maxLines, 1);
+        expect(tester.widget<Text>(label).overflow, TextOverflow.ellipsis);
         expect(title.right, lessThanOrEqualTo(nameBox.right));
         expect(
           subtitle.center.dy,
@@ -350,7 +351,6 @@ void main() {
         );
       } else {
         expect(tester.getRect(find.byType(ProceduralAlbumArt).first), cover);
-        expect(title.center.dy, closeTo(nameBox.center.dy, .5));
       }
       next.complete();
     });
@@ -368,12 +368,14 @@ void main() {
       matching: find.byType(ShimmerBlock),
     );
     final title = tester.getRect(blocks.at(1));
-    final detail = tester.getRect(blocks.at(3));
-    expect(title.height, greaterThan(18));
+    final detail = tester.getRect(blocks.at(2));
+    expect(blocks, findsNWidgets(3));
+    expect(title.height, 2 * KalinkaTextStyles.trackRowTitle.fontSize!);
+    expect(detail.height, 2 * KalinkaTextStyles.trackRowSubtitle.fontSize!);
     api.hold!.complete();
     await tester.pumpAndSettle();
     final name = tester.getRect(find.textContaining('Album 0 with').first);
-    expect(title.center.dy, closeTo(name.top + name.height / 4, .5));
+    expect(title.center.dy, closeTo(name.center.dy, .5));
     expect(
       detail.center.dy,
       closeTo(tester.getCenter(find.text('2026').first).dy, .5),

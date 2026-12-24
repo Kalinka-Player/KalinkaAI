@@ -14,8 +14,7 @@ import 'item_menu.dart';
 /// banner, about 300–340. A track keeps its row, which needs 68% more room
 /// than a cover to read.
 ///
-/// Wide cards stay at least ~300 across: narrower, a card's 2-line title
-/// and subtitle crowd its art, and fewer, larger cards read better.
+/// Wide cards stay at least ~300 across so a banner's text has room.
 int artworkGridColumns(
   double width,
   double scale, {
@@ -162,13 +161,8 @@ class ArtworkGridPlaceholder extends StatelessWidget {
                   children: [
                     ShimmerLine(
                       KalinkaTextStyles.trackRowTitle,
-                      widthFactor: round ? .7 : .94,
+                      widthFactor: .8,
                     ),
-                    if (!round)
-                      ShimmerLine(
-                        KalinkaTextStyles.trackRowTitle,
-                        widthFactor: .72,
-                      ),
                     const SizedBox(height: ArtworkGridCard.detailGap),
                     ShimmerLine(
                       KalinkaTextStyles.trackRowSubtitle,

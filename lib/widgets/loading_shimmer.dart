@@ -94,8 +94,7 @@ class ShimmerLine extends StatelessWidget {
           alignment: AlignmentDirectional.centerStart,
           child: ShimmerBlock(
             width: maxWidth,
-            height:
-                MediaQuery.textScalerOf(context).scale(style.fontSize!) * .72,
+            height: MediaQuery.textScalerOf(context).scale(style.fontSize!),
             radius: 4,
           ),
         ),

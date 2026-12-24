@@ -389,7 +389,7 @@ void main() {
       final api = _Api(
         count: 1000,
         albumTitle: (i) => i == 1
-            ? 'An album with a long title that wraps across two lines'
+            ? 'An album with a title too long to fit on a single line'
             : 'Album $i',
       );
       final container = await pumpHomeShell(
@@ -423,10 +423,7 @@ void main() {
           center2 = tester.getCenter(second);
       final row = tester.getTopLeft(first).dy;
       expect(tester.getTopLeft(second).dy, closeTo(row, 1));
-      expect(
-        tester.getSize(second).height,
-        greaterThan(tester.getSize(first).height),
-      );
+      expect(tester.getSize(second).height, tester.getSize(first).height);
       final cover = find
           .descendant(of: first, matching: find.byType(AspectRatio))
           .first;
