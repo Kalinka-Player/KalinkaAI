@@ -256,19 +256,10 @@ class UpgradeNotifier extends Notifier<UpgradeState> {
           update.latestVersion != null &&
           !update.packagesBehind &&
           !(update.packagesOnly && update.updateAvailable) &&
-          _installed(started, update)) {
+          update.installedAll(started)) {
         return null;
       }
     }
     return 'The packages did not finish updating — check the server manually.';
   }
-
-  // dpkg reports a package it is still unpacking as not installed, and so
-  // not behind either.
-  static bool _installed(ServerUpdateInfo started, ServerUpdateInfo now) =>
-      (!started.rendererUpdateAvailable ||
-          now.rendererCurrentVersion != null) &&
-      (!started.supervisorUpdateAvailable ||
-          now.supervisorCurrentVersion != null) &&
-      (!started.webUpdateAvailable || now.webCurrentVersion != null);
 }
