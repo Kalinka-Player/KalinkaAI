@@ -48,6 +48,22 @@ const _web = {
   'web_update_available': true,
 };
 
+Map<String, dynamic> _package(
+  String name,
+  String label, {
+  String? current = '0.1.0',
+  String latest = '0.2.0',
+  bool behind = true,
+  String? url,
+}) => {
+  'name': name,
+  'label': label,
+  'current_version': current,
+  'latest_version': latest,
+  'update_available': behind,
+  'release_url': url ?? 'https://github.com/x/y/releases/tag/$name-v$latest',
+};
+
 Future<_Upgrade> _pump(
   WidgetTester tester,
   Map<String, dynamic>? info, {
@@ -94,6 +110,49 @@ Future<_Upgrade> _pump(
 }
 
 void main() {
+  testWidgets('a package this app has never heard of is named like the rest', (
+    tester,
+  ) async {
+    await _pump(tester, {
+      ..._currentBundle,
+      // The older fields come too, and are not listed twice.
+      ..._renderer,
+      'packages': [
+        _package('kalinka-renderer', 'Renderer'),
+        _package('kalinka-transcoder', 'Transcoder'),
+        _package('kalinka-web', 'Web player', behind: false),
+        _package('kalinka-new', 'Something new', current: null),
+      ],
+    });
+    expect(find.text('Renderer: 0.1.0 → 0.2.0'), findsOneWidget);
+    expect(find.text('Transcoder: 0.1.0 → 0.2.0'), findsOneWidget);
+    expect(find.text('Something new: 0.2.0'), findsOneWidget);
+    expect(find.textContaining('Web player'), findsNothing);
+    expect(find.textContaining('1.3.0'), findsNothing);
+
+    final update = ProviderScope.containerOf(
+      tester.element(find.byType(ServerUpdateBanner)),
+    ).read(serverUpdateProvider).requireValue!;
+    expect(update.releaseNotes.keys, [
+      'Renderer',
+      'Transcoder',
+      'Something new',
+    ]);
+    expect(
+      update.releaseNotes['Transcoder'].toString(),
+      'https://github.com/x/y/releases/tag/kalinka-transcoder-v0.2.0',
+    );
+  });
+
+  test('only a web page is offered as release notes', () {
+    for (final url in ['javascript:alert(1)', 'file:///etc/passwd', '::']) {
+      final package = PackageUpdate.listFrom({
+        'packages': [_package('kalinka-x', 'X', url: url)],
+      }).single;
+      expect(package.releaseNotes, isNull, reason: url);
+    }
+  });
+
   testWidgets('Software updates links only the packages that will change', (
     tester,
   ) async {
