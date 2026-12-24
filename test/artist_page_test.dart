@@ -67,6 +67,7 @@ Future<ProviderContainer> _pump(
   WidgetTester tester,
   List<BrowseItem> items, {
   Future<void>? rows,
+  Artist? artist,
 }) async {
   final container = ProviderContainer(
     overrides: [
@@ -87,7 +88,8 @@ Future<ProviderContainer> _pump(
           name: 'Miles Davis',
           canBrowse: true,
           canAdd: false,
-          artist: Artist(id: 'miles', name: 'Miles Davis', albumCount: 2),
+          artist:
+              artist ?? Artist(id: 'miles', name: 'Miles Davis', albumCount: 2),
         ),
       );
   await tester.pumpWidget(
@@ -123,6 +125,43 @@ Future<ProviderContainer> _pump(
 
 void main() {
   setUp(() => SharedPreferences.setMockInitialValues({}));
+
+  test('artist captions prefer releases and omit unavailable counts', () {
+    for (final (albums, tracks, label) in [
+      (1, 2, '1 album'),
+      (3, null, '3 albums'),
+      (0, 1, '1 track'),
+      (null, 4, '4 tracks'),
+      (0, 0, ''),
+      (null, null, ''),
+    ]) {
+      final artist = Artist.fromJson({
+        'id': _artistId,
+        'name': 'Miles Davis',
+        'album_count': ?albums,
+        'loose_track_count': ?tracks,
+      });
+      final item = BrowseItem(
+        id: _artistId,
+        canBrowse: true,
+        canAdd: false,
+        artist: artist,
+      );
+      final saved = BrowseItem.fromJson(item.toJson());
+      expect(ArtworkGridCard.captionOf(saved), ('Miles Davis', label));
+    }
+  });
+
+  testWidgets('a track-only artist shows the count above the tracks', (
+    tester,
+  ) async {
+    await _pump(tester, [
+      _track(1),
+      _track(2),
+    ], artist: Artist(id: _artistId, name: 'Miles Davis', looseTrackCount: 2));
+    expect(find.textContaining('2 tracks'), findsOneWidget);
+    expect(find.text('Song 1'), findsOneWidget);
+  });
 
   testWidgets('a single column keeps the gap between releases as they load', (
     tester,

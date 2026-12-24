@@ -697,14 +697,22 @@ class Artist {
   final String name;
   final AlbumImage? image;
   final int? albumCount;
+  final int? looseTrackCount;
 
-  Artist({required this.id, required this.name, this.image, this.albumCount});
+  Artist({
+    required this.id,
+    required this.name,
+    this.image,
+    this.albumCount,
+    this.looseTrackCount,
+  });
 
   factory Artist.fromJson(Map<String, dynamic> json) => Artist(
     id: json["id"],
     name: unescapeHtml(json["name"]),
     image: json["image"] == null ? null : AlbumImage.fromJson(json["image"]),
     albumCount: json["album_count"],
+    looseTrackCount: json["loose_track_count"],
   );
 
   Map<String, dynamic> toJson() => {
@@ -712,6 +720,7 @@ class Artist {
     "name": name,
     "image": image?.toJson(),
     "album_count": albumCount,
+    "loose_track_count": ?looseTrackCount,
   };
 }
 

@@ -82,6 +82,39 @@ void main() {
     });
   }
 
+  testWidgets('artist previews use the count that the source can supply', (
+    tester,
+  ) async {
+    await pumpShelf(
+      tester,
+      PreviewShelf(
+        items: [
+          for (final artist in [
+            Artist(id: 'a', name: 'First', albumCount: 3),
+            Artist(id: 'b', name: 'Second', looseTrackCount: 2),
+            Artist(id: 'c', name: 'Third'),
+          ])
+            BrowseItem(
+              id: 'kalinka:demo:artist:${artist.id}',
+              canBrowse: true,
+              canAdd: false,
+              artist: artist,
+            ),
+        ],
+        preview: Preview(
+          type: PreviewType.imageText,
+          contentType: PreviewContentType.artist,
+        ),
+        storageId: 'artists',
+        onOpenItem: (_) {},
+      ),
+      width: 800,
+    );
+    expect(find.text('3 albums'), findsOneWidget);
+    expect(find.text('2 tracks'), findsOneWidget);
+    expect(find.text('Artist'), findsOneWidget);
+  });
+
   testWidgets('cover previews stay within the library album grid size', (
     tester,
   ) async {

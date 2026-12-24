@@ -24,7 +24,7 @@ const ColorFilter _grayscaleFilter = ColorFilter.matrix(<double>[
   0, 0, 0, 1, 0,
 ]);
 
-/// Artist row: round portrait, name, album count. The row and its chevron
+/// Artist row: round portrait, name, album or track count. The row and its chevron
 /// open the artist's page.
 class SearchArtistRow extends ConsumerStatefulWidget {
   final BrowseItem item;
@@ -47,19 +47,13 @@ class _SearchArtistRowState extends ConsumerState<SearchArtistRow> {
 
     final artist = widget.item.artist;
     final name = artist?.name ?? widget.item.name ?? 'Unknown';
-    final albumCount = artist?.albumCount;
+    final stats = artistCountLabel(artist);
 
     final urlResolver = ref.read(urlResolverProvider);
     final imageUrl = widget.item.image?.small;
     final resolvedImageUrl = imageUrl != null
         ? urlResolver.abs(imageUrl)
         : null;
-
-    final statsParts = <String>[];
-    if (albumCount != null) {
-      statsParts.add('$albumCount ${albumCount == 1 ? 'album' : 'albums'}');
-    }
-    final stats = statsParts.join(' \u00B7 ');
 
     final row = ModifierClick(
       onModifiedClick: () => showSafeToast('Artists can’t be multi-selected'),

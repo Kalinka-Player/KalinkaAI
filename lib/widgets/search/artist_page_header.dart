@@ -12,11 +12,12 @@ import '../browse_filters/presentation_toggle.dart';
 import '../favorite_toggle.dart';
 import '../home/catalog_pin_button.dart';
 import '../procedural_album_art.dart';
+import '../search_cards/track_row_support.dart' show artistCountLabel;
 import '../source_badge.dart';
 import 'page_favorite_button.dart';
 
 /// Who an artist page is about: the portrait (or its stand-in), the name,
-/// where the artist comes from, and how many releases the source counts.
+/// where the artist comes from, and how many albums or tracks the source counts.
 class ArtistPageHeader extends ConsumerWidget {
   final CatalogPage page;
 
@@ -48,7 +49,7 @@ class ArtistPageHeader extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final name = page.title ?? '';
-    final albums = page.item?.artist?.albumCount;
+    final count = artistCountLabel(page.item?.artist);
     final path =
         imagePathOf(page.item?.image) ??
         page.artPath ??
@@ -186,8 +187,7 @@ class ArtistPageHeader extends ConsumerWidget {
                                 child: Text(
                                   [
                                     if (provider.isNotEmpty) provider,
-                                    if (albums != null)
-                                      '$albums ${albums == 1 ? 'album' : 'albums'}',
+                                    if (count.isNotEmpty) count,
                                   ].join(' · '),
                                   style: KalinkaTextStyles.trackRowSubtitle,
                                   maxLines: 2,
