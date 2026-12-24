@@ -13,8 +13,7 @@ import '../providers/toast_provider.dart';
 import '../providers/track_file_provider.dart';
 import '../theme/app_theme.dart';
 import '../utils/click_cursor.dart';
-import '../utils/copy_text.dart'
-    if (dart.library.js_interop) '../utils/copy_text_web.dart';
+import '../utils/copy_text.dart';
 import '../utils/playback_utils.dart';
 import 'audio_signal_path.dart';
 import 'dsp_readout.dart';

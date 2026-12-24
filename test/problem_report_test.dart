@@ -365,13 +365,16 @@ void main() {
     expect(find.byType(ProblemReportForm), findsNothing);
   });
 
-  testWidgets('large text on a short screen keeps the long report selectable', (
+  testWidgets('a long report stays selectable and copies in full on retry', (
     tester,
   ) async {
+    String? copied;
+    var denied = true;
     final messenger = tester.binding.defaultBinaryMessenger;
     messenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
       if (call.method == 'Clipboard.setData') {
-        throw PlatformException(code: 'denied');
+        if (denied) throw PlatformException(code: 'denied');
+        copied = (call.arguments as Map)['text'] as String;
       }
       return null;
     });
@@ -387,11 +390,21 @@ void main() {
     final text = 'More detail. ' * 160;
     await tester.enterText(find.byType(TextField).first, text);
     await tester.pumpAndSettle();
+    await _tap(tester, find.text('Include diagnostics'));
     await _tap(tester, _button('Review report'));
     expect(find.textContaining('too long for a link'), findsOneWidget);
     await _tap(tester, _button('Copy report'));
     expect(find.textContaining('Could not copy'), findsOneWidget);
     expect(find.textContaining(text.trim(), findRichText: true), findsWidgets);
+    denied = false;
+    expect(await tabTo(tester, _button('Copy report')), isTrue);
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await tester.pumpAndSettle();
+    expect(find.text('Report copied.'), findsOneWidget);
+    expect(
+      copied,
+      '${text.trim()}\n\n**Category** · Playback and audio\n\n**When** · Not sure',
+    );
     await _tap(tester, _button('Edit report'));
     expect(find.text(text), findsOneWidget);
     expect(tester.takeException(), isNull);
