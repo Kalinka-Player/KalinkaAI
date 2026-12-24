@@ -1,4 +1,7 @@
-import 'package:flutter/material.dart';
+import 'dart:async';
+import 'dart:io';
+
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -14,9 +17,12 @@ import 'package:kalinka/providers/search_session_provider.dart';
 import 'package:kalinka/providers/selection_state_provider.dart';
 import 'package:kalinka/providers/source_modules_provider.dart';
 import 'package:kalinka/providers/storage_volumes_provider.dart';
+import 'package:kalinka/theme/app_theme.dart';
 import 'package:kalinka/widgets/breadcrumb_crumb.dart';
 import 'package:kalinka/widgets/browse_filters/active_filter_chips.dart';
+import 'package:kalinka/widgets/browse_rows_shimmer.dart';
 import 'package:kalinka/widgets/column_separator.dart';
+import 'package:kalinka/widgets/loading_shimmer.dart';
 import 'package:kalinka/widgets/procedural_album_art.dart';
 import 'package:kalinka/widgets/search/browse_visit_scope.dart';
 import 'package:kalinka/widgets/search/catalog_page_view.dart';
@@ -27,6 +33,7 @@ import 'package:kalinka/widgets/search_cards/search_folder_row.dart';
 import 'package:kalinka/widgets/search_cards/search_track_row.dart';
 import 'package:kalinka/widgets/shelf_heading.dart';
 
+import 'support/favorites_server.dart' show captureForReview, loadAppFonts;
 import 'support/server_answer.dart';
 
 class _FixedConnection extends ConnectionStateNotifier {
@@ -41,7 +48,49 @@ class _FolderApi implements KalinkaPlayerProxy {
   /// The filter document each listing was last asked with.
   final filters = <String, String?>{};
 
-  _FolderApi(this.byId);
+  /// What was put in the queue, and which of it played.
+  List<String>? queued;
+  int? played;
+
+  @override
+  Future<StatusMessage> replace(List<String> items) async {
+    queued = List.of(items);
+    return StatusMessage(count: items.length);
+  }
+
+  @override
+  Future<StatusMessage> play([int? index]) async {
+    played = index;
+    return StatusMessage();
+  }
+
+  /// Held letters are not answered until this completes.
+  Completer<void>? holdLetters;
+  Completer<void>? holdRows;
+  int lettersAsked = 0;
+
+  /// Whether it says where the letters start, as API 0.32 does.
+  final bool indexes;
+
+  _FolderApi(this.byId, {this.indexes = false});
+
+  @override
+  Future<LetterIndex?> letterIndex(String id, {String? filter}) async {
+    lettersAsked++;
+    await holdLetters?.future;
+    final items = byId[id];
+    if (!indexes || items == null) return null;
+    final folders = items.takeWhile((item) => item.catalog != null).length;
+    return LetterIndex(
+      total: items.length,
+      letters: [
+        for (var i = 0; i < folders; i++)
+          if (i == 0 || items[i].name![0] != items[i - 1].name![0])
+            (letter: items[i].name![0], offset: i),
+      ],
+      tracksOffset: folders < items.length ? folders : null,
+    );
+  }
 
   @override
   Future<BrowseItemsList> browse(
@@ -52,6 +101,7 @@ class _FolderApi implements KalinkaPlayerProxy {
   }) async {
     asked.add((id, offset, limit));
     filters[id] = filter;
+    if (holdRows != null) await holdRows!.future;
     final items = byId[id] ?? const <BrowseItem>[];
     final end = (offset + limit).clamp(0, items.length);
     return BrowseItemsList(
@@ -175,6 +225,12 @@ final _listings = <String, List<BrowseItem>>{
       _folder('${String.fromCharCode(65 + i ~/ 5)}${i % 5}'),
     for (var i = 0; i < 80; i++) _track('l$i', 'Loose $i'),
   ],
+  // Forty folders to each initial, then tracks.
+  _idOf('Vast'): [
+    for (var i = 0; i < 1040; i++)
+      _folder('${String.fromCharCode(65 + i ~/ 40)}${i % 40}'),
+    for (var i = 1; i <= 400; i++) _track('v$i', 'Vast $i'),
+  ],
   _idOf('Fifty'): [
     _folder('Scans'),
     for (var i = 1; i <= 50; i++) _track('f$i', 'Part $i'),
@@ -191,8 +247,8 @@ final _listings = <String, List<BrowseItem>>{
       _track('h$i', 'Half $i', number: tag),
   ],
   _idOf('Sessions'): [
-    for (var i = 1; i <= 35; i++)
-      _track('x$i', 'Session $i', number: i <= 30 ? i + 1 : null),
+    for (var i = 1; i <= 80; i++)
+      _track('x$i', 'Session $i', number: i <= 60 ? i + 1 : null),
   ],
 };
 
@@ -298,6 +354,7 @@ Future<ProviderContainer> _pumpDrives(
 Future<ProviderContainer> _pumpLibrary(
   WidgetTester tester, {
   List<BrowseItem> openedFolders = const [],
+  GlobalKey? capture,
   _FolderApi? api,
   List<FilterSpec> filters = const [],
   BrowseFilterQuery? filter,
@@ -331,6 +388,10 @@ Future<ProviderContainer> _pumpLibrary(
     UncontrolledProviderScope(
       container: container,
       child: MaterialApp(
+        theme: capture == null ? null : AppTheme.dark(),
+        builder: capture == null
+            ? null
+            : (_, child) => RepaintBoundary(key: capture, child: child),
         home: Scaffold(
           body: Consumer(
             // The trail sits in the bar above the page, as Find Music sets it.
@@ -395,6 +456,94 @@ void main() {
     SharedPreferences.setMockInitialValues({});
     _prefs = await SharedPreferences.getInstance();
   });
+
+  for (final width in [375.0, 1024.0]) {
+    testWidgets('a folder waits for its subfolders at $width', (tester) async {
+      if (Platform.environment.containsKey('KALINKA_REVIEW_DIR')) {
+        await tester.runAsync(loadAppFonts);
+      }
+      tester.view.physicalSize = Size(width, 750);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      final capture = GlobalKey();
+      final api = _FolderApi(_listings, indexes: true)..holdRows = Completer();
+      await _pumpLibrary(
+        tester,
+        openedFolders: [_folder('Kind of Blue')],
+        api: api,
+        capture: capture,
+      );
+      final groups = find.byType(BrowseRowsShimmer);
+      expect(
+        tester
+            .widgetList<BrowseRowsShimmer>(groups)
+            .map((row) => (row.shape, row.count)),
+        [(ShimmerRowShape.folder, 2), (ShimmerRowShape.folderTrack, 2)],
+      );
+      expect(find.byType(ShimmerPulse), findsNothing);
+      expect(
+        find.descendant(
+          of: groups.first,
+          matching: find.byIcon(Icons.folder_outlined),
+        ),
+        findsNWidgets(2),
+      );
+      final covers = [
+        for (final size in [68.0, 44.0])
+          tester.getRect(
+            find
+                .byWidgetPredicate(
+                  (w) =>
+                      w is ShimmerBlock && w.width == size && w.height == size,
+                )
+                .first,
+          ),
+      ];
+      await captureForReview(
+        tester,
+        capture,
+        'waiting-folder-${width.toInt()}',
+      );
+      api.holdRows!.complete();
+      await tester.pumpAndSettle();
+      expect(groups, findsNothing);
+      for (final (i, type) in [SearchFolderRow, SearchTrackRow].indexed) {
+        final art = find.descendant(
+          of: find.byType(type).first,
+          matching: find.byType(ProceduralAlbumArt),
+        );
+        expect(tester.getRect(art), covers[i]);
+      }
+      await captureForReview(tester, capture, 'landed-folder-${width.toInt()}');
+    });
+  }
+
+  testWidgets(
+    'a folder without an index waits on folders and then numbered tracks',
+    (tester) async {
+      final api = _FolderApi(_listings)..holdRows = Completer();
+      await _pumpLibrary(tester, openedFolders: [_folder('Loose')], api: api);
+      final rows = find.byType(BrowseRowsShimmer);
+      expect(
+        tester.widget<BrowseRowsShimmer>(rows).shape,
+        ShimmerRowShape.folder,
+      );
+      final first = api.holdRows!;
+      api.holdRows = Completer();
+      first.complete();
+      await tester.pumpAndSettle();
+      final position = tester.state<ScrollableState>(_list).position;
+      position.jumpTo(position.maxScrollExtent);
+      await tester.pump();
+      expect(rows, findsWidgets);
+      for (final row in tester.widgetList<BrowseRowsShimmer>(rows)) {
+        expect(row.shape, ShimmerRowShape.folderTrack);
+      }
+      api.holdRows!.complete();
+      await tester.pumpAndSettle();
+      expect(rows, findsNothing);
+    },
+  );
 
   testWidgets('a folder groups its subfolders above its tracks, counted', (
     tester,
@@ -490,6 +639,38 @@ void main() {
       );
     },
   );
+
+  testWidgets('a drive keeps folder rows while another page is on its way', (
+    tester,
+  ) async {
+    tester.platformDispatcher.accessibilityFeaturesTestValue =
+        const FakeAccessibilityFeatures(disableAnimations: true);
+    addTearDown(tester.platformDispatcher.clearAccessibilityFeaturesTestValue);
+    final api = _FolderApi({
+      _drivesRoot: [for (var i = 0; i < 60; i++) _driveFolder('Folder $i')],
+    })..holdRows = Completer();
+    await _pumpDrives(tester, api);
+    final rows = find.byType(BrowseRowsShimmer);
+    expect(
+      tester.widget<BrowseRowsShimmer>(rows).shape,
+      ShimmerRowShape.folder,
+    );
+    api.holdRows!.complete();
+    await tester.pumpAndSettle();
+    api.holdRows = Completer();
+    final position = tester.state<ScrollableState>(_list).position;
+    for (var i = 0; i < 4 && rows.evaluate().isEmpty; i++) {
+      position.jumpTo(position.maxScrollExtent);
+      await tester.pumpAndSettle();
+    }
+    expect(rows, findsOneWidget, reason: '${api.asked} $position');
+    final footer = tester.widget<BrowseRowsShimmer>(rows);
+    expect(footer.shape, ShimmerRowShape.folder);
+    expect(footer.leadingDivider, isTrue);
+    api.holdRows!.complete();
+    await tester.pumpAndSettle();
+    expect(rows, findsNothing);
+  });
 
   testWidgets('a drive plugged in where another was lists its own folders', (
     tester,
@@ -660,12 +841,12 @@ void main() {
     expect(_numberOf(tester, 'Session 1'), 2);
 
     await tester.scrollUntilVisible(
-      find.text('Session 35'),
+      find.text('Session 80'),
       400,
       scrollable: _list,
     );
     await tester.pumpAndSettle();
-    expect(_numberOf(tester, 'Session 35'), 35);
+    expect(_numberOf(tester, 'Session 80'), 80);
 
     tester.state<ScrollableState>(_list).position.jumpTo(0);
     await tester.pumpAndSettle();
@@ -1124,6 +1305,186 @@ void main() {
     expect(find.text(name).hitTestable(), findsOneWidget);
     // What it had loaded comes back with it.
     expect(api.asked.length, asked);
+  });
+
+  group('with the server saying where its letters start, a folder', () {
+    Finder slot(String label) => find.byWidgetPredicate(
+      (w) =>
+          w is Semantics &&
+          w.properties.label == label &&
+          w.properties.button == true,
+    );
+
+    Future<(ProviderContainer, _FolderApi)> open(WidgetTester tester) async {
+      final api = _FolderApi(_listings, indexes: true);
+      final container = await _pumpLibrary(
+        tester,
+        api: api,
+        openedFolders: [_folder('Vast')],
+      );
+      await tester.drag(_list, const Offset(0, -300));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 200));
+      return (container, api);
+    }
+
+    int items(_FolderApi api) => api.asked
+        .where((a) => a.$1 == _idOf('Vast'))
+        .fold(0, (sum, a) => sum + a.$3);
+
+    testWidgets('has them all from the start, and loads only what is shown', (
+      tester,
+    ) async {
+      final (_, api) = await open(tester);
+      expect(slot('Z'), findsOneWidget);
+      expect(items(api), 50);
+
+      await tester.tap(slot('Z'));
+      await tester.pumpAndSettle();
+      expect(find.text('Z0').hitTestable(), findsOneWidget);
+      expect(items(api), lessThan(300));
+    });
+
+    testWidgets('goes to its tracks, headed, counted and numbered', (
+      tester,
+    ) async {
+      final (_, api) = await open(tester);
+      await tester.tap(slot('Tracks'));
+      await tester.pumpAndSettle();
+      expect(find.text('TRACKS').hitTestable(), findsOneWidget);
+      expect(
+        find.descendant(
+          of: find.ancestor(
+            of: find.text('TRACKS'),
+            matching: find.byType(ShelfHeading),
+          ),
+          matching: find.textContaining('400'),
+        ),
+        findsOneWidget,
+      );
+      expect(_numberOf(tester, 'Vast 1'), 1);
+      expect(items(api), lessThan(300));
+      RowColumnsListing columns() => tester.widget(
+        find
+            .ancestor(
+              of: find.byType(SearchTrackRow).first,
+              matching: find.byType(RowColumnsListing),
+            )
+            .first,
+      );
+      final beside = columns();
+
+      tester
+          .state<ScrollableState>(_list)
+          .position
+          .jumpTo(
+            tester.state<ScrollableState>(_list).position.maxScrollExtent,
+          );
+      await tester.pumpAndSettle();
+      expect(_numberOf(tester, 'Vast 400'), 400);
+      // Alike with folders loaded beside them and without.
+      final alone = columns();
+      expect(alone.tracks, beside.tracks);
+      expect(alone.hideTrackType, beside.hideTrackType);
+      expect(alone.details, beside.details);
+
+      // Played from there, it is queued with all those above it, as a folder
+      // scrolled down to it is.
+      await tester.tap(find.text('Vast 398'));
+      await tester.pumpAndSettle();
+      expect(api.queued, [
+        for (var i = 1; i <= 400; i++) 'kalinka:localfiles:track:v$i',
+      ]);
+      expect(api.played, 397);
+      expect(items(api), lessThan(600));
+    });
+
+    testWidgets('walked back into opens where it was left, far down', (
+      tester,
+    ) async {
+      final (container, api) = await open(tester);
+      await tester.tap(slot('M'));
+      await tester.pumpAndSettle();
+      await tester.drag(_list, const Offset(0, -137));
+      await tester.pumpAndSettle();
+      final row = find.byType(SearchFolderRow).hitTestable().first;
+      final name = tester.widget<SearchFolderRow>(row).item.name!;
+      final left = _scrolled(tester), top = tester.getTopLeft(row).dy;
+      await tester.tap(row);
+      await tester.pumpAndSettle();
+      expect(_shown(container), name);
+
+      final asked = items(api);
+      await tester.tap(_upButton.hitTestable());
+      await tester.pumpAndSettle();
+      expect(_shown(container), 'Vast');
+      expect(_scrolled(tester), left);
+      expect(
+        tester
+            .getTopLeft(
+              find.ancestor(
+                of: find.text(name),
+                matching: find.byType(SearchFolderRow),
+              ),
+            )
+            .dy,
+        closeTo(top, .5),
+      );
+      expect(items(api), asked);
+
+      // What it had is still good for going elsewhere.
+      await tester.drag(_list, const Offset(0, -60));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 200));
+      await tester.tap(slot('Tracks'));
+      await tester.pumpAndSettle();
+      expect(_numberOf(tester, 'Vast 1'), 1);
+    });
+
+    testWidgets('left before its new letters came asks for them again', (
+      tester,
+    ) async {
+      final api = _FolderApi(_listings, indexes: true)
+        ..holdLetters = Completer();
+      await _pumpLibrary(tester, api: api, openedFolders: [_folder('Vast')]);
+      await tester.tap(find.byType(SearchFolderRow).hitTestable().first);
+      await tester.pumpAndSettle();
+      api
+        ..holdLetters!.complete()
+        ..holdLetters = null
+        ..lettersAsked = 0;
+      await tester.tap(_upButton.hitTestable());
+      await tester.pumpAndSettle();
+      expect(api.lettersAsked, 1);
+      await tester.drag(_list, const Offset(0, -60));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 200));
+      expect(slot('Z'), findsOneWidget);
+    });
+
+    testWidgets('left near its top opens there too', (tester) async {
+      final (container, _) = await open(tester);
+      await tester.pumpAndSettle();
+      final row = find.byType(SearchFolderRow).hitTestable().at(1);
+      final name = tester.widget<SearchFolderRow>(row).item.name!;
+      final top = tester.getTopLeft(row).dy;
+      await tester.tap(row);
+      await tester.pumpAndSettle();
+      await tester.tap(_upButton.hitTestable());
+      await tester.pumpAndSettle();
+      expect(_shown(container), 'Vast');
+      expect(
+        tester
+            .getTopLeft(
+              find.ancestor(
+                of: find.text(name),
+                matching: find.byType(SearchFolderRow),
+              ),
+            )
+            .dy,
+        closeTo(top, .5),
+      );
+    });
   });
 
   testWidgets('a long folder\'s thumb drags it past what has loaded', (

@@ -11,6 +11,7 @@ import 'package:kalinka/providers/connection_settings_provider.dart';
 import 'package:kalinka/providers/connection_state_provider.dart';
 import 'package:kalinka/providers/kalinka_player_api_provider.dart';
 import 'package:kalinka/providers/modules_state_provider.dart';
+import 'package:kalinka/providers/plugin_issues_provider.dart';
 import 'package:kalinka/providers/wire_event_provider.dart'
     show playQueueEventBusProvider;
 
@@ -199,6 +200,36 @@ void main() {
 
     expect(_qobuz(container), ModuleState.warning);
     expect(api.reads, 2);
+  });
+
+  test('plugin issues outlast a refresh but not a change of server', () async {
+    final api = _Api(_listing(ModuleState.error));
+    final container = await _container(api, events);
+    container.listen(pluginIssuesProvider, (_, _) {});
+    PluginIssue? issue() =>
+        container.read(pluginIssuesProvider)[(id: 'qobuz', device: false)];
+    await container.read(modulesStateProvider.future);
+    expect(issue(), PluginIssue.error);
+
+    api.pending = Completer();
+    container.invalidate(modulesStateProvider);
+    await pumpEventQueue();
+    expect(issue(), PluginIssue.error);
+    api.pending!.complete(api.modules);
+    await pumpEventQueue();
+
+    api.pending = Completer();
+    await container
+        .read(connectionSettingsProvider.notifier)
+        .setDevice('Other', 'other', 8080);
+    await pumpEventQueue();
+    expect(_qobuz(container), ModuleState.error, reason: 'still carried over');
+    expect(issue(), isNull);
+
+    // The same listing from the new server is its own to report.
+    api.pending!.complete(api.modules);
+    await pumpEventQueue();
+    expect(issue(), PluginIssue.error);
   });
 
   test(

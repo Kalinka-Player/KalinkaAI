@@ -1,6 +1,6 @@
 import 'dart:math' as math;
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 /// Gives browsing and Now Playing the same logical viewport on a local display.
 class KioskDisplayLayout extends StatelessWidget {

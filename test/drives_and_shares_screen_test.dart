@@ -1,6 +1,6 @@
 import 'dart:async';
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -1049,6 +1049,27 @@ void main() {
     expect(find.byKey(const ValueKey('share-go')), findsOneWidget);
     expect(find.text('nas does not let this streamer in.'), findsOneWidget);
     expect(find.byKey(const ValueKey('details-nfs-new')), findsOneWidget);
+    await _tap(
+      tester,
+      find.descendant(
+        of: find.byKey(const ValueKey('failure-nfs-new')),
+        matching: find.text('Report problem'),
+      ),
+    );
+    expect(find.text('Drives and network shares'), findsOneWidget);
+    expect(find.text('Last 5 minutes'), findsOneWidget);
+    await _tap(tester, find.text('Review report'));
+    final draft = tester
+        .widgetList<SelectableText>(find.byType(SelectableText))
+        .map((text) => text.data ?? text.textSpan!.toPlainText())
+        .join();
+    expect(draft, contains('The network share failed to mount.'));
+    expect(draft, contains('Observed at'));
+    expect(draft, isNot(contains('nas')));
+    expect(draft, isNot(contains('/music')));
+    expect(draft, isNot(contains('access denied')));
+    await _tap(tester, find.text('Done'));
+    expect(find.text('/music'), findsWidgets);
     await _tap(tester, find.text('Cancel'));
 
     expect(find.byKey(const ValueKey('share-go')), findsNothing);

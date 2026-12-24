@@ -1,19 +1,20 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter/rendering.dart' show RenderAbstractViewport;
 
 import '../../data_model/data_model.dart';
+import '../../theme/app_theme.dart';
 import '../../utils/compact_pane_layout.dart';
 import '../loading_shimmer.dart';
 import 'artwork_grid_card.dart';
+import 'item_menu.dart';
 
 /// Covers of about 180–220 across, more columns as the pane grows, never
 /// narrower than a readable caption; [wide] art, a category's card or a
 /// banner, about 300–340. A track keeps its row, which needs 68% more room
 /// than a cover to read.
 ///
-/// Wide cards stay at least ~300 across: narrower, a card's 2-line title
-/// and subtitle crowd its art, and fewer, larger cards read better.
+/// Wide cards stay at least ~300 across so a banner's text has room.
 int artworkGridColumns(
   double width,
   double scale, {
@@ -34,17 +35,28 @@ int artworkGridColumns(
   return wanted.clamp(1, fits < 1 ? 1 : fits).clamp(1, 10);
 }
 
+/// About how tall a row of [columns] cards is in a grid [width] across, their
+/// covers of [shape] and names of one line. A [bare] card has no caption.
+double artworkGridRowExtent(
+  double width,
+  double scale, {
+  required int columns,
+  double shape = 1,
+  bool bare = false,
+}) {
+  const frame = 2 * ArtworkGridCard.inset;
+  return (width / columns - frame) / shape + frame + (bare ? 0 : 44 * scale);
+}
+
 /// Where a grid's covers will be, while they load.
 class ArtworkGridShimmer extends StatelessWidget {
   final int columns;
   final int rows;
 
-  /// Catalog cards: 3:1, their name on them.
   final bool catalogs;
-
-  /// Other covers' shape, captioned under it.
   final double coverRatio;
   final bool round;
+  final bool compact;
   final EdgeInsets padding;
 
   const ArtworkGridShimmer({
@@ -54,56 +66,112 @@ class ArtworkGridShimmer extends StatelessWidget {
     this.catalogs = false,
     this.coverRatio = 1,
     this.round = false,
-    this.padding = const EdgeInsets.fromLTRB(16, 4, 16, 0),
+    this.compact = false,
+    this.padding = const EdgeInsets.symmetric(
+      horizontal: 16 - ArtworkGridCard.inset,
+    ),
+  });
+
+  @override
+  Widget build(BuildContext context) => layout(
+    columns: columns,
+    rows: rows,
+    cell: ArtworkGridPlaceholder(
+      catalog: catalogs,
+      round: round,
+      shape: coverRatio,
+      compact: compact,
+    ),
+    padding: padding,
+  );
+
+  /// Paged catalogs repeat the same cell they use for individual gaps.
+  static Widget layout({
+    required int columns,
+    required int rows,
+    required Widget cell,
+    required EdgeInsets padding,
+    bool still = false,
+  }) {
+    final block = Padding(
+      padding: padding,
+      child: Column(
+        children: [
+          for (var r = 0; r < rows; r++)
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                for (var c = 0; c < columns; c++) Expanded(child: cell),
+              ],
+            ),
+        ],
+      ),
+    );
+    return still ? block : ShimmerPulse(child: block);
+  }
+}
+
+/// Where an [ArtworkGridCard] will be, once its item loads: still, and as tall
+/// as the card, so that nothing moves as it lands.
+class ArtworkGridPlaceholder extends StatelessWidget {
+  /// A catalog's card: 3:1, its name on it.
+  final bool catalog;
+  final bool round;
+
+  /// The cover's shape otherwise, width over height.
+  final double shape;
+  final bool compact;
+
+  const ArtworkGridPlaceholder({
+    super.key,
+    this.catalog = false,
+    this.round = false,
+    this.shape = 1,
+    this.compact = false,
   });
 
   @override
   Widget build(BuildContext context) {
-    return ShimmerPulse(
+    return ExcludeSemantics(
       child: Padding(
-        padding: padding,
+        padding: ArtworkGridCard.paddingFor(compact),
         child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          mainAxisSize: MainAxisSize.min,
           children: [
-            for (var r = 0; r < rows; r++)
+            AspectRatio(
+              aspectRatio: catalog
+                  ? 3
+                  : round
+                  ? 1
+                  : shape,
+              child: round
+                  ? const ClipOval(child: ShimmerBlock())
+                  : const ShimmerBlock(radius: 10),
+            ),
+            if (!catalog) ...[
+              SizedBox(height: ArtworkGridCard.captionGap(compact)),
               Padding(
-                padding: const EdgeInsets.only(bottom: 22),
-                child: Row(
+                // Albums and playlists keep the menu beside the caption.
+                padding: EdgeInsetsDirectional.only(
+                  end: round ? 0 : ItemMenuButton.compactWidth,
+                ),
+                child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    for (var c = 0; c < columns; c++) ...[
-                      if (c > 0) const SizedBox(width: 22),
-                      Expanded(
-                        child: catalogs
-                            ? const AspectRatio(
-                                aspectRatio: 3,
-                                child: ShimmerBlock(radius: 10),
-                              )
-                            : Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  AspectRatio(
-                                    aspectRatio: coverRatio,
-                                    child: round
-                                        ? const ClipOval(child: ShimmerBlock())
-                                        : const ShimmerBlock(radius: 10),
-                                  ),
-                                  const SizedBox(height: 10),
-                                  const FractionallySizedBox(
-                                    widthFactor: 0.7,
-                                    child: ShimmerBlock(height: 14, radius: 4),
-                                  ),
-                                  const SizedBox(height: 6),
-                                  const FractionallySizedBox(
-                                    widthFactor: 0.45,
-                                    child: ShimmerBlock(height: 12, radius: 4),
-                                  ),
-                                ],
-                              ),
-                      ),
-                    ],
+                    ShimmerLine(
+                      KalinkaTextStyles.trackRowTitle,
+                      widthFactor: .8,
+                    ),
+                    const SizedBox(height: ArtworkGridCard.detailGap),
+                    ShimmerLine(
+                      KalinkaTextStyles.trackRowSubtitle,
+                      widthFactor: .45,
+                    ),
                   ],
                 ),
               ),
+            ],
           ],
         ),
       ),
@@ -291,12 +359,8 @@ class _SliverArtworkGridState extends State<SliverArtworkGrid> {
             columns: columns,
             rows: 2,
             round: widget.artists,
-            padding: const EdgeInsets.fromLTRB(
-              ArtworkGridCard.inset,
-              ArtworkGridCard.inset,
-              ArtworkGridCard.inset,
-              0,
-            ),
+            compact: compact,
+            padding: EdgeInsets.zero,
           ),
         );
       }

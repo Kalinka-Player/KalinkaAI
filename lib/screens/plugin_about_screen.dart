@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../data_model/plugin_catalog.dart';
 import '../widgets/overlay_card.dart';

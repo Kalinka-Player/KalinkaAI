@@ -3,7 +3,7 @@ import 'dart:io';
 import 'dart:math' as math;
 import 'dart:ui' as ui;
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -39,6 +39,7 @@ import 'package:kalinka/widgets/browse_filters/browse_filter_form.dart'
 
 import 'support/focus.dart';
 import 'support/settings_fonts.dart';
+import 'support/tooltip.dart';
 
 class _Online extends ConnectionStateNotifier {
   @override
@@ -1097,7 +1098,7 @@ void main() {
       expect(graph.selected, 2);
       expect(graph.bands.last.shape, FilterShape.highShelf);
       expect(api.edits, hasLength(1));
-      expect(find.byTooltip('Remove band 3').hitTestable(), findsOneWidget);
+      expect(findTooltip('Remove band 3').hitTestable(), findsOneWidget);
       expect(find.text('Enable PEQ').hitTestable(), findsNothing);
       await t.tap(find.text('Frequency').hitTestable());
       await t.pumpAndSettle();
@@ -1410,7 +1411,7 @@ void main() {
       t.widget<ResponseGraph>(graph).onSelect(11);
       await t.pumpAndSettle();
       expect(last.hitTestable(), findsOneWidget);
-      expect(find.byTooltip('Remove band 12'), findsOneWidget);
+      expect(findTooltip('Remove band 12'), findsOneWidget);
       expect(t.getRect(graph), graphRect);
       expect(api.edits, isEmpty);
     },
@@ -1435,7 +1436,7 @@ void main() {
       expect(band.gain, 2);
       expect(band.shape, FilterShape.peak);
       expect(api.edits, hasLength(1));
-      expect(find.byTooltip('Remove band 1'), findsOneWidget);
+      expect(findTooltip('Remove band 1'), findsOneWidget);
     },
   );
 
@@ -1451,7 +1452,7 @@ void main() {
     );
     expect(add.enabled, isFalse);
     expect(t.widget<ResponseGraph>(find.byType(ResponseGraph)).onAdd, isNull);
-    await t.tap(find.byTooltip('Remove band 1'));
+    await t.tap(findTooltip('Remove band 1'));
     await t.pumpAndSettle();
     expect(
       t.widget<ResponseGraph>(find.byType(ResponseGraph)).onAdd,
@@ -1576,7 +1577,7 @@ void main() {
       }),
     );
     await open(t, api, const Size(1024, 768));
-    await t.tap(find.byTooltip('Remove band 1'));
+    await t.tap(findTooltip('Remove band 1'));
     await t.pumpAndSettle();
 
     expect(api.published, isNull);

@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../widgets/settings_search_anchor.dart';
@@ -11,6 +11,7 @@ import '../data_model/plugin_catalog.dart';
 import '../providers/connection_settings_provider.dart';
 import '../providers/modules_state_provider.dart';
 import '../providers/plugin_catalog_provider.dart';
+import '../providers/plugin_issues_provider.dart';
 import '../providers/plugin_state.dart';
 import '../providers/restart_provider.dart';
 import '../providers/server_info_provider.dart';
@@ -28,6 +29,7 @@ import '../widgets/settings_controls/settings_card.dart';
 import '../widgets/kalinka_dialog.dart';
 import '../widgets/configuration_appearance.dart';
 import '../widgets/pending_changes.dart';
+import '../widgets/problem_report_form.dart';
 import '../widgets/configuration_page.dart';
 import '../widgets/expert_settings_screen.dart';
 import '../widgets/network/network_settings.dart';
@@ -129,6 +131,7 @@ class PluginCatalogScreenState extends ConsumerState<PluginCatalogScreen> {
     setState(() {
       _fromMenu = true;
       _destination = destination;
+      _reportOpen = false;
       _searchResult = result;
       _settingsFor = plugin ?? (result?.about == false ? result?.plugin : null);
       _aboutFor = result?.about == true ? result?.plugin : null;
@@ -154,6 +157,10 @@ class PluginCatalogScreenState extends ConsumerState<PluginCatalogScreen> {
   }
 
   Future<bool> _back() async {
+    if (_reportOpen) {
+      _closeReport();
+      return false;
+    }
     if (_aboutFor != null || (!_wide && _settingsFor != null)) {
       final toEditor = _aboutFor != null && _settingsFor != null;
       setState(() {
@@ -340,6 +347,7 @@ class PluginCatalogScreenState extends ConsumerState<PluginCatalogScreen> {
   bool get atRailRoot =>
       !widget.slides &&
       !widget.showBack &&
+      !_reportOpen &&
       _aboutFor == null &&
       (_wide || _destination == SettingsDestination.overview) &&
       _rootHandlesBack(ref.read(upgradeProvider).isUpgrading);
@@ -434,6 +442,7 @@ class PluginCatalogScreenState extends ConsumerState<PluginCatalogScreen> {
       setState(() {
         _settingsFor = null;
         _aboutFor = null;
+        _reportOpen = false;
         _fromMenu = widget.fromMenu;
         _searchResult = null;
         _destination = widget.initial == SettingsDestination.sources
@@ -473,6 +482,7 @@ class PluginCatalogScreenState extends ConsumerState<PluginCatalogScreen> {
         modules,
         settings.schema,
       );
+      final issues = ref.watch(pluginIssuesProvider);
       final selected = (_aboutFor ?? _settingsFor)?.id;
       for (final plugin in plugins) {
         if (plugin.isDevice != (_destination == SettingsDestination.devices)) {
@@ -487,6 +497,7 @@ class PluginCatalogScreenState extends ConsumerState<PluginCatalogScreen> {
             'plugin-${plugin.id}',
             plugin.name,
             active: selected == plugin.id,
+            issue: issues[(id: plugin.id, device: plugin.isDevice)],
             open: installed
                 ? () => select(_destination, plugin: plugin)
                 : () => _showChild(about: plugin),
@@ -532,6 +543,10 @@ class PluginCatalogScreenState extends ConsumerState<PluginCatalogScreen> {
                   onClose: null,
                   preferences: _serverBody(),
                 ),
+              SettingsDestination.support when _reportOpen => ProblemReportForm(
+                onClose: _closeReport,
+                handlesBack: _rootHandlesBack(upgrading),
+              ),
               _ => null,
             };
             // Opening About from the editor keeps its scroll position, draft
@@ -565,7 +580,7 @@ class PluginCatalogScreenState extends ConsumerState<PluginCatalogScreen> {
                 onClose: widget.onClose,
                 beforeClose: _back,
                 onCoverageChanged: widget.onCoverageChanged,
-                handlesBack: _rootHandlesBack(upgrading),
+                handlesBack: !_reportOpen && _rootHandlesBack(upgrading),
                 overlays: [
                   if (_reviewPaths case final paths?)
                     ConfigurationReviewScreen(
@@ -918,8 +933,30 @@ class PluginCatalogScreenState extends ConsumerState<PluginCatalogScreen> {
     );
   }
 
-  Widget _serverBody() =>
-      ServerSettingsBody(section: _destination, onRestart: _onRestart);
+  bool _reportOpen = false;
+
+  void _openReport() {
+    if (!useReportPage(context)) {
+      showProblemReport(context);
+      return;
+    }
+    setState(() {
+      _searchResult = null;
+      _reportOpen = true;
+    });
+    _focusContent();
+  }
+
+  void _closeReport() {
+    setState(() => _reportOpen = false);
+    _focusContent();
+  }
+
+  Widget _serverBody() => ServerSettingsBody(
+    section: _destination,
+    onRestart: _onRestart,
+    onReport: _openReport,
+  );
 
   List<Widget> _serverSlivers() => [
     SliverToBoxAdapter(child: _serverBody()),

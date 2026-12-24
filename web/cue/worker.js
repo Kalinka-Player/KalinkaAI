@@ -150,13 +150,16 @@ async function openTrack({uri, format, rate, start, end, offsetMs = 0}) {
   await fetchWindow(0);
   const disc = format === 'audio/flac' || format === 'audio/wav';
   if (disc) {
-    if (!Number.isFinite(size)) throw new Error('Missing disc length');
+    // A stream encoded as it is sent has no length, and is read to its end.
+    const known = Number.isFinite(size);
+    if (!known && (start != null || end != null)) throw new Error('Missing disc length');
     importScripts('decoder.js');
     decoder = await createCueDecoder({readRange});
-    channels = await decode('cue_open', format === 'audio/flac', size);
+    channels = await decode('cue_open', format === 'audio/flac', known ? size : Number.MAX_SAFE_INTEGER);
     if (channels !== 1 && channels !== 2) throw new Error('Cannot open the audio file');
     sampleRate = decoder._cue_rate();
-    const total = decoder._cue_length();
+    // A WAV header written before the end is known only holds a placeholder.
+    const total = known || format === 'audio/flac' ? decoder._cue_length() : 0;
     if (end == null && start == null) {
       // FLAC permits a zero STREAMINFO sample count. Decode an ordinary
       // file to EOF, but never use a missing count to relax a disc boundary.

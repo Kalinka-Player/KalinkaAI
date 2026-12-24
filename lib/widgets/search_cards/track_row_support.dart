@@ -1,7 +1,7 @@
 import 'dart:async';
 import 'dart:math';
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../data_model/data_model.dart';
@@ -12,7 +12,6 @@ import '../../theme/app_theme.dart';
 import '../../theme/kalinka_icons.dart';
 import '../../utils/haptics.dart';
 import '../../utils/play_next.dart';
-import '../../utils/web_build_target.dart';
 import '../keyboard/remote_long_press.dart';
 import '../now_playing_bars.dart';
 import '../procedural_album_art.dart';
@@ -21,6 +20,15 @@ import '../procedural_album_art.dart';
 /// playlist / track). These rows were originally copy-pasted per entity type;
 /// the genuinely identical logic lives here so the per-type widgets only carry
 /// what actually differs (their layout).
+
+/// Artists with no releases can still have tracks on compilations or singles.
+String artistCountLabel(Artist? artist) {
+  final albums = artist?.albumCount ?? 0;
+  if (albums > 0) return '$albums ${albums == 1 ? 'album' : 'albums'}';
+  final tracks = artist?.looseTrackCount ?? 0;
+  if (tracks > 0) return '$tracks ${tracks == 1 ? 'track' : 'tracks'}';
+  return '';
+}
 
 /// The icon a source names for an item without art, or null for a name
 /// this app does not draw.
@@ -87,8 +95,7 @@ class TrackThumb extends ConsumerWidget {
               ref.read(urlResolverProvider).abs(path),
               width: size,
               height: size,
-              cacheWidth: wasmSafeCacheSize((size * 3).round()),
-              cacheHeight: wasmSafeCacheSize((size * 3).round()),
+              cacheWidth: (size * 3).round(),
               fit: BoxFit.cover,
               gaplessPlayback: true,
               filterQuality: FilterQuality.low,

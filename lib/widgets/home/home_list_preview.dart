@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/semantics.dart';
 
 import '../../data_model/data_model.dart';
@@ -38,13 +38,22 @@ class HomeListPreview extends StatelessWidget {
 
 class HomeListPreviewShimmer extends StatelessWidget {
   final int rowsPerColumn;
-  const HomeListPreviewShimmer({super.key, required this.rowsPerColumn});
+  final ShimmerRowShape shape;
+  const HomeListPreviewShimmer({
+    super.key,
+    required this.rowsPerColumn,
+    this.shape = ShimmerRowShape.row,
+  });
 
   @override
   Widget build(BuildContext context) => _HomeListColumns(
     count: 64,
     rowsPerColumn: rowsPerColumn,
-    builder: (start, end, _) => BrowseRowsShimmer(count: end - start),
+    builder: (start, end, columns) => BrowseRowsShimmer.listing(
+      count: end - start,
+      shape: shape,
+      table: columns == 1,
+    ),
   );
 }
 

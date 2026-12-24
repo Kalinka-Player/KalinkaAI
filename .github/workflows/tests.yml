@@ -23,9 +23,8 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
-  # Keep both in step with release.yml.
+  # Keep in step with release.yml.
   FLUTTER_VERSION: "3.50.3"
-  KIOSK_FLUTTER_VERSION: "3.47.9"
 
 jobs:
   analyze:
@@ -40,35 +39,13 @@ jobs:
           channel: stable
           cache: true
       - run: flutter pub get
-      # 3.50 deprecates package:flutter/material.dart and cupertino.dart for
-      # the material_ui and cupertino_ui packages, and finds rendering.dart
-      # imports redundant that 3.47.9 still needs. Those infos pass until the
-      # kiosk leaves 3.47.9; every other issue fails the job.
-      - name: flutter analyze
-        run: |
-          set -o pipefail
-          flutter analyze --no-fatal-infos | tee analyze.log
-          if grep -E '^ *info • ' analyze.log | grep -vE \
-              -e "'package:flutter/(material|cupertino)\.dart' is deprecated" \
-              -e "The import of 'package:flutter/rendering\.dart' is unnecessary"; then
-            echo "::error::flutter analyze reported the infos above"
-            exit 1
-          fi
-      # The kiosk .deb builds on KIOSK_FLUTTER_VERSION (see release.yml), so the
-      # code must keep compiling there too. Steps here rather than a job of
-      # their own, so the required Analyze check covers them.
-      - if: ${{ !cancelled() }}
-        uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2.23.0
-        with:
-          flutter-version: ${{ env.KIOSK_FLUTTER_VERSION }}
-          channel: stable
-          cache: true
-      - name: flutter analyze on the kiosk's Flutter
+      - run: flutter analyze
+      # Nothing else compiles the kiosk before a release. This also catches a
+      # Flutter version whose engine scripts/flutterpi.sha256 does not have. A
+      # step here rather than a job, so the required Analyze check covers it.
+      - name: Build the kiosk bundle
         if: ${{ !cancelled() }}
-        run: |
-          flutter --version
-          flutter pub get
-          flutter analyze
+        run: scripts/build_flutterpi_bundle.sh --dart-define=KALINKA_FLUTTER_PI=true
 
   test:
     name: Unit and widget tests

@@ -2,11 +2,12 @@ import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/gestures.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/rendering.dart' show RenderAbstractViewport;
 
 import 'alphabet_index_rail.dart';
 import 'fast_scroller.dart' show DeferringScrollController;
+import 'rows_sliver.dart';
 import 'scroll_reveal.dart';
 import 'shelf_heading.dart';
 
@@ -87,6 +88,13 @@ class AlphabeticalList extends StatefulWidget {
     this.longTail = false,
     this.header,
     this.footer,
+    this.places = 0,
+    this.buildPlace,
+    this.placesNear = 0,
+    this.onPlacesNear,
+    this.rowExtent,
+    this.tracksExtent,
+    this.rowPlaces,
   });
 
   static const minimumItems = 30;
@@ -121,6 +129,28 @@ class AlphabeticalList extends StatefulWidget {
   final bool longTail;
   final Widget? header;
   final Widget? footer;
+
+  /// Rows held after the sections for items still to load, under letters not
+  /// known yet: among them the index stays on the last it knows.
+  final int places;
+  final IndexedWidgetBuilder? buildPlace;
+
+  /// Told, after a layout, that the first of [places] lies less than
+  /// [placesNear] below the viewport, or above that. That a place was built
+  /// does not say so: a sliver builds its first row wherever it is.
+  final double placesNear;
+  final VoidCallback? onPlacesNear;
+
+  /// Given where rows are much of a height: sections out of sight are then
+  /// measured by it rather than laid out. Null lays out each row up to where
+  /// the list is, whatever its height.
+  final RowExtent? rowExtent;
+
+  /// The same of a folder's own tracks, whose rows are of another height.
+  final RowExtent? tracksExtent;
+
+  /// Where the rows of each section are, for the list to open there again.
+  final RowPlaces? rowPlaces;
 
   @override
   State<AlphabeticalList> createState() => _AlphabeticalListState();
@@ -159,6 +189,7 @@ class _AlphabeticalListState extends State<AlphabeticalList>
   /// serves and the index stays out of its way.
   bool _inTail = false;
   final _scrollKey = GlobalKey();
+  final _placesAnchor = GlobalKey();
   double _width = 0;
 
   /// Pointers down on the list, its thumb or scrollbar included.
@@ -292,6 +323,7 @@ class _AlphabeticalListState extends State<AlphabeticalList>
         widget.railPadding != old.railPadding) {
       _resize = true;
     }
+    if (_entering case final section?) _enterOnceBuilt(section);
     _scheduleSync();
   }
 
@@ -307,8 +339,10 @@ class _AlphabeticalListState extends State<AlphabeticalList>
 
   // Use measured section offsets, including variable-height rows, grid
   // wrapping and the collapsed header. There is no average row height.
-  double? _offset(AlphabetSection section) {
-    final render = section.anchor.currentContext?.findRenderObject();
+  double? _offset(AlphabetSection section) => _offsetOf(section.anchor);
+
+  double? _offsetOf(GlobalKey anchor) {
+    final render = anchor.currentContext?.findRenderObject();
     if (render is! RenderBox || !render.attached || !render.hasSize) {
       return null;
     }
@@ -336,6 +370,17 @@ class _AlphabeticalListState extends State<AlphabeticalList>
     return low;
   }
 
+  void _checkPlaces() {
+    if (widget.places <= 0) return;
+    final start = _offsetOf(_placesAnchor);
+    final position = widget.controller.position;
+    if (start != null &&
+        start <
+            position.pixels + position.viewportDimension + widget.placesNear) {
+      widget.onPlacesNear?.call();
+    }
+  }
+
   void _scheduleSync() {
     if (_syncScheduled) return;
     _syncScheduled = true;
@@ -359,6 +404,7 @@ class _AlphabeticalListState extends State<AlphabeticalList>
           _waiting = null;
         } else if (_selected + 1 < widget.sections.length) {
           _jump(_selected + 1, load: false);
+          _checkPlaces();
           return;
         } else if (!widget.hasMore) {
           _waiting = null;
@@ -369,6 +415,7 @@ class _AlphabeticalListState extends State<AlphabeticalList>
           widget.loadIndex(true);
         }
       }
+      _checkPlaces();
       if (_requested case final section?) {
         if (resize) _align(section);
         return;
@@ -458,10 +505,23 @@ class _AlphabeticalListState extends State<AlphabeticalList>
   void _enterSection(int index) {
     final section = widget.sections[index];
     _jump(index, load: false);
+    _enterOnceBuilt(section);
+  }
+
+  /// The letter to take focus into once its first item has loaded.
+  AlphabetSection? _entering;
+
+  void _enterOnceBuilt(AlphabetSection section) {
+    _entering = section;
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted || !_rail.hasFocus || _requested != section) return;
+      if (!mounted || !identical(_entering, section)) return;
+      if (!_rail.hasFocus || _requested != section) {
+        _entering = null;
+        return;
+      }
       final context = section.firstItem.currentContext;
       if (context == null) return;
+      _entering = null;
       final row = Focus.of(context);
       final nodes = row.traversalDescendants.where((n) => n is! FocusScopeNode);
       if (nodes.isEmpty) return;
@@ -516,8 +576,10 @@ class _AlphabeticalListState extends State<AlphabeticalList>
     final slivers = <Widget>[
       if (widget.header != null) SliverToBoxAdapter(child: widget.header),
     ];
+    final named = <String?, int>{};
     for (var i = 0; i < sections.length; i++) {
       final section = sections[i];
+      final nth = named.update(section.label, (n) => n + 1, ifAbsent: () => 0);
       final heading = headed && section.label != AlphabetSection.tracks
           ? section.label
           : null;
@@ -546,9 +608,17 @@ class _AlphabeticalListState extends State<AlphabeticalList>
           : rows;
       if (to <= from) continue;
       slivers.add(
-        SliverList.builder(
-          itemCount: to - from,
-          itemBuilder: (context, row) {
+        RowsSliver(
+          // Its rows and their height go with the letter, as sections come
+          // before it and as a refresh finds it starting elsewhere.
+          key: widget.rowExtent == null ? null : ValueKey((section.label, nth)),
+          leaps: widget.rowExtent != null,
+          extent: section.label == AlphabetSection.tracks
+              ? widget.tracksExtent ?? widget.rowExtent
+              : widget.rowExtent,
+          places: widget.rowPlaces,
+          remeasured: true,
+          delegate: SliverChildBuilderDelegate((context, row) {
             final first = (from + row) * columns;
             return widget.buildRow(
               context,
@@ -557,9 +627,29 @@ class _AlphabeticalListState extends State<AlphabeticalList>
               heading != null ? row == 0 : from + row == 0,
               _item,
             );
-          },
+          }, childCount: to - from),
         ),
       );
+    }
+    if (widget.places > 0) {
+      // Keyed: sections go in before them as chunks land.
+      slivers
+        ..add(
+          SliverToBoxAdapter(
+            key: const ValueKey('places-start'),
+            child: SizedBox.shrink(key: _placesAnchor),
+          ),
+        )
+        ..add(
+          // All as tall as one another, so those scrolled past need not be
+          // laid out to place the rest.
+          SliverPrototypeExtentList.builder(
+            key: const ValueKey('places'),
+            prototypeItem: widget.buildPlace!(context, 0),
+            itemCount: widget.places,
+            itemBuilder: widget.buildPlace!,
+          ),
+        );
     }
     if (widget.footer != null) {
       slivers.add(SliverToBoxAdapter(child: widget.footer));

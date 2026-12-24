@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../data_model/data_model.dart';
@@ -8,7 +8,6 @@ import '../../providers/toast_provider.dart';
 import '../../providers/url_resolver.dart';
 import '../../theme/app_theme.dart';
 import '../../utils/play_next.dart';
-import '../../utils/web_build_target.dart';
 import '../keyboard/remote_long_press.dart';
 import '../modifier_click.dart';
 import '../procedural_album_art.dart';
@@ -184,8 +183,7 @@ class _SearchAlbumRowState extends ConsumerState<SearchAlbumRow>
                                   resolvedImageUrl,
                                   width: 60,
                                   height: 60,
-                                  cacheWidth: wasmSafeCacheSize(180),
-                                  cacheHeight: wasmSafeCacheSize(180),
+                                  cacheWidth: 180,
                                   fit: BoxFit.cover,
                                   gaplessPlayback: true,
                                   filterQuality: FilterQuality.low,

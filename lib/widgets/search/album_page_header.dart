@@ -1,6 +1,6 @@
 import 'dart:math' as math;
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -10,7 +10,6 @@ import '../../providers/search_session_provider.dart';
 import '../../providers/url_resolver.dart';
 import '../../theme/app_theme.dart';
 import '../../utils/browse_links.dart';
-import '../../utils/web_build_target.dart';
 import '../browse_metadata_link.dart';
 import '../favorite_toggle.dart';
 import '../fitted_title.dart';
@@ -685,7 +684,7 @@ class _AlbumCoverImageState extends State<_AlbumCoverImage> {
     widget.url,
     fit: BoxFit.cover,
     alignment: Alignment.topCenter,
-    cacheWidth: wasmSafeCacheSize(_decodeSize),
+    cacheWidth: _decodeSize,
     gaplessPlayback: true,
     errorBuilder: (_, _, _) => widget.fallback,
   );

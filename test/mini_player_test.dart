@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/misc.dart' show Override;
@@ -126,6 +126,47 @@ Future<void> pumpMiniPlayer(
 // ── Tests ─────────────────────────────────────────────────────────────────────
 
 void main() {
+  testWidgets('the cover is decoded as shown, a wide one by its height', (
+    tester,
+  ) async {
+    tester.view.devicePixelRatio = 3;
+    tester.view.physicalSize = const Size(1200, 2400);
+    addTearDown(tester.view.reset);
+    for (final (ratio, width) in [(null, 138), (2.0, 276), (0.5, 138)]) {
+      final track = Track(
+        id: '1',
+        title: 'Song',
+        duration: 120,
+        album: Album(
+          id: '1',
+          title: 'Album',
+          image: AlbumImage(
+            large: 'https://art.invalid/1.jpg',
+            aspectRatio: ratio,
+          ),
+        ),
+      );
+      await pumpMiniPlayer(
+        tester,
+        queueState: PlayQueueState(
+          playbackState: PlaybackState(
+            state: PlayerStateType.playing,
+            index: 0,
+            currentTrack: track,
+          ),
+          trackList: [track],
+          playbackMode: PlaybackMode.empty,
+          seq: 0,
+        ),
+      );
+      final provider =
+          tester.widget<Image>(find.byType(Image)).image as ResizeImage;
+      expect(provider.width, width);
+      expect(provider.height, isNull);
+      await tester.pumpWidget(const SizedBox());
+    }
+  });
+
   testWidgets('wide mini player follows codec-only changes for DASH', (
     tester,
   ) async {

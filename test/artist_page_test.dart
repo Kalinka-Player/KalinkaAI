@@ -1,4 +1,6 @@
-import 'package:flutter/material.dart';
+import 'dart:async';
+
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -11,6 +13,8 @@ import 'package:kalinka/providers/search_session_provider.dart';
 import 'package:kalinka/providers/source_modules_provider.dart';
 import 'package:kalinka/widgets/search/browse_visit_scope.dart';
 import 'package:kalinka/widgets/search/catalog_page_view.dart';
+import 'package:kalinka/widgets/search_cards/artwork_grid.dart';
+import 'package:kalinka/widgets/search_cards/artwork_grid_card.dart';
 
 const _artistId = 'kalinka:demo:artist:miles';
 
@@ -32,8 +36,10 @@ BrowseItem _track(int n) => BrowseItem(
 
 class _ArtistApi implements KalinkaPlayerProxy {
   final List<BrowseItem> items;
+  final Future<void>? rows;
+  bool probed = false;
 
-  _ArtistApi(this.items);
+  _ArtistApi(this.items, this.rows);
 
   @override
   Future<BrowseItemsList> browse(
@@ -41,12 +47,16 @@ class _ArtistApi implements KalinkaPlayerProxy {
     int offset = 0,
     int limit = 10,
     String? filter,
-  }) async => BrowseItemsList(
-    offset,
-    limit,
-    items.length,
-    items.skip(offset).take(limit).toList(),
-  );
+  }) async {
+    if (probed) await rows;
+    probed = true;
+    return BrowseItemsList(
+      offset,
+      limit,
+      items.length,
+      items.skip(offset).take(limit).toList(),
+    );
+  }
 
   @override
   dynamic noSuchMethod(Invocation invocation) =>
@@ -55,11 +65,13 @@ class _ArtistApi implements KalinkaPlayerProxy {
 
 Future<ProviderContainer> _pump(
   WidgetTester tester,
-  List<BrowseItem> items,
-) async {
+  List<BrowseItem> items, {
+  Future<void>? rows,
+  Artist? artist,
+}) async {
   final container = ProviderContainer(
     overrides: [
-      kalinkaProxyProvider.overrideWithValue(_ArtistApi(items)),
+      kalinkaProxyProvider.overrideWithValue(_ArtistApi(items, rows)),
       sharedPrefsProvider.overrideWithValue(
         await SharedPreferences.getInstance(),
       ),
@@ -76,7 +88,8 @@ Future<ProviderContainer> _pump(
           name: 'Miles Davis',
           canBrowse: true,
           canAdd: false,
-          artist: Artist(id: 'miles', name: 'Miles Davis', albumCount: 2),
+          artist:
+              artist ?? Artist(id: 'miles', name: 'Miles Davis', albumCount: 2),
         ),
       );
   await tester.pumpWidget(
@@ -101,12 +114,70 @@ Future<ProviderContainer> _pump(
       ),
     ),
   );
-  await tester.pumpAndSettle();
+  if (rows == null) {
+    await tester.pumpAndSettle();
+  } else {
+    await tester.pump();
+    await tester.pump();
+  }
   return container;
 }
 
 void main() {
   setUp(() => SharedPreferences.setMockInitialValues({}));
+
+  test('artist captions prefer releases and omit unavailable counts', () {
+    for (final (albums, tracks, label) in [
+      (1, 2, '1 album'),
+      (3, null, '3 albums'),
+      (0, 1, '1 track'),
+      (null, 4, '4 tracks'),
+      (0, 0, ''),
+      (null, null, ''),
+    ]) {
+      final artist = Artist.fromJson({
+        'id': _artistId,
+        'name': 'Miles Davis',
+        'album_count': ?albums,
+        'loose_track_count': ?tracks,
+      });
+      final item = BrowseItem(
+        id: _artistId,
+        canBrowse: true,
+        canAdd: false,
+        artist: artist,
+      );
+      final saved = BrowseItem.fromJson(item.toJson());
+      expect(ArtworkGridCard.captionOf(saved), ('Miles Davis', label));
+    }
+  });
+
+  testWidgets('a track-only artist shows the count above the tracks', (
+    tester,
+  ) async {
+    await _pump(tester, [
+      _track(1),
+      _track(2),
+    ], artist: Artist(id: _artistId, name: 'Miles Davis', looseTrackCount: 2));
+    expect(find.textContaining('2 tracks'), findsOneWidget);
+    expect(find.text('Song 1'), findsOneWidget);
+  });
+
+  testWidgets('a single column keeps the gap between releases as they load', (
+    tester,
+  ) async {
+    await tester.binding.setSurfaceSize(const Size(320, 1000));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    final rows = Completer<void>();
+    await _pump(tester, [_album(1), _album(2)], rows: rows.future);
+    double gap(Finder cards) =>
+        tester.getTopLeft(cards.at(1)).dy -
+        tester.getBottomLeft(cards.first).dy;
+    final waiting = gap(find.byType(ArtworkGridPlaceholder));
+    rows.complete();
+    await tester.pumpAndSettle();
+    expect(waiting, gap(find.byType(ArtworkGridCard)));
+  });
 
   testWidgets('releases and tracks each take a tab, releases first', (
     tester,

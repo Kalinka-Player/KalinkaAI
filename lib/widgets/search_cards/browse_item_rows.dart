@@ -1,6 +1,6 @@
 import 'dart:math';
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../data_model/data_model.dart';
@@ -153,7 +153,7 @@ class BrowseItemRows extends ConsumerWidget {
   /// past the artwork instead of cutting the column of thumbnails in two.
   ///
   /// A table rather than one number: the rows are built five different ways
-  /// and their artwork runs from 44 to 64, so no single offset both clears
+  /// and their artwork runs from 44 to 68, so no single offset both clears
   /// every thumbnail and stays against every text column. Measured, and held
   /// to the measurement by a test — a row that changes its leading geometry
   /// has to say so here.
@@ -161,7 +161,7 @@ class BrowseItemRows extends ConsumerWidget {
       switch (item.browseTypeIn(folder: inFolder)) {
         BrowseType.track => trackTextInset,
         BrowseType.album || BrowseType.artist || BrowseType.catalog => 75,
-        BrowseType.folder => 84,
+        BrowseType.folder => SearchFolderRow.artwork + SearchFolderRow.gap,
         BrowseType.playlist => item.canEdit ? 81 : 71,
         BrowseType.unknown => trackTextInset,
       };

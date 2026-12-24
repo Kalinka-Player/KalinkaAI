@@ -1,7 +1,7 @@
 import 'dart:async';
 
 import 'package:dio/dio.dart' show DioException, RequestOptions;
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -13,6 +13,7 @@ import 'package:kalinka/providers/demo_mode.dart';
 import 'package:kalinka/providers/kiosk_provider.dart';
 import 'package:kalinka/providers/onboarding_provider.dart';
 import 'package:kalinka/providers/playback_time_provider.dart';
+import 'package:kalinka/providers/plugin_issues_provider.dart';
 import 'package:kalinka/providers/server_connect.dart';
 import 'package:kalinka/providers/settings_provider.dart';
 import 'package:kalinka/screens/onboarding_screen.dart';
@@ -111,7 +112,11 @@ Future<ProviderContainer> _pumpPlayer(
     queue: SettableQueue(queueOf(0)),
     api: server,
     connection: _Live.new,
-    overrides: [appLifecycleProvider.overrideWith(_Lifecycle.new)],
+    overrides: [
+      appLifecycleProvider.overrideWith(_Lifecycle.new),
+      // Only the reconnect probes may ask for the modules here.
+      pluginIssuesProvider.overrideWithValue(const {}),
+    ],
   );
   // The queue socket opens once a probe has found the server.
   final connection = container.read(connectionStateProvider.notifier);

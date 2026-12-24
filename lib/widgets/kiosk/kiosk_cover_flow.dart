@@ -1,6 +1,5 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
-import '../../utils/web_build_target.dart';
 import '../procedural_album_art.dart';
 
 /// The cover, swinging aside cover-flow style when the track changes: the
@@ -284,9 +283,7 @@ class _Cover extends StatelessWidget {
 
 ImageProvider _coverImage(String url, double size, BuildContext context) =>
     ResizeImage.resizeIfNeeded(
-      wasmSafeCacheSize(
-        (size * MediaQuery.devicePixelRatioOf(context)).round(),
-      ),
+      (size * MediaQuery.devicePixelRatioOf(context)).round(),
       null,
       NetworkImage(url),
     );

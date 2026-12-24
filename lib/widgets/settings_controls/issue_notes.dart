@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import '../../data_model/presentation_schema.dart' show ConfigIssue;
 import '../../theme/app_theme.dart';
 import 'inline_markdown.dart';

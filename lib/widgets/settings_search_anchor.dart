@@ -1,6 +1,6 @@
 import 'dart:async';
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../data_model/settings_destination.dart';
 import 'settings_controls/settings_jump_target.dart';

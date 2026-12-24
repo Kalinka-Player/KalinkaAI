@@ -1,7 +1,7 @@
 import 'dart:async';
 import 'dart:math' as math;
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../data_model/data_model.dart';
@@ -20,6 +20,7 @@ import '../utils/playback_utils.dart';
 import 'away.dart';
 import 'playback_format_badge.dart';
 import 'column_separator.dart';
+import 'fitted_art.dart' show coverDecodeWidth;
 import 'gradient_progress_line.dart';
 import 'kalinka_toast_overlay.dart' show kalinkaMiniPlayerHeight;
 import 'play_pause_glyph.dart';
@@ -512,6 +513,7 @@ class _MiniPlayerState extends ConsumerState<MiniPlayer>
                       children: [
                         _buildAlbumArt(
                           resolvedImageUrl: resolvedImageUrl,
+                          aspectRatio: currentTrack?.artwork?.aspectRatio,
                           trackId: currentTrack?.id ?? '',
                         ),
                         const SizedBox(width: 10),
@@ -687,6 +689,7 @@ class _MiniPlayerState extends ConsumerState<MiniPlayer>
   /// exists at all.
   Widget _buildAlbumArt({
     required String? resolvedImageUrl,
+    required double? aspectRatio,
     required String trackId,
   }) {
     return Container(
@@ -700,6 +703,11 @@ class _MiniPlayerState extends ConsumerState<MiniPlayer>
               width: 46,
               height: 46,
               fit: BoxFit.cover,
+              cacheWidth: coverDecodeWidth(
+                context,
+                46,
+                aspectRatio: aspectRatio,
+              ),
               errorBuilder: (_, _, _) =>
                   ProceduralAlbumArt(trackId: trackId, size: 46),
             )

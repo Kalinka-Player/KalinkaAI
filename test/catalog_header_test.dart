@@ -3,7 +3,7 @@ import 'dart:io';
 import 'dart:math' as math;
 import 'dart:ui' as ui;
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -389,7 +389,7 @@ void main() {
       final api = _Api(
         count: 1000,
         albumTitle: (i) => i == 1
-            ? 'An album with a long title that wraps across two lines'
+            ? 'An album with a title too long to fit on a single line'
             : 'Album $i',
       );
       final container = await pumpHomeShell(
@@ -423,10 +423,7 @@ void main() {
           center2 = tester.getCenter(second);
       final row = tester.getTopLeft(first).dy;
       expect(tester.getTopLeft(second).dy, closeTo(row, 1));
-      expect(
-        tester.getSize(second).height,
-        greaterThan(tester.getSize(first).height),
-      );
+      expect(tester.getSize(second).height, tester.getSize(first).height);
       final cover = find
           .descendant(of: first, matching: find.byType(AspectRatio))
           .first;
@@ -1596,7 +1593,7 @@ void main() {
   testWidgets(
     'playlists ignore preview shelves and page through their complete tracks',
     (tester) async {
-      final api = _Api(count: 40);
+      final api = _Api(count: 120);
       final page = CatalogPage.category(
         id: 'kalinka:jamendo:playlist:evening',
         title: 'Evening',
@@ -1615,16 +1612,16 @@ void main() {
       expect(find.byType(SearchTrackRow).evaluate().length, lessThan(30));
       expect(api.calls.map((call) => call.id).toSet(), {page.id});
       await tester.scrollUntilVisible(
-        find.text('Track 35'),
+        find.text('Track 95'),
         400,
         scrollable: _scrollable,
       );
       await tester.pumpAndSettle();
-      expect(api.calls.map((call) => call.offset), contains(30));
-      await tester.tap(find.text('Track 35'));
+      expect(api.calls.map((call) => call.offset), contains(50));
+      await tester.tap(find.text('Track 95'));
       await tester.pumpAndSettle();
       expect(api.replaced.single, [page.id]);
-      expect(api.played.single, 35);
+      expect(api.played.single, 95);
       expect(tester.takeException(), isNull);
       await tester.pump(const Duration(seconds: 30));
     },

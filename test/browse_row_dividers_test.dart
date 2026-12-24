@@ -1,11 +1,13 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:kalinka/data_model/data_model.dart';
 import 'package:kalinka/providers/connection_settings_provider.dart';
+import 'package:kalinka/providers/selection_state_provider.dart';
 import 'package:kalinka/widgets/browse_rows_shimmer.dart';
+import 'package:kalinka/widgets/loading_shimmer.dart';
 import 'package:kalinka/widgets/search_cards/browse_item_rows.dart';
 import 'package:kalinka/widgets/search_cards/collection_row.dart';
 
@@ -150,6 +152,29 @@ void main() {
   /// in for makes the list jump when they land. These hold the shimmer's
   /// shapes to the rows they were measured from.
   group('a shimmer occupies the block its rows will fill', () {
+    testWidgets('track times stay aligned while selecting rows', (
+      tester,
+    ) async {
+      await pumpSized(
+        tester,
+        Column(
+          children: [
+            BrowseItemRows(items: [_track()]),
+            const BrowseRowsShimmer(count: 1, still: true),
+          ],
+        ),
+      );
+      final time = find.text('1:40');
+      final bar = find.byType(ShimmerBlock).last;
+      expect(tester.getRect(bar).right, tester.getRect(time).right);
+      ProviderScope.containerOf(
+        tester.element(time),
+        listen: false,
+      ).read(selectionStateProvider.notifier).enterSelectionMode(_track().id);
+      await tester.pump();
+      expect(tester.getRect(bar).right, tester.getRect(time).right);
+    });
+
     testWidgets('the search row, side to side and top to bottom', (
       tester,
     ) async {
@@ -166,6 +191,37 @@ void main() {
         BrowseItemRows.textInsetOf(_track()),
       );
     });
+
+    for (final (shape, item) in [
+      (ShimmerRowShape.album, _album()),
+      (ShimmerRowShape.artist, _artist()),
+      (ShimmerRowShape.playlist, _playlist()),
+      (ShimmerRowShape.catalog, _catalog()),
+      (ShimmerRowShape.folder, _folder()),
+      (ShimmerRowShape.listedCollection, _playlist(canEdit: true)),
+    ]) {
+      testWidgets('${shape.name} keeps the name, divider and row height', (
+        tester,
+      ) async {
+        final loaded = await pumpSized(
+          tester,
+          BrowseItemRows(
+            items: [item, item],
+            inFolder: shape == ShimmerRowShape.folder,
+          ),
+        );
+        final title = tester.getRect(find.text(_title).first);
+        final divider = tester.getRect(find.byType(Divider).first);
+        final waiting = await pumpSized(
+          tester,
+          BrowseRowsShimmer(shape: shape, count: 2),
+        );
+        final line = tester.getRect(find.byType(ShimmerBlock).at(1));
+        expect(waiting.height, loaded.height);
+        expect(tester.getRect(find.byType(Divider).first), divider);
+        expect(line.centerLeft, title.centerLeft);
+      });
+    }
 
     testWidgets('the taller row a collection takes on its shelf', (
       tester,

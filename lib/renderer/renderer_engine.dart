@@ -8,7 +8,6 @@ import 'dart:async';
 import 'package:fixnum/fixnum.dart';
 
 import '../generated/kalinka/renderer/v1/renderer.pb.dart' as pb;
-import 'browser_settings.dart';
 import 'renderer_backend.dart';
 
 class _Session {
@@ -31,11 +30,6 @@ class RendererOutbound {
 
 class RendererEngine {
   final RendererAudioBackend _backend;
-
-  late final BrowserSettings settings = switch (_backend) {
-    ConfigurableRenderer(:final settings) => settings,
-    _ => BrowserSettings.empty(),
-  };
 
   /// How long a session survives without a route to its owner.
   final Duration ownerGrace;
@@ -69,10 +63,8 @@ class RendererEngine {
   /// Targeted protocol messages without a per-connection message_id.
   Stream<RendererOutbound> get messages => _messages.stream;
 
-  /// For Hello: what the backend decodes, DSD included where the browser can
-  /// convert it. No live PCM, DSP or levels.
+  /// For Hello: what the backend decodes. No DSD, live PCM, DSP or levels.
   pb.Capabilities get capabilities => pb.Capabilities(
-    dsd: _backend.formats.any((format) => format.mediaType == 'audio/dsd'),
     formats: [
       for (final format in _backend.formats)
         pb.MediaFormat(

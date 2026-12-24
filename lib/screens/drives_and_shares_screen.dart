@@ -1,11 +1,12 @@
 import 'dart:async';
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../widgets/settings_search_anchor.dart';
 import '../data_model/presentation_schema.dart' show OptionSpec;
+import '../data_model/problem_report.dart';
 import '../data_model/storage.dart';
 import '../providers/kalinka_player_api_provider.dart';
 import '../providers/search_session_provider.dart';
@@ -20,6 +21,7 @@ import '../widgets/failure_note.dart';
 import '../widgets/hover_text_action.dart';
 import '../widgets/kalinka_button.dart';
 import '../widgets/kalinka_dialog.dart';
+import '../widgets/problem_report_form.dart';
 import '../widgets/search_cards/track_row_support.dart' show itemIcon;
 import '../widgets/settings_controls/module_status_badge.dart'
     show ModuleStatusBadge;
@@ -565,6 +567,7 @@ class _DeviceRowState extends ConsumerState<_DeviceRow> {
         ? _MountFailure(
             id: device.id,
             name: device.label,
+            network: device.medium == StorageMedium.network,
             error: error,
             detail: device.errorDetail,
             onDismiss: device.canDismiss ? _dismiss : null,
@@ -696,6 +699,8 @@ class _DeviceRowState extends ConsumerState<_DeviceRow> {
 class _MountFailure extends StatelessWidget {
   final String id;
   final String name;
+  final bool network;
+  final DateTime? observedAt;
   final String error;
   final String? detail;
   final VoidCallback? onDismiss;
@@ -703,6 +708,8 @@ class _MountFailure extends StatelessWidget {
   const _MountFailure({
     required this.id,
     required this.name,
+    required this.network,
+    this.observedAt,
     required this.error,
     this.detail,
     this.onDismiss,
@@ -716,11 +723,11 @@ class _MountFailure extends StatelessWidget {
       message: error,
       onDismiss: onDismiss,
       dismissKey: ValueKey('dismiss-$id'),
-      footer: detail == null
-          ? null
-          // The note may be narrower than the link: beside a dismiss, or at
-          // large text sizes.
-          : FittedBox(
+      footer: Wrap(
+        spacing: 12,
+        children: [
+          if (detail != null)
+            FittedBox(
               fit: BoxFit.scaleDown,
               alignment: AlignmentDirectional.centerStart,
               child: HoverTextAction(
@@ -738,9 +745,33 @@ class _MountFailure extends StatelessWidget {
                 ),
               ),
             ),
+          _reportMount(context, network: network, observedAt: observedAt),
+        ],
+      ),
     );
   }
 }
+
+Widget _reportMount(
+  BuildContext context, {
+  required bool network,
+  DateTime? observedAt,
+}) => FittedBox(
+  fit: BoxFit.scaleDown,
+  child: HoverTextAction(
+    label: 'Report problem',
+    mono: false,
+    trailingIcon: Icons.chevron_right,
+    fontSize: KalinkaTypography.baseSize + 1,
+    padding: const EdgeInsets.only(top: 6),
+    color: KalinkaColors.textSecondary,
+    hoverColor: KalinkaColors.textPrimary,
+    onTap: () => showProblemReport(
+      context,
+      incident: ReportIncident.mount(network: network, observedAt: observedAt),
+    ),
+  ),
+);
 
 class _DetailsDialog extends ConsumerWidget {
   final String name;
@@ -1256,6 +1287,7 @@ class _AddShareDialogState extends ConsumerState<_AddShareDialog> {
   Timer? _lookup;
   String? _error;
   DeviceAnswer? _failed;
+  DateTime? _failedAt;
   bool _busy = false;
 
   /// The shares this dialog failed to mount, for the server to stop
@@ -1328,6 +1360,7 @@ class _AddShareDialogState extends ConsumerState<_AddShareDialog> {
           setState(() {
             _busy = false;
             _failed = answer;
+            _failedAt = DateTime.now();
           });
         }
         return;
@@ -1339,6 +1372,7 @@ class _AddShareDialogState extends ConsumerState<_AddShareDialog> {
         setState(() {
           _busy = false;
           _error = _reason(e);
+          _failedAt = DateTime.now();
         });
       }
     }
@@ -1405,12 +1439,24 @@ class _AddShareDialogState extends ConsumerState<_AddShareDialog> {
               version: _version,
               onVersion: (version) => setState(() => _version = version),
             ),
-            if (_error case final error?) _failure(error),
+            if (_error case final error?) ...[
+              _failure(error),
+              Align(
+                alignment: AlignmentDirectional.centerStart,
+                child: _reportMount(
+                  context,
+                  network: true,
+                  observedAt: _failedAt,
+                ),
+              ),
+            ],
             if (failed != null)
               Padding(
                 padding: const EdgeInsets.only(top: 8),
                 child: _MountFailure(
                   id: failed.id,
+                  network: true,
+                  observedAt: _failedAt,
                   name: '${_host.trim()}:${_export.trim()}',
                   error: failed.error ?? 'It could not be mounted.',
                   detail: failed.errorDetail,

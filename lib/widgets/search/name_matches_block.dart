@@ -1,6 +1,6 @@
 import 'dart:math' as math;
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/rendering.dart';
 
 import '../../data_model/browse_filters.dart';
@@ -155,8 +155,15 @@ class NameMatchesBlock extends StatelessWidget {
             ),
           )
         else if (!settled)
-          const SliverToBoxAdapter(
-            child: BrowseRowsShimmer(count: previewCount),
+          SliverToBoxAdapter(
+            child: SourceAttributionScope(
+              source: null,
+              child: BrowseRowsShimmer.listing(
+                count: previewCount,
+                shape: ShimmerRowShape.forPreview(layout?.contentType),
+                table: filter.type != null,
+              ),
+            ),
           )
         else
           SourceAttributionScope(

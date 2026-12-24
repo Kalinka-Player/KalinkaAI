@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart' show Color, IconData;
+import 'package:flutter/widgets.dart' show Color, IconData;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../data_model/data_model.dart';

@@ -1,5 +1,5 @@
 import 'package:flutter/gestures.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -15,6 +15,7 @@ import 'package:kalinka/providers/wire_event_provider.dart'
 import 'package:kalinka/theme/app_theme.dart';
 import 'package:kalinka/widgets/catalog_art.dart';
 import 'package:kalinka/widgets/fitted_art.dart';
+import 'package:kalinka/widgets/loading_shimmer.dart' show ShimmerBlock;
 import 'package:kalinka/widgets/search_cards/artwork_grid.dart';
 import 'package:kalinka/widgets/search_cards/artwork_grid_card.dart';
 import 'package:kalinka/widgets/search_cards/browse_navigation_scope.dart';
@@ -25,6 +26,7 @@ import 'package:kalinka/widgets/tap_highlight.dart' show kalinkaOverlay;
 import 'support/favorites_server.dart';
 import 'support/focus.dart';
 import 'support/home_shell.dart' show SettableConnection;
+import 'support/tooltip.dart';
 
 class _Api implements KalinkaPlayerProxy {
   final replaced = <List<String>>[];
@@ -187,6 +189,26 @@ void main() {
       expect(provider.height, isNull);
       expect(image.fit, BoxFit.cover);
     }
+  });
+
+  testWidgets('a cover on its way in shows a placeholder, and none again as it '
+      'is resized', (tester) async {
+    await _mount(tester, albumWithArt, width: 200, dpr: 1);
+    final cover = find.byType(Image);
+    Widget framed(int? frame) {
+      final image = tester.widget<Image>(cover);
+      return image.frameBuilder!(
+        tester.element(cover),
+        const SizedBox(key: ValueKey('cover')),
+        frame,
+        false,
+      );
+    }
+
+    expect(framed(null), isA<ShimmerBlock>());
+    expect(framed(0).key, const ValueKey('cover'));
+    await _mount(tester, albumWithArt, width: 400, dpr: 1);
+    expect(framed(null).key, const ValueKey('cover'));
   });
 
   testWidgets('small resizes reuse the same decoded cover cache entry', (
@@ -400,7 +422,7 @@ void main() {
       );
       expect(icon.icon, Icons.favorite_border_rounded);
       expect(icon.color, KalinkaColors.textPrimary);
-      expect(find.byTooltip('Add to favourites'), findsOneWidget);
+      expect(findTooltip('Add to favourites'), findsOneWidget);
       expect(tester.takeException(), isNull);
     });
 
@@ -459,7 +481,7 @@ void main() {
       );
       expect(icon.icon, Icons.favorite_rounded);
       expect(icon.color, KalinkaColors.textPrimary);
-      expect(find.byTooltip('Remove from favourites'), findsOneWidget);
+      expect(findTooltip('Remove from favourites'), findsOneWidget);
 
       await tester.tap(_coverHeart);
       await tester.pump();
@@ -506,7 +528,7 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(_coverHeart, findsOneWidget);
-      expect(find.byTooltip('Remove from favourites'), findsOneWidget);
+      expect(findTooltip('Remove from favourites'), findsOneWidget);
     });
 
     testWidgets('is no artist\'s, no catalog\'s, and none where the source '

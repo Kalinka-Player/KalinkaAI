@@ -77,11 +77,11 @@ source and response type. Retain successful results when another source fails.
 
 | Page | Preserve |
 | --- | --- |
-| Catalog | **View all** follows the section's ID and supported filters. [Grid/List](../lib/providers/listing_presentation_provider.dart) is a per-listing device preference, independent of the Home preview. Use the declared default until the user chooses. Tracks use rows. |
+| Catalog | **View all** follows the section's ID and supported filters. [Grid/List](../lib/providers/listing_presentation_provider.dart) is a per-listing device preference, independent of the Home preview. Use the declared default until the user chooses. Tracks use rows. A listing whose total is known is its full length at once: still placeholders, as tall as the cards or rows, hold the places of items to come, and what is in sight loads wherever the list is taken, not all there is up to it. The first request is sized to the pane, and the same placeholders fill the pane until it lands. About a page either side of what is built stays in memory; the rest is reduced to its ID, name and type, and fetched again when scrolled back to. Do not shimmer them. An indexed listing has all its letters from the start where the server gives their positions (`GET /browse/{id}/index`, API 0.32). A My Library folder does too: its letters are its subfolders' alone, and its own tracks follow as one run, headed and numbered from where the server says they start. Without them it loads in order and keeps all it has loaded: the places follow the last loaded letter, where the index stays until their own letters arrive. |
 | Album | Use the [album layout](../lib/widgets/search/album_pane_layout.dart) for cover, actions and tracks. Keep linked artist metadata accessible and omit missing fields. |
 | Artist | Offer the available releases and tracks. Keep tab state on Back. Pin opens the artist again. |
 | Playlist or collection | Preserve order and duplicate occurrences. Offer selection, reordering and editing only where supported. |
-| Folder | Keep the [folder trail](../lib/widgets/search/folder_trail.dart), actions and fast scroller clear of one another. Filter within the current folder. |
+| Folder | Keep the [folder trail](../lib/widgets/search/folder_trail.dart), actions and fast scroller clear of one another. Filter within the current folder. A folder walked back into opens where it was left, with what it had loaded, however far down. |
 | Drives | Browse mounted media directly. [Add to library](../lib/widgets/search/drive_folder_actions.dart) is an explicit indexing action. Handle unmounts while the folder is open. |
 
 Use the [alphabet index](../lib/widgets/alphabetical_list.dart) for eligible My Library listings

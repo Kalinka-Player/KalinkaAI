@@ -1,7 +1,7 @@
 import 'dart:io';
 import 'dart:ui' as ui;
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -75,8 +75,8 @@ void main() {
           network,
           for (var size = 64; size <= 512; size += 64)
             ResizeImage(network, width: size),
-          ResizeImage(network, width: 132, height: 132),
-          ResizeImage(network, width: 44, height: 44),
+          ResizeImage(network, width: 132),
+          ResizeImage(network, width: 44),
           ResizeImage(network, width: 1024),
         ];
         for (final provider in providers) {

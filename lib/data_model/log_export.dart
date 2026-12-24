@@ -1,3 +1,12 @@
+const logExportPeriods = {
+  'Last 5 minutes': Duration(minutes: 5),
+  'Last 15 minutes': Duration(minutes: 15),
+  'Last 30 minutes': Duration(minutes: 30),
+  'Last hour': Duration(hours: 1),
+  'Last 24 hours': Duration(days: 1),
+  'Last 7 days': Duration(days: 7),
+};
+
 /// Where a server's log export stands, as `GET /server/logs/export` reports.
 enum LogExportState { none, preparing, ready, failed }
 

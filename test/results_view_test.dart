@@ -5,7 +5,7 @@ import 'dart:ui' as ui;
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -20,6 +20,7 @@ import 'package:kalinka/providers/connection_state_provider.dart';
 import 'package:kalinka/providers/kalinka_player_api_provider.dart';
 import 'package:kalinka/providers/kiosk_provider.dart';
 import 'package:kalinka/providers/listing_presentation_provider.dart';
+import 'package:kalinka/providers/plugin_issues_provider.dart';
 import 'package:kalinka/providers/search_session_provider.dart';
 import 'package:kalinka/providers/source_modules_provider.dart';
 import 'package:kalinka/theme/app_theme.dart';
@@ -55,15 +56,26 @@ import 'package:kalinka/widgets/search_cards/track_row_support.dart';
 import 'package:kalinka/widgets/browse_filters/search_filter_overlay.dart';
 import 'package:kalinka/widgets/browse_filters/active_filter_chips.dart';
 
-BrowseItem _artist(String source, String id, String name, MatchTier tier) =>
-    BrowseItem(
-      id: 'kalinka:$source:artist:$id',
-      name: name,
-      canBrowse: true,
-      canAdd: false,
-      artist: Artist(id: 'kalinka:$source:artist:$id', name: name),
-      match: NameMatch(tier: tier, score: tier == MatchTier.exact ? 100 : 60),
-    );
+BrowseItem _artist(
+  String source,
+  String id,
+  String name,
+  MatchTier tier, {
+  int? albums,
+  int? tracks,
+}) => BrowseItem(
+  id: 'kalinka:$source:artist:$id',
+  name: name,
+  canBrowse: true,
+  canAdd: false,
+  artist: Artist(
+    id: 'kalinka:$source:artist:$id',
+    name: name,
+    albumCount: albums,
+    looseTrackCount: tracks,
+  ),
+  match: NameMatch(tier: tier, score: tier == MatchTier.exact ? 100 : 60),
+);
 
 BrowseItem _track(
   String source,
@@ -282,6 +294,7 @@ Future<ProviderContainer> _pump(
   final container = ProviderContainer(
     overrides: [
       noReceivers,
+      pluginIssuesProvider.overrideWithValue(const {}),
       indexerStatusProvider.overrideWith(_IdleIndexer.new),
       sharedPrefsProvider.overrideWithValue(_prefs),
       kalinkaProxyProvider.overrideWithValue(api),
@@ -1222,7 +1235,7 @@ void main() {
                   album: Album(
                     id: '$i',
                     title: i % 3 == 0
-                        ? 'Album $i with a longer title that wraps across lines'
+                        ? 'Album $i with a longer title that needs an ellipsis'
                         : 'Album $i',
                     year: i % 2 == 0 ? 2020 : null,
                   ),
@@ -1295,8 +1308,10 @@ void main() {
                   _artist(
                     'localfiles',
                     '$i',
-                    'A long artist name $i',
+                    'A long artist name $i from the library',
                     MatchTier.partial,
+                    albums: i.isOdd ? 3 : null,
+                    tracks: i.isEven ? 4 : null,
                   ),
               ],
             },
@@ -1316,10 +1331,21 @@ void main() {
         expect(find.byTooltip('List view'), findsOneWidget);
         expect(find.byTooltip('Grid view'), findsNothing);
         expect(find.byType(ArtworkGridCard), findsWidgets);
+        final artistName = tester.widget<Text>(
+          find.textContaining('A long artist name').first,
+        );
+        expect(artistName.maxLines, 1);
+        expect(artistName.overflow, TextOverflow.ellipsis);
+        expect(find.text('4 tracks'), findsWidgets);
         await _capture(tester, key, 'search-artists-grid-${width.toInt()}');
         await tester.tap(find.byTooltip('List view'));
         await tester.pumpAndSettle();
         expect(find.byType(SearchArtistRow), findsWidgets);
+        expect(
+          find.text('Artist · 4 tracks', findRichText: true),
+          findsWidgets,
+        );
+        await _capture(tester, key, 'search-artists-list-${width.toInt()}');
         final before = container.read(listingPresentationProvider);
         tester.view.physicalSize = const Size(1600, 1000);
         await tester.pumpAndSettle();
@@ -1331,6 +1357,7 @@ void main() {
         );
         expect(container.read(listingPresentationProvider), before);
         expect(find.byType(SearchArtistRow), findsWidgets);
+        expect(find.text('4 tracks'), findsWidgets);
         expect(tester.takeException(), isNull);
       },
     );
@@ -1350,7 +1377,9 @@ void main() {
       expect(find.byType(ArtworkGridShimmer), findsOneWidget);
       expect(
         tester
-            .widget<ArtworkGridShimmer>(find.byType(ArtworkGridShimmer))
+            .widget<ArtworkGridPlaceholder>(
+              find.byType(ArtworkGridPlaceholder).first,
+            )
             .round,
         isTrue,
       );
@@ -1359,7 +1388,11 @@ void main() {
       await tester.tap(find.byTooltip('List view'));
       await tester.pump(_settle);
       expect(find.byType(ArtworkGridShimmer), findsNothing);
-      expect(find.byType(BrowseRowsShimmer), findsOneWidget);
+      expect(
+        tester.widget<BrowseRowsShimmer>(find.byType(BrowseRowsShimmer)).shape,
+        ShimmerRowShape.artist,
+      );
+      await _capture(tester, key, 'search-artists-list-shimmer');
       gate.complete();
       await tester.pumpAndSettle();
       expect(find.byType(PresentationToggle), findsOneWidget);

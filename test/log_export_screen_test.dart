@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -143,6 +143,24 @@ Future<void> _close(WidgetTester tester) async {
 }
 
 void main() {
+  for (final minutes in [5, 15, 30]) {
+    testWidgets('can request the last $minutes minutes of logs', (
+      tester,
+    ) async {
+      final api = _Api(LogExportStatus.none);
+      await _open(tester, api, _Saver(canShare: false));
+      await tester.tap(find.byType(DropdownButton<String>));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Last $minutes minutes').hitTestable());
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Prepare logs'));
+      await tester.pump();
+      expect(api.lookback, Duration(minutes: minutes));
+      expect(api.includeLocalRenderer, isFalse);
+      await _close(tester);
+    });
+  }
+
   testWidgets('offers the period and the local renderer, then prepares', (
     tester,
   ) async {

@@ -1,10 +1,12 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../providers/playback_failure_provider.dart';
 import '../theme/app_theme.dart';
+import 'hover_text_action.dart';
 import 'kalinka_popover.dart';
 import 'overlay_card.dart';
+import 'problem_report_form.dart';
 
 /// Keep Play available for retry. Only the visible transport owns the popup,
 /// even when the expanded phone player covers another mounted mini player.
@@ -140,28 +142,54 @@ class PlaybackErrorPopup extends ConsumerWidget {
             ),
             const SizedBox(width: 12),
             Expanded(
-              child: SingleChildScrollView(
-                primary: false,
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      'Playback error',
-                      style: KalinkaTextStyles.settingsPageTitle,
-                    ),
-                    const SizedBox(height: 5),
-                    Text(
-                      message,
-                      style: KalinkaTextStyles.trayRowSublabel.copyWith(
-                        fontSize: 15,
-                        color: KalinkaColors.textPrimary.withValues(
-                          alpha: 0.78,
-                        ),
-                        height: 1.35,
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Flexible(
+                    child: SingleChildScrollView(
+                      primary: false,
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            'Playback error',
+                            style: KalinkaTextStyles.settingsPageTitle,
+                          ),
+                          const SizedBox(height: 5),
+                          Text(
+                            message,
+                            style: KalinkaTextStyles.trayRowSublabel.copyWith(
+                              fontSize: 15,
+                              color: KalinkaColors.textPrimary.withValues(
+                                alpha: 0.78,
+                              ),
+                              height: 1.35,
+                            ),
+                          ),
+                        ],
                       ),
                     ),
-                  ],
-                ),
+                  ),
+                  FittedBox(
+                    fit: BoxFit.scaleDown,
+                    child: HoverTextAction(
+                      label: 'Report problem',
+                      mono: false,
+                      color: KalinkaColors.textSecondary,
+                      hoverColor: KalinkaColors.textPrimary,
+                      trailingIcon: Icons.chevron_right,
+                      padding: const EdgeInsets.symmetric(vertical: 8),
+                      onTap: () {
+                        final incident = ref
+                            .read(playbackFailuresProvider)
+                            .incident;
+                        showProblemReport(context, incident: incident);
+                        ref.read(playbackFailuresProvider.notifier).dismiss();
+                      },
+                    ),
+                  ),
+                ],
               ),
             ),
             const SizedBox(width: 6),

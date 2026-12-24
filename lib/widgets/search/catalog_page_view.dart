@@ -2,7 +2,7 @@ import 'dart:async';
 import 'dart:math' as math;
 import 'dart:ui' as ui;
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/rendering.dart' show RenderAbstractViewport;
 import 'package:flutter/scheduler.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -25,7 +25,6 @@ import '../../providers/source_modules_provider.dart';
 import '../../providers/storage_volumes_provider.dart';
 import '../../providers/url_resolver.dart';
 import '../../theme/app_theme.dart';
-import '../../utils/web_build_target.dart';
 import '../../utils/compact_pane_layout.dart';
 import '../../utils/library_alphabet.dart';
 import '../../utils/playback_utils.dart';
@@ -37,6 +36,7 @@ import '../browse_filters/presentation_toggle.dart';
 import '../browse_rows_shimmer.dart';
 import '../home/catalog_pin_button.dart';
 import '../infinite_list_view.dart';
+import '../loading_shimmer.dart';
 import '../measure_size.dart';
 import '../page_banner.dart';
 import '../search_cards/artwork_grid_card.dart';
@@ -218,9 +218,10 @@ class _CatalogPageViewState extends ConsumerState<CatalogPageView> {
   /// What each listing shown here led with. Where its catalog does not say
   /// what it holds, the first item decides how it lays out a grid and how
   /// it shimmers when it loads again, never the rest of the listing.
-  final _firstKinds = <String, ({BrowseType type, bool playableCover})>{};
+  final _firstKinds =
+      <String, ({PreviewContentType type, bool playableCover})>{};
   String? _listingKey;
-  ({BrowseType type, bool playableCover})? get _firstKind =>
+  ({PreviewContentType type, bool playableCover})? get _firstKind =>
       _firstKinds[_listingKey];
 
   // Named shelves the source could only supply once this page was opened.
@@ -479,19 +480,17 @@ class _CatalogPageViewState extends ConsumerState<CatalogPageView> {
     // keeps the same catalogs as compact rows, in the same order.
     final previewShelves =
         grid && _discoveryKey == listingKey && _discoveryShelves.isNotEmpty;
-    // What a grid holds: what its catalog says, else what it led with.
-    final gridKind = switch (layout?.contentType) {
-      PreviewContentType.album => BrowseType.album,
-      PreviewContentType.artist => BrowseType.artist,
-      PreviewContentType.playlist => BrowseType.playlist,
-      PreviewContentType.catalog => BrowseType.catalog,
-      PreviewContentType.track => BrowseType.track,
-      _ => _firstKind?.type,
+    // Use the declared item kind for both presentations, falling back
+    // to the first item the listing returned for this filter.
+    final contentType = switch (layout?.contentType) {
+      null || PreviewContentType.unknown => _firstKind?.type,
+      final type => type,
     };
     // Covers take the shape their shelf declares; a category's card is 3:1.
     final coverShape = layout?.itemAspectRatio ?? 1.0;
     final banners =
-        gridKind == BrowseType.catalog && _firstKind?.playableCover != true;
+        contentType == PreviewContentType.catalog &&
+        _firstKind?.playableCover != true;
     final cardShape = banners ? 3.0 : coverShape;
     // A folder walked back into opens where it was left, with what it had
     // loaded, which the rows' headings count from.
@@ -547,10 +546,10 @@ class _CatalogPageViewState extends ConsumerState<CatalogPageView> {
 
     final itemSummary = _total < 0
         ? null
-        : '$_total ${switch (gridKind) {
-            BrowseType.album => _total == 1 ? 'album' : 'albums',
-            BrowseType.artist => _total == 1 ? 'artist' : 'artists',
-            BrowseType.track => _total == 1 ? 'track' : 'tracks',
+        : '$_total ${switch (contentType) {
+            PreviewContentType.album => _total == 1 ? 'album' : 'albums',
+            PreviewContentType.artist => _total == 1 ? 'artist' : 'artists',
+            PreviewContentType.track => _total == 1 ? 'track' : 'tracks',
             _ => _total == 1 ? 'item' : 'items',
           }}';
     if (_reportedItemSummary != itemSummary) {
@@ -681,297 +680,436 @@ class _CatalogPageViewState extends ConsumerState<CatalogPageView> {
 
     final alphabet = previewShelves ? null : libraryAlphabetFor(listing.id);
 
+    final scale = MediaQuery.textScalerOf(context).scale(16) / 16;
     InfiniteListView<BrowseItem> listOf(
       Widget? head, {
       int columns = 1,
       bool grid = false,
       bool compact = false,
       double topInset = 0,
-    }) => InfiniteListView(
-      // Scroll kept for this visit only: the same page opened again starts
-      // at its top. A folder's place is kept in [_folderPlacesProvider].
-      key: page.folderLayout
-          ? ValueKey(listing.id)
-          : PageStorageKey((visit.visitId, listing.id)),
-      // Only the facets the server honours restart the list, so touching an
-      // inert placeholder never costs a refetch.
-      reloadKey: reloadKey,
-      refreshKey: (_artRefresh, libraryRevision, _liveRead, volumes),
-      onLoaded: (rows, appended) => _rowsLoaded(
-        rows.where((item) => previewsInPlace(item, query: query)),
-        appended,
-      ),
-      place: _place,
-      onLeave: page.folderLayout
-          ? (place) => _keepPlace(places, listing.id!, place)
-          : null,
-      pullToRefresh: true,
-      refreshEdgeOffset: isAlbum ? 0 : widget.topBarInset,
-      // The shelves its header holds reload with it.
-      onPullToRefresh: previewShelves
-          ? () => SectionShelves.refresh(ref, _discoveryShelves, query)
-          : identical(listing, page) && page.sections.isNotEmpty
-          ? () => SectionShelves.refresh(ref, page.sections, query)
-          : null,
-      fastScroll: !previewShelves,
-      alphabetLabel: alphabet,
-      // A folder heads its folders and tracks, not each letter.
-      alphabetHeadings: !page.folderLayout,
-      alphabetMinimum: page.folderLayout
-          ? AlphabeticalList.folderMinimumItems
-          : AlphabeticalList.minimumItems,
-      fastScrollLabel: page.folderLayout ? _initialOf : null,
-      fastScrollPadding: EdgeInsets.only(
-        // Without the chrome, the actions are held over the list instead.
-        top:
-            topInset +
-            (isAlbum ? 0 : widget.topBarInset) +
-            CatalogSliverHeader.pinnedExtent(
-              context,
-              actions:
-                  !widget.folderActionsInHeader &&
-                  page.folderLayout &&
-                  FolderPageActions.anyFor(page, listing),
-            ),
-        bottom: 8,
-      ),
-      // Album and folder headings change as later chunks land.
-      rowsDependOn: isAlbum || page.folderLayout
-          ? null
-          : (loaded) => (
-              trackIdsMemo.source(loaded),
-              trackIdsMemo.details(loaded),
-              trackIdsMemo.artists(loaded),
-              trackIdsMemo.tracksOnly(loaded),
-              trackIdsMemo.favorites(loaded),
-            ),
-      // No horizontal list padding — the banner bleeds edge to edge; rows and
-      // separators carry their own 16px inset instead.
-      padding: const EdgeInsets.only(bottom: 24),
-      header: head,
-      // Register the overlaid toolbar as an obstruction for keyboard reveal,
-      // while still letting tracks paint behind its transparent fade.
-      sliverHeader: topInset > 0
-          ? PinnedHeaderSliver(child: SizedBox(height: topInset))
-          : sliverHeader,
-      columns: columns,
-      fullWidth: previewShelves ? _discoveryShelves.contains : null,
-      rowPadding: EdgeInsets.symmetric(
-        horizontal: grid ? 16 - ArtworkGridCard.inset : 16,
-      ),
-      // A grid's frames abut, as a Home rail's do.
-      columnGap: grid ? 0 : 16,
-      rowGap: grid ? 0 : 6,
-      fetchChunk: (offset, limit) async {
-        final api = ref.read(kalinkaProxyProvider);
-        final list = await api.browse(
-          listing.id!,
-          offset: offset,
-          limit: limit,
-          filter: query.encoded(capabilities),
-        );
-        _pollWhileComposing(list.items);
-        if (offset == 0 && list.items.isNotEmpty) {
-          final first = list.items.first;
-          _firstKinds[listingKey] = (
-            type: first.browseType,
-            playableCover: first.hasPlayableCover,
-          );
-        }
-        _total = list.total;
-        if (isAlbum) _readAlbumDetails(list, offset);
-        return ItemChunk(items: list.items, total: list.total);
-      },
-      // Inset past the artwork of the row it follows, so the thumbnails read
-      // as one uninterrupted column down the page.
-      separatorBuilder: (context, _, above) => grid
-          ? const SizedBox.shrink()
+      Size pane = Size.infinite,
+    }) {
+      // An album's rows vary too much in height, under their headings, to hold
+      // places for; a drive's folders change as they are read.
+      final holdsPlaces =
+          !isAlbum &&
+          !previewShelves &&
+          (!page.folderLayout || alphabet != null || listing.letterIndex);
+      final rowShape = switch (contentType) {
+        _ when page.folderLayout => ShimmerRowShape.folder,
+        _ when isAlbum =>
+          compact
+              ? ShimmerRowShape.compactAlbumTrack
+              : ShimmerRowShape.albumTrack,
+        _ when page.canEdit && !page.isPlaylist =>
+          ShimmerRowShape.listedCollection,
+        _ => ShimmerRowShape.forPreview(contentType),
+      };
+      final rowExtent = grid && contentType != PreviewContentType.track
+          ? artworkGridRowExtent(
+              pane.width - 2 * (16 - ArtworkGridCard.inset),
+              scale,
+              columns: columns,
+              shape: banners ? 3 : coverShape,
+              bare: banners,
+            )
+          : rowShape.height + (grid ? 0 : rowShape.dividerHeight);
+      // Rows of places to fill the pane with until the first items land.
+      // A folder can consist entirely of the shorter, numbered tracks.
+      final shortest = page.folderLayout
+          ? ShimmerRowShape.folderTrack.height +
+                ShimmerRowShape.folderTrack.dividerHeight
+          : rowExtent;
+      final paneRows = pane.height.isFinite && shortest > 0
+          ? (pane.height / shortest).ceil().clamp(1, 40)
+          : 8;
+      // A single column carries its own inset. InfiniteListView supplies
+      // the outer padding for rows spanning multiple columns.
+      final gridPlace = contentType == PreviewContentType.track
+          ? Padding(
+              padding: columns == 1
+                  ? const EdgeInsets.symmetric(horizontal: 16)
+                  : _GridTrack.padding,
+              child: const BrowseRowsShimmer(count: 1, still: true),
+            )
           : Padding(
-              padding: EdgeInsets.only(
-                left:
-                    16 +
-                    BrowseItemRows.textInsetOf(
-                      above,
-                      inFolder: page.folderLayout,
-                    ) +
-                    (numberedInFolder(above)
-                        ? SearchTrackRow.folderNumberWidth
-                        : 0),
-                right: 16,
+              padding: EdgeInsets.symmetric(
+                horizontal: columns == 1 ? 16 - ArtworkGridCard.inset : 0,
               ),
-              child: Divider(
-                color: KalinkaColors.borderSubtle,
-                thickness: 1,
-                height: isAlbum ? 1 : 14,
-              ),
-            ),
-      itemBuilder: (context, item, index, loaded) {
-        if (previewShelves && _discoveryShelves.contains(item)) {
-          return SectionShelves(sections: [item], query: query);
-        }
-        Widget attributed(Widget child) => SourceAttributionScope(
-          source:
-              page.isCatalog &&
-                  (listing.provider?.trim().isNotEmpty == true ||
-                      listing.description?.trim().isNotEmpty == true) &&
-                  trackIdsMemo.source(loaded) == sourceOfId(listing.id!)
-              ? sourceOfId(listing.id!)
-              : null,
-          child: child,
-        );
-        if (grid && _inGrid(item)) {
-          final card = ArtworkGridCard(
-            item: item,
-            shape: coverShape,
-            compact: compact,
-          );
-          return attributed(
-            columns == 1
-                ? Padding(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 16 - ArtworkGridCard.inset,
-                    ),
-                    child: card,
-                  )
-                : card,
-          );
-        }
-        // Most listings play their loaded tracks from the tapped row.
-        // Station listings ask to play only the chosen track.
-        final trackIds = listing.playIndividually
-            ? const <String>[]
-            : trackIdsMemo.of(loaded);
-        if (grid && columns > 1) {
-          return attributed(
-            _GridTrack(
-              item: item,
-              queueContextIds: trackIds.isEmpty ? null : trackIds,
-              favorites: trackIdsMemo.favorites(loaded),
-            ),
-          );
-        }
-        // Unfiltered, a row's place in the listing is its place in the
-        // container, which then plays whole from it.
-        final inContainer =
-            (isAlbum || page.isPlaylist) && item.track != null && query.isEmpty;
-        final row = isAlbum && item.track != null
-            ? SearchTrackRow(
-                item: item,
-                queueContextIds: trackIds.isEmpty ? null : trackIds,
-                containerId: inContainer ? page.id : null,
-                containerIndex: inContainer ? index : null,
-                containerSize: _total < 0 ? null : _total,
-                albumTrackNumber: trackIdsMemo.albumNumberAt(index, loaded),
+              child: ArtworkGridPlaceholder(
+                catalog: banners,
+                round: contentType == PreviewContentType.artist,
+                shape: coverShape,
                 compact: compact,
-                albumArtist: page.description,
-                labelled: false,
-              )
-            : inContainer
-            ? SearchTrackRow(
-                item: item,
-                queueContextIds: trackIds.isEmpty ? null : trackIds,
-                containerId: page.id,
-                containerIndex: index,
-                containerSize: _total < 0 ? null : _total,
-              )
-            : numberedInFolder(item)
-            ? SearchTrackRow(
-                item: item,
-                queueContextIds: trackIds.isEmpty ? null : trackIds,
-                folderTrackNumber: trackIdsMemo.folderNumberAt(index, loaded),
-              )
-            : BrowseItemRows.buildRow(
-                item,
-                queueContextIds: trackIds.isEmpty ? null : trackIds,
-                // A folder draws the folders it holds as folders; anywhere
-                // else they are the catalogs they are.
-                inFolder: page.folderLayout,
-              );
-        final heading = isAlbum
-            ? _discHeading(index, loaded, trackIdsMemo.multiDisc(loaded))
-            : page.folderLayout
-            ? _groupHeading(index, loaded)
-            : null;
-        // An album's numbered rows keep no columns to name; a folder names
-        // them under each group's heading, in that group's terms.
-        final titles = isAlbum
-            ? null
-            : page.folderLayout
-            ? (heading == null
-                  ? null
-                  : RowColumnsHeader(
-                      tracks: item.browseType == BrowseType.track,
-                      titleInset:
-                          BrowseItemRows.textInsetOf(item, inFolder: true) +
-                          (numberedInFolder(item)
-                              ? SearchTrackRow.folderNumberWidth
-                              : 0),
-                    ))
-            : index == 0
-            ? _columnTitles(loaded)
-            : null;
-        return attributed(
-          RowColumnsListing(
-            details: trackIdsMemo.details(loaded),
-            artists: trackIdsMemo.artists(loaded),
-            tracks: trackIdsMemo.tracksOnly(loaded),
-            hideTrackType: trackIdsMemo.tracksOnly(loaded),
-            favorites: trackIdsMemo.favorites(loaded),
-            formats: !isAlbum || _albumFormat == null,
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 16),
-              child: heading == null && titles == null
-                  ? row
-                  : Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [?heading, ?titles, row],
-                    ),
-            ),
-          ),
-        );
-      },
-      // A grid shimmers as what it will hold: covers, or rows for tracks;
-      // until that is known, a spinner. Rows are rows whatever they hold.
-      initialPlaceholder: !grid || gridKind == BrowseType.track
-          ? const Padding(
-              padding: EdgeInsets.fromLTRB(16, 4, 16, 0),
-              child: BrowseRowsShimmer(count: 8),
-            )
-          : gridKind == null
-          ? const LoadingSpinner()
-          : ArtworkGridShimmer(
-              columns: columns,
-              rows: 3,
-              catalogs: banners,
-              coverRatio: cardShape,
-            ),
-      loadMorePlaceholder: !grid || gridKind == BrowseType.track
-          ? const Padding(
-              padding: EdgeInsets.symmetric(horizontal: 16),
-              child: BrowseRowsShimmer(count: 3, leadingDivider: true),
-            )
-          : ArtworkGridShimmer(
-              columns: columns,
-              rows: 1,
-              catalogs: banners,
-              coverRatio: cardShape,
-            ),
-      emptyBuilder: (context) => _emptyState(page, filter, onReset: setQuery),
-      // The error state replaces only the rows, never the header — a filter
-      // that failed has to stay reachable to be undone.
-      errorBuilder: (context, _) => topInset > 0 || sliverHeader != null
-          ? _CatalogError(onReturn: widget.onBackToCatalogs)
-          : CustomScrollView(
-              physics: const AlwaysScrollableScrollPhysics(),
-              slivers: [
-                if (head != null) SliverToBoxAdapter(child: head),
-                SliverFillRemaining(
-                  hasScrollBody: false,
-                  child: _CatalogError(onReturn: widget.onBackToCatalogs),
+              ),
+            );
+
+      String? attributedSource(List<BrowseItem> loaded) =>
+          page.isCatalog &&
+              (listing.provider?.trim().isNotEmpty == true ||
+                  listing.description?.trim().isNotEmpty == true) &&
+              (loaded.isEmpty ||
+                  trackIdsMemo.source(loaded) == sourceOfId(listing.id!))
+          ? sourceOfId(listing.id!)
+          : null;
+
+      Widget waiting(
+        ListPlaceholder<BrowseItem> place,
+        int count, {
+        required bool still,
+      }) {
+        if (!grid) {
+          return _waitingRows(
+            place,
+            count,
+            rowShape,
+            trackIdsMemo,
+            still: still,
+            source: attributedSource(place.loaded),
+          );
+        }
+        if (contentType == null) return const LoadingSpinner();
+        return ArtworkGridShimmer.layout(
+          columns: columns,
+          rows: count,
+          cell: gridPlace,
+          still: still,
+          padding: columns == 1
+              ? EdgeInsets.zero
+              : const EdgeInsets.symmetric(
+                  horizontal: 16 - ArtworkGridCard.inset,
                 ),
-              ],
+        );
+      }
+
+      return InfiniteListView(
+        firstChunk: holdsPlaces
+            ? InfiniteListView.firstChunkFor(
+                height: pane.height,
+                rowExtent: rowExtent,
+                columns: columns,
+              )
+            : null,
+        forget: holdsPlaces ? _forget : null,
+        // Scroll kept for this visit only: the same page opened again starts
+        // at its top. A folder's place is kept in [_folderPlacesProvider].
+        key: page.folderLayout
+            ? ValueKey(listing.id)
+            : PageStorageKey((visit.visitId, listing.id)),
+        // Only the facets the server honours restart the list, so touching an
+        // inert placeholder never costs a refetch.
+        reloadKey: reloadKey,
+        refreshKey: (_artRefresh, libraryRevision, _liveRead, volumes),
+        onLoaded: (rows, appended) => _rowsLoaded(
+          rows.where((item) => previewsInPlace(item, query: query)),
+          appended,
+        ),
+        place: _place,
+        onLeave: page.folderLayout
+            ? (place) => _keepPlace(places, listing.id!, place)
+            : null,
+        pullToRefresh: true,
+        refreshEdgeOffset: isAlbum ? 0 : widget.topBarInset,
+        // The shelves its header holds reload with it.
+        onPullToRefresh: previewShelves
+            ? () => SectionShelves.refresh(ref, _discoveryShelves, query)
+            : identical(listing, page) && page.sections.isNotEmpty
+            ? () => SectionShelves.refresh(ref, page.sections, query)
+            : null,
+        fastScroll: !previewShelves,
+        alphabetLabel: alphabet,
+        // Asked of the library's own lists whether or not they say they have
+        // an index: a page kept from before the server had one does not.
+        fetchLetters: holdsPlaces && (alphabet != null || listing.letterIndex)
+            ? () async {
+                final index = await ref
+                    .read(kalinkaProxyProvider)
+                    .letterIndex(
+                      listing.id!,
+                      filter: query.encoded(capabilities),
+                    );
+                return index == null
+                    ? null
+                    : (total: index.total, runs: letterRuns(index));
+              }
+            : null,
+        // A folder heads its folders and tracks, not each letter.
+        alphabetHeadings: !page.folderLayout,
+        alphabetMinimum: page.folderLayout
+            ? AlphabeticalList.folderMinimumItems
+            : AlphabeticalList.minimumItems,
+        fastScrollLabel: page.folderLayout ? _initialOf : null,
+        fastScrollPadding: EdgeInsets.only(
+          // Without the chrome, the actions are held over the list instead.
+          top:
+              topInset +
+              (isAlbum ? 0 : widget.topBarInset) +
+              CatalogSliverHeader.pinnedExtent(
+                context,
+                actions:
+                    !widget.folderActionsInHeader &&
+                    page.folderLayout &&
+                    FolderPageActions.anyFor(page, listing),
+              ),
+          bottom: 8,
+        ),
+        // Album headings change as later chunks land.
+        rowsDependOn: isAlbum
+            ? null
+            : (loaded) => (
+                trackIdsMemo.source(loaded),
+                trackIdsMemo.details(loaded),
+                trackIdsMemo.artists(loaded),
+                trackIdsMemo.tracksOnly(loaded),
+                trackIdsMemo.favorites(loaded),
+                page.folderLayout
+                    ? (
+                        trackIdsMemo.foldersIn(loaded, _total),
+                        _total,
+                        trackIdsMemo.folderTagged(loaded, loaded),
+                      )
+                    : null,
+              ),
+        // No horizontal list padding — the banner bleeds edge to edge; rows and
+        // separators carry their own 16px inset instead.
+        padding: const EdgeInsets.only(bottom: 24),
+        header: head,
+        // Register the overlaid toolbar as an obstruction for keyboard reveal,
+        // while still letting tracks paint behind its transparent fade.
+        sliverHeader: topInset > 0
+            ? PinnedHeaderSliver(child: SizedBox(height: topInset))
+            : sliverHeader,
+        columns: columns,
+        fullWidth: previewShelves ? _discoveryShelves.contains : null,
+        rowPadding: EdgeInsets.symmetric(
+          horizontal: grid ? 16 - ArtworkGridCard.inset : 16,
+        ),
+        // A grid's frames abut, as a Home rail's do.
+        columnGap: grid ? 0 : 16,
+        rowGap: grid ? 0 : 6,
+        fetchChunk: (offset, limit) async {
+          final api = ref.read(kalinkaProxyProvider);
+          final list = await api.browse(
+            listing.id!,
+            offset: offset,
+            limit: limit,
+            filter: query.encoded(capabilities),
+          );
+          _pollWhileComposing(list.items);
+          if (offset == 0 && list.items.isNotEmpty) {
+            final first = list.items.first;
+            _firstKinds[listingKey] = (
+              type: PreviewContentTypeExtension.fromBrowseType(
+                first.browseType,
+              ),
+              playableCover: first.hasPlayableCover,
+            );
+          }
+          _total = list.total;
+          if (isAlbum) _readAlbumDetails(list, offset);
+          return ItemChunk(items: list.items, total: list.total);
+        },
+        // Inset past the artwork of the row it follows, so the thumbnails read
+        // as one uninterrupted column down the page.
+        separatorBuilder: (context, _, above) => grid
+            ? const SizedBox.shrink()
+            : Padding(
+                padding: EdgeInsets.only(
+                  left:
+                      16 +
+                      BrowseItemRows.textInsetOf(
+                        above,
+                        inFolder: page.folderLayout,
+                      ) +
+                      (numberedInFolder(above)
+                          ? SearchTrackRow.folderNumberWidth
+                          : 0),
+                  right: 16,
+                ),
+                child: Divider(
+                  color: KalinkaColors.borderSubtle,
+                  thickness: 1,
+                  height: isAlbum ? 1 : 14,
+                ),
+              ),
+        itemBuilder: (context, item, index, loaded) {
+          if (previewShelves && _discoveryShelves.contains(item)) {
+            return SectionShelves(sections: [item], query: query);
+          }
+          // A folder's tracks may be loaded without all the folders above
+          // them. Their columns go by both, so as not to change on the way.
+          final apart = page.folderLayout && index >= loaded.length;
+          final run = apart
+              ? InfiniteListView.runAt<BrowseItem>(context, index)
+              : loaded;
+          final memo = apart ? trackIdsMemo.apart(run) : trackIdsMemo;
+          final folders = page.folderLayout
+              ? trackIdsMemo.foldersIn(loaded, _total) ??
+                    InfiniteListView.namedIn<BrowseItem>(context)
+              : null;
+          Widget attributed(Widget child) => SourceAttributionScope(
+            source: attributedSource(loaded),
+            child: child,
+          );
+          if (grid && _inGrid(item)) {
+            final card = ArtworkGridCard(
+              item: item,
+              shape: coverShape,
+              compact: compact,
+            );
+            return attributed(
+              columns == 1
+                  ? Padding(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 16 - ArtworkGridCard.inset,
+                      ),
+                      child: card,
+                    )
+                  : card,
+            );
+          }
+          // Most listings play their loaded tracks from the tapped row.
+          // Station listings ask to play only the chosen track.
+          final trackIds = listing.playIndividually
+              ? const <String>[]
+              : index < loaded.length
+              ? trackIdsMemo.of(loaded)
+              : trackIdsMemo.ofRun(InfiniteListView.runAt(context, index));
+          if (grid && columns > 1) {
+            return attributed(
+              _GridTrack(
+                item: item,
+                queueContextIds: trackIds.isEmpty ? null : trackIds,
+                favorites: trackIdsMemo.favorites(loaded),
+              ),
+            );
+          }
+          // Unfiltered, a row's place in the listing is its place in the
+          // container, which then plays whole from it.
+          final inContainer =
+              (isAlbum || page.isPlaylist) &&
+              item.track != null &&
+              query.isEmpty;
+          final row = isAlbum && item.track != null
+              ? SearchTrackRow(
+                  item: item,
+                  queueContextIds: trackIds.isEmpty ? null : trackIds,
+                  containerId: inContainer ? page.id : null,
+                  containerIndex: inContainer ? index : null,
+                  containerSize: _total < 0 ? null : _total,
+                  albumTrackNumber: trackIdsMemo.albumNumberAt(index, loaded),
+                  compact: compact,
+                  albumArtist: page.description,
+                  labelled: false,
+                )
+              : inContainer
+              ? SearchTrackRow(
+                  item: item,
+                  queueContextIds: trackIds.isEmpty ? null : trackIds,
+                  containerId: page.id,
+                  containerIndex: index,
+                  containerSize: _total < 0 ? null : _total,
+                )
+              : numberedInFolder(item)
+              ? SearchTrackRow(
+                  item: item,
+                  queueContextIds: trackIds.isEmpty ? null : trackIds,
+                  queueBefore: apart && folders != null
+                      ? () => _tracksBetween(
+                          listing.id!,
+                          folders,
+                          index,
+                          query.encoded(capabilities),
+                        )
+                      : null,
+                  folderTrackNumber: trackIdsMemo.folderTagged(loaded, run)
+                      ? item.track!.trackNumber
+                      : folders == null
+                      ? null
+                      : index - folders + 1,
+                )
+              : BrowseItemRows.buildRow(
+                  item,
+                  queueContextIds: trackIds.isEmpty ? null : trackIds,
+                  // A folder draws the folders it holds as folders; anywhere
+                  // else they are the catalogs they are.
+                  inFolder: page.folderLayout,
+                );
+          final heading = isAlbum
+              ? _discHeading(index, loaded, trackIdsMemo.multiDisc(loaded))
+              : page.folderLayout
+              ? _groupHeading(item, index, folders)
+              : null;
+          // An album's numbered rows keep no columns to name; a folder names
+          // them under each group's heading, in that group's terms.
+          final titles = isAlbum
+              ? null
+              : page.folderLayout
+              ? (heading == null
+                    ? null
+                    : RowColumnsHeader(
+                        tracks: item.browseType == BrowseType.track,
+                        titleInset:
+                            BrowseItemRows.textInsetOf(item, inFolder: true) +
+                            (numberedInFolder(item)
+                                ? SearchTrackRow.folderNumberWidth
+                                : 0),
+                      ))
+              : index == 0
+              ? _columnTitles(loaded)
+              : null;
+          return attributed(
+            RowColumnsListing(
+              details: trackIdsMemo.details(loaded) || memo.details(run),
+              artists: trackIdsMemo.artists(loaded) || memo.artists(run),
+              tracks: trackIdsMemo.tracksOnly(loaded),
+              hideTrackType: trackIdsMemo.tracksOnly(loaded),
+              favorites: trackIdsMemo.favorites(loaded) || memo.favorites(run),
+              formats: !isAlbum || _albumFormat == null,
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 16),
+                child: heading == null && titles == null
+                    ? row
+                    : Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [?heading, ?titles, row],
+                      ),
+              ),
             ),
-    );
+          );
+        },
+        initialPlaceholder: (place) => waiting(
+          place,
+          holdsPlaces
+              ? paneRows
+              : grid
+              ? 3
+              : 8,
+          still: holdsPlaces,
+        ),
+        loadMorePlaceholder: (place) =>
+            waiting(place, grid ? 1 : 3, still: false),
+        itemPlaceholder: holdsPlaces
+            ? (place) => grid ? gridPlace : waiting(place, 1, still: true)
+            : null,
+        emptyBuilder: (context) => _emptyState(page, filter, onReset: setQuery),
+        // The error state replaces only the rows, never the header — a filter
+        // that failed has to stay reachable to be undone.
+        errorBuilder: (context, _) => topInset > 0 || sliverHeader != null
+            ? _CatalogError(onReturn: widget.onBackToCatalogs)
+            : CustomScrollView(
+                physics: const AlwaysScrollableScrollPhysics(),
+                slivers: [
+                  if (head != null) SliverToBoxAdapter(child: head),
+                  SliverFillRemaining(
+                    hasScrollBody: false,
+                    child: _CatalogError(onReturn: widget.onBackToCatalogs),
+                  ),
+                ],
+              ),
+      );
+    }
+
     if (isAlbum) {
       // Keep the list at the same keyed location across width changes so
       // its fetched tracks and pagination survive switching to/from phone.
@@ -1087,12 +1225,12 @@ class _CatalogPageViewState extends ConsumerState<CatalogPageView> {
     }
     // List is always a table, one row per line; only Grid goes across. Both
     // share one tree, so switching keeps what has loaded and where it is.
-    final scale = MediaQuery.textScalerOf(context).scale(16) / 16;
     final listView = LayoutBuilder(
       builder: (context, constraints) => grid
           ? listOf(
               header,
               grid: true,
+              pane: constraints.biggest,
               compact: compactPaneLayout(
                 constraints.maxWidth,
                 MediaQuery.textScalerOf(context),
@@ -1101,14 +1239,14 @@ class _CatalogPageViewState extends ConsumerState<CatalogPageView> {
                 constraints.maxWidth - 2 * (16 - ArtworkGridCard.inset),
                 scale,
                 wide: cardShape > 1,
-                tracks: gridKind == BrowseType.track,
+                tracks: contentType == PreviewContentType.track,
                 compact: compactPaneLayout(
                   constraints.maxWidth,
                   MediaQuery.textScalerOf(context),
                 ),
               ),
             )
-          : listOf(header),
+          : listOf(header, pane: constraints.biggest),
     );
     // A folder's trail is the bar's, in place of its title.
     if (!page.folderLayout || catalogChrome || widget.folderActionsInHeader) {
@@ -1296,6 +1434,42 @@ class _CatalogPageViewState extends ConsumerState<CatalogPageView> {
                 ),
               )
             : 1;
+        final shape = releases ? ShimmerRowShape.album : ShimmerRowShape.row;
+        Widget separator(double inset) => Padding(
+          padding: EdgeInsets.only(left: 16 + inset, right: 16),
+          child: const Divider(
+            color: KalinkaColors.borderSubtle,
+            thickness: 1,
+            height: 14,
+          ),
+        );
+        Widget waiting(ListPlaceholder<BrowseItem> place, int count) {
+          if (!grid) {
+            return _waitingRows(
+              place,
+              count,
+              shape,
+              trackIdsMemo,
+              still: false,
+              artistPage: true,
+            );
+          }
+          if (columns > 1) {
+            return ArtworkGridShimmer(columns: columns, rows: count);
+          }
+          // In one column the list separates release cards like other rows.
+          return ShimmerPulse(
+            child: Column(
+              children: [
+                for (var i = 0; i < count; i++) ...[
+                  if (place.index + i > 0) separator(shape.textInset),
+                  const ArtworkGridPlaceholder(),
+                ],
+              ],
+            ),
+          );
+        }
+
         return InfiniteListView<BrowseItem>(
           key: ValueKey('${page.id}|$shown'),
           padding: const EdgeInsets.only(bottom: 24),
@@ -1309,6 +1483,17 @@ class _CatalogPageViewState extends ConsumerState<CatalogPageView> {
           ),
           columnGap: grid ? 0 : 16,
           rowGap: grid ? 0 : 6,
+          firstChunk: InfiniteListView.firstChunkFor(
+            height: constraints.maxHeight,
+            rowExtent: grid
+                ? artworkGridRowExtent(
+                    width - 2 * (16 - ArtworkGridCard.inset),
+                    scale,
+                    columns: columns,
+                  )
+                : shape.height + shape.dividerHeight,
+            columns: columns,
+          ),
           fetchChunk: _relationFetch(page.id!, shown),
           pullToRefresh: true,
           refreshEdgeOffset: widget.topBarInset,
@@ -1325,17 +1510,8 @@ class _CatalogPageViewState extends ConsumerState<CatalogPageView> {
             trackIdsMemo.tracksOnly(loaded),
             trackIdsMemo.favorites(loaded),
           ),
-          separatorBuilder: (context, _, above) => Padding(
-            padding: EdgeInsets.only(
-              left: 16 + BrowseItemRows.textInsetOf(above),
-              right: 16,
-            ),
-            child: const Divider(
-              color: KalinkaColors.borderSubtle,
-              thickness: 1,
-              height: 14,
-            ),
-          ),
+          separatorBuilder: (context, _, above) =>
+              separator(BrowseItemRows.textInsetOf(above)),
           itemBuilder: (context, item, index, loaded) {
             if (grid && _inGrid(item)) return ArtworkGridCard(item: item);
             final trackIds = trackIdsMemo.of(loaded);
@@ -1365,18 +1541,8 @@ class _CatalogPageViewState extends ConsumerState<CatalogPageView> {
               ),
             );
           },
-          initialPlaceholder: grid
-              ? ArtworkGridShimmer(columns: columns, rows: 2)
-              : const Padding(
-                  padding: EdgeInsets.fromLTRB(16, 4, 16, 0),
-                  child: BrowseRowsShimmer(count: 6),
-                ),
-          loadMorePlaceholder: grid
-              ? ArtworkGridShimmer(columns: columns, rows: 1)
-              : const Padding(
-                  padding: EdgeInsets.symmetric(horizontal: 16),
-                  child: BrowseRowsShimmer(count: 3, leadingDivider: true),
-                ),
+          initialPlaceholder: (place) => waiting(place, grid ? 2 : 6),
+          loadMorePlaceholder: (place) => waiting(place, grid ? 1 : 3),
           emptyBuilder: (context) => const _CatalogEmpty(),
           errorBuilder: (context, _) => widget.topBarInset > 0
               ? _CatalogError(onReturn: widget.onBackToCatalogs)
@@ -1470,23 +1636,46 @@ class _CatalogPageViewState extends ConsumerState<CatalogPageView> {
     );
   }
 
-  /// The heading over the first of a folder's subfolders and over the first
-  /// of its tracks; a folder lists all its subfolders first, so once a track
-  /// has loaded both counts are known.
-  Widget? _groupHeading(int index, List<BrowseItem> loaded) {
-    bool isFolder(BrowseItem item) =>
-        item.browseTypeIn(folder: true) == BrowseType.folder;
-    final folder = isFolder(loaded[index]);
-    if (index > 0 && isFolder(loaded[index - 1]) == folder) return null;
+  /// The tracks of folder [id] listed from [from] up to [to], for one of them
+  /// played without those above it loaded.
+  Future<List<String>> _tracksBetween(
+    String id,
+    int from,
+    int to,
+    String? filter,
+  ) async {
+    final api = ref.read(kalinkaProxyProvider);
+    final ids = <String>[];
+    while (from < to) {
+      final chunk = await api.browse(
+        id,
+        offset: from,
+        limit: math.min(to - from, 500),
+        filter: filter,
+      );
+      if (chunk.items.isEmpty) break;
+      from += chunk.items.length;
+      ids.addAll([
+        for (final item in chunk.items)
+          if (item.track != null) item.id,
+      ]);
+    }
+    return ids;
+  }
 
-    final folders = loaded.takeWhile(isFolder).length;
-    final settled = folders < loaded.length || loaded.length == _total;
+  /// The heading over the first of a folder's subfolders and over the first
+  /// of its tracks; a folder lists all its subfolders first, so both counts
+  /// follow from how many [folders] there are, null while that is not known.
+  Widget? _groupHeading(BrowseItem item, int index, int? folders) {
+    final folder = _isFolder(item);
+    if (index > 0 && index != folders) return null;
+
     final int? count = folder
-        ? (settled ? folders : null)
-        : (_total >= 0 ? _total - folders : null);
-    return Padding(
-      padding: EdgeInsets.only(top: index == 0 ? 4 : 18, bottom: 10),
-      child: ShelfHeading(title: folder ? 'FOLDERS' : 'TRACKS', count: count),
+        ? folders
+        : (_total >= 0 && folders != null ? _total - folders : null);
+    return _folderHeading(
+      index,
+      ShelfHeading(title: folder ? 'FOLDERS' : 'TRACKS', count: count),
     );
   }
 
@@ -1665,6 +1854,96 @@ class _AppliedFilters extends StatelessWidget {
   }
 }
 
+Widget _folderHeading(int index, Widget child) => Padding(
+  padding: EdgeInsets.only(top: index == 0 ? 4 : 18, bottom: 10),
+  child: child,
+);
+
+/// The index can arrive before the rows. Until it or a loaded track marks
+/// the end of the subfolders, keep showing folders, including on drives.
+Widget _waitingRows(
+  ListPlaceholder<BrowseItem> place,
+  int count,
+  ShimmerRowShape shape,
+  _TrackIdsMemo memo, {
+  required bool still,
+  String? source,
+  bool artistPage = false,
+}) {
+  final (:index, :leading, :loaded, :total, :tracksFrom) = place;
+  final inFolder = shape == ShimmerRowShape.folder;
+  final folders = inFolder ? memo.foldersIn(loaded, total) ?? tracksFrom : null;
+  final end = total < 0 ? index + count : math.min(index + count, total);
+  // Artist pages keep the track label and the general column widths.
+  final tracksOnly =
+      !artistPage &&
+      (loaded.isEmpty ? shape.track || folders == 0 : memo.tracksOnly(loaded));
+  final rows = <Widget>[];
+  void group(int start, int length, ShimmerRowShape kind) {
+    if (length <= 0) return;
+    final heading = start == 0 || start == folders;
+    if (heading && inFolder) {
+      if (start > 0) {
+        rows.add(
+          Padding(
+            padding: EdgeInsets.only(left: ShimmerRowShape.folder.textInset),
+            child: const Divider(
+              height: 14,
+              thickness: 1,
+              color: KalinkaColors.borderSubtle,
+            ),
+          ),
+        );
+      }
+      rows.add(
+        _folderHeading(
+          start,
+          ShimmerLine(
+            KalinkaTextStyles.sectionLabel,
+            widthFactor: .3,
+            maxWidth: 92,
+          ),
+        ),
+      );
+    }
+    rows.add(
+      BrowseRowsShimmer(
+        count: length,
+        shape: kind,
+        header: heading && !kind.inAlbum,
+        leadingDivider: !heading && !leading,
+        still: true,
+      ),
+    );
+  }
+
+  final split = folders == null ? end : math.max(index, math.min(folders, end));
+  group(index, split - index, shape);
+  group(split, end - split, ShimmerRowShape.folderTrack);
+
+  final block = SourceAttributionScope(
+    source: source,
+    child: RowColumnsListing(
+      table: !shape.inAlbum,
+      details: loaded.isEmpty || memo.details(loaded),
+      artists: loaded.isEmpty
+          ? shape == ShimmerRowShape.album || shape.track || tracksFrom != null
+          : memo.artists(loaded) || (folders != null && end > folders),
+      tracks: tracksOnly,
+      hideTrackType: tracksOnly,
+      favorites: memo.favorites(loaded),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: rows,
+        ),
+      ),
+    ),
+  );
+  return still ? ExcludeSemantics(child: block) : ShimmerPulse(child: block);
+}
+
 /// A track among a grid's artwork cards, which stays a row: in the cards'
 /// frame, so it keeps their gutters and the room between them.
 class _GridTrack extends StatelessWidget {
@@ -1680,17 +1959,18 @@ class _GridTrack extends StatelessWidget {
     required this.favorites,
   });
 
+  // Less what the row already keeps beside its cover and its duration.
+  static const padding = EdgeInsets.fromLTRB(
+    ArtworkGridCard.inset - 3,
+    ArtworkGridCard.inset,
+    ArtworkGridCard.inset - 8,
+    ArtworkGridCard.inset,
+  );
+
   @override
   Widget build(BuildContext context) {
     return Padding(
-      // Less what the row already keeps beside its cover and its duration,
-      // so both line up with the cards' art.
-      padding: const EdgeInsets.fromLTRB(
-        ArtworkGridCard.inset - 3,
-        ArtworkGridCard.inset,
-        ArtworkGridCard.inset - 8,
-        ArtworkGridCard.inset,
-      ),
+      padding: padding,
       child: RowColumnsListing(
         details: true,
         favorites: favorites,
@@ -1818,6 +2098,45 @@ class _UnderBar {
   }
 }
 
+bool _isFolder(BrowseItem item) =>
+    item.browseTypeIn(folder: true) == BrowseType.folder;
+
+/// What a listing keeps of [item] scrolled far away: what [_TrackIdsMemo]
+/// and the index read of it, without its art, credits and the like.
+BrowseItem _forget(BrowseItem item) {
+  final BrowseItem(:track, :album, :artist, :playlist) = item;
+  return BrowseItem(
+    id: item.id,
+    name: item.name,
+    canBrowse: item.canBrowse,
+    canAdd: item.canAdd,
+    canEdit: item.canEdit,
+    track: track == null
+        ? null
+        : Track(
+            id: track.id,
+            title: track.title,
+            duration: track.duration,
+            trackNumber: track.trackNumber,
+          ),
+    album: album == null
+        ? null
+        : Album(
+            id: album.id,
+            title: album.title,
+            trackCount: album.trackCount,
+            year: album.year,
+            genres: album.genres,
+          ),
+    artist: artist == null ? null : Artist(id: artist.id, name: artist.name),
+    playlist: playlist == null
+        ? null
+        : Playlist(id: playlist.id, name: playlist.name),
+    // Few, and small.
+    catalog: item.catalog,
+  );
+}
+
 /// Caches the queue-context track ids per loaded-chunk count, so row builds
 /// share one list instead of rescanning all loaded items each time.
 class _TrackIdsMemo {
@@ -1913,6 +2232,21 @@ class _TrackIdsMemo {
     return _ids;
   }
 
+  List<BrowseItem>? _run;
+  List<String> _runIds = const [];
+
+  /// The same of a [run] loaded further down, which is replaced as it grows.
+  List<String> ofRun(List<BrowseItem> run) {
+    if (!identical(run, _run)) {
+      _run = run;
+      _runIds = [
+        for (final item in run)
+          if (item.track != null) item.id,
+      ];
+    }
+    return _runIds;
+  }
+
   /// Album positions and whether more than one disc is loaded; album pages only.
   void _album(List<BrowseItem> loaded) {
     if (loaded.length == _albumForLength) return;
@@ -1947,37 +2281,66 @@ class _TrackIdsMemo {
     return _multiDisc;
   }
 
-  List<int?> _folderNumbers = const [];
-  int _folderForLength = -1;
+  int _folders = 0;
+  int _foldersForLength = -1;
 
-  /// Folder pages only. The tags are shown only when every loaded track has
-  /// one and they rise in listing order; anything else numbers the whole
-  /// folder by position, so the two are never mixed.
-  int? folderNumberAt(int index, List<BrowseItem> loaded) {
-    if (loaded.length != _folderForLength) {
-      _folderForLength = loaded.length;
-      var previous = 0;
-      var tagged = true;
-      for (final item in loaded) {
+  /// How many folders are listed ahead of the tracks, going by those [loaded]
+  /// of [total]; null while there may be more.
+  int? foldersIn(List<BrowseItem> loaded, int total) {
+    if (loaded.length != _foldersForLength) {
+      _foldersForLength = loaded.length;
+      _folders = loaded.takeWhile(_isFolder).length;
+    }
+    return _folders < loaded.length || loaded.length == total ? _folders : null;
+  }
+
+  List<BrowseItem>? _apartRun;
+  late _TrackIdsMemo _apart;
+
+  /// The same of a [run] loaded further down.
+  _TrackIdsMemo apart(List<BrowseItem> run) {
+    if (!identical(run, _apartRun)) {
+      _apartRun = run;
+      _apart = _TrackIdsMemo(keepingFavorites);
+    }
+    return _apart;
+  }
+
+  bool _tagged = true;
+  int _taggedForLength = -1;
+  int _lastTag = 0;
+  bool _runTagged = true;
+  List<BrowseItem>? _taggedRun;
+
+  /// Whether a folder shows its tracks' own numbers: only when every loaded
+  /// track has one and they rise in listing order. Anything else numbers the
+  /// whole folder by position, so the two are never mixed. [run] is where the
+  /// track asked for is, whether among those [loaded] from the top or not.
+  bool folderTagged(List<BrowseItem> loaded, List<BrowseItem> run) {
+    int? lastTag(List<BrowseItem> items, int previous) {
+      for (final item in items) {
         final track = item.track;
         if (track == null) continue;
         final tag = track.trackNumber;
-        if (tag == null || tag <= previous) {
-          tagged = false;
-          break;
-        }
+        if (tag == null || tag <= previous) return null;
         previous = tag;
       }
-      var position = 0;
-      _folderNumbers = [
-        for (final item in loaded)
-          if (item.track == null)
-            null
-          else
-            tagged ? item.track!.trackNumber : ++position,
-      ];
+      return previous;
     }
-    return _folderNumbers[index];
+
+    if (loaded.length != _taggedForLength) {
+      _taggedForLength = loaded.length;
+      _taggedRun = null;
+      final last = lastTag(loaded, 0);
+      _tagged = last != null;
+      _lastTag = last ?? 0;
+    }
+    if (!_tagged || identical(run, loaded)) return _tagged;
+    if (!identical(run, _taggedRun)) {
+      _taggedRun = run;
+      _runTagged = lastTag(run, _lastTag) != null;
+    }
+    return _runTagged;
   }
 }
 
@@ -2140,15 +2503,7 @@ class _BakedBlurImageState extends State<_BakedBlurImage> {
   // Bake resolution: small enough that the one-shot blur is negligible, big
   // enough that the cover-fit upscale stays smooth. Sigma is in bake pixels,
   // so on-screen softness grows with the window — fine, it's a backdrop.
-  //
-  // skwasm corrupts ImageFilter.blur (see _bake), so on a wasm build there is
-  // no blur pass to mask a 320px decode's pixelation under the cover-fit
-  // upscale. Decoding much smaller instead and leaning on the upscale's own
-  // bilinear filtering for softness — the same trick SoftImageFill uses —
-  // reads as a blur without ever calling the broken filter. wasm is still
-  // experimental, so this keeps non-wasm's original look rather than
-  // downgrading it to match what wasm can safely do.
-  static int get _bakeWidth => compiledToWasm ? 32 : 320;
+  static const _bakeWidth = 320;
   static const double _sigma = 14;
 
   ImageStream? _stream;
@@ -2179,13 +2534,7 @@ class _BakedBlurImageState extends State<_BakedBlurImage> {
       (info, _) => _bake(info, gen),
       onError: (_, _) {}, // No art is a valid banner — keep what's shown.
     );
-    // ResizeImage's decode-at-reduced-size (skwasm_heavy, same as
-    // Image.network's cacheWidth/cacheHeight — see CatalogArt) corrupts the
-    // image on a wasm build; decode at native size there instead and let the
-    // canvas.drawImageRect below do the downscale.
-    final ImageProvider provider = compiledToWasm
-        ? NetworkImage(widget.url)
-        : ResizeImage(NetworkImage(widget.url), width: _bakeWidth);
+    final provider = ResizeImage(NetworkImage(widget.url), width: _bakeWidth);
     _stream = provider.resolve(ImageConfiguration.empty);
     _stream!.addListener(_listener!);
     if (oldStream != null && oldListener != null) {
@@ -2197,54 +2546,23 @@ class _BakedBlurImageState extends State<_BakedBlurImage> {
     final src = info.image;
     final outW = _bakeWidth;
     final outH = (outW * src.height / src.width).round().clamp(1, 1024);
-    final ui.Image image;
-    if (compiledToWasm) {
-      // skwasm (the renderer a WASM-compiled build uses) corrupts the real
-      // blur below — mostly-black output with only a sliver of the source
-      // visible, most likely a TileMode.clamp edge-sampling bug in its blur
-      // shader — so this experimental path skips the filter entirely. A
-      // single huge downscale (native res straight to outW) then reads as
-      // blobby/pixelated rather than blurred, since FilterQuality.medium's
-      // mipmapping doesn't box-filter cleanly over a 40-60x minification in
-      // one draw — halving down in steps instead keeps each draw's
-      // minification small enough to properly average its neighbourhood,
-      // which — stacked — reads as a real blur without ever calling the
-      // broken filter.
-      var current = src;
-      var owned = false;
-      var w = src.width;
-      var h = src.height;
-      while (w ~/ 2 >= outW && h ~/ 2 >= outH) {
-        final nextW = w ~/ 2;
-        final nextH = h ~/ 2;
-        final stepped = await _resized(current, nextW, nextH);
-        if (owned) current.dispose();
-        current = stepped;
-        owned = true;
-        w = nextW;
-        h = nextH;
-      }
-      image = await _resized(current, outW, outH);
-      if (owned) current.dispose();
-    } else {
-      final recorder = ui.PictureRecorder();
-      final canvas = Canvas(recorder);
-      final paint = Paint()
-        ..imageFilter = ui.ImageFilter.blur(
-          sigmaX: _sigma,
-          sigmaY: _sigma,
-          tileMode: TileMode.clamp,
-        );
-      canvas.drawImageRect(
-        src,
-        Rect.fromLTWH(0, 0, src.width.toDouble(), src.height.toDouble()),
-        Rect.fromLTWH(0, 0, outW.toDouble(), outH.toDouble()),
-        paint,
+    final recorder = ui.PictureRecorder();
+    final canvas = Canvas(recorder);
+    final paint = Paint()
+      ..imageFilter = ui.ImageFilter.blur(
+        sigmaX: _sigma,
+        sigmaY: _sigma,
+        tileMode: TileMode.clamp,
       );
-      final picture = recorder.endRecording();
-      image = await picture.toImage(outW, outH);
-      picture.dispose();
-    }
+    canvas.drawImageRect(
+      src,
+      Rect.fromLTWH(0, 0, src.width.toDouble(), src.height.toDouble()),
+      Rect.fromLTWH(0, 0, outW.toDouble(), outH.toDouble()),
+      paint,
+    );
+    final picture = recorder.endRecording();
+    final image = await picture.toImage(outW, outH);
+    picture.dispose();
     info.dispose();
     if (!mounted || gen != _bakeGen) {
       image.dispose();
@@ -2254,24 +2572,6 @@ class _BakedBlurImageState extends State<_BakedBlurImage> {
       _baked?.dispose();
       _baked = image;
     });
-  }
-
-  /// wasm-only helper (see _bake): one downscale step, properly filtered so
-  /// it averages rather than point-samples.
-  static Future<ui.Image> _resized(ui.Image src, int w, int h) async {
-    final recorder = ui.PictureRecorder();
-    final canvas = Canvas(recorder);
-    final paint = Paint()..filterQuality = FilterQuality.medium;
-    canvas.drawImageRect(
-      src,
-      Rect.fromLTWH(0, 0, src.width.toDouble(), src.height.toDouble()),
-      Rect.fromLTWH(0, 0, w.toDouble(), h.toDouble()),
-      paint,
-    );
-    final picture = recorder.endRecording();
-    final image = await picture.toImage(w, h);
-    picture.dispose();
-    return image;
   }
 
   @override
@@ -2288,10 +2588,7 @@ class _BakedBlurImageState extends State<_BakedBlurImage> {
     return RawImage(
       image: baked,
       fit: BoxFit.cover,
-      // The wasm bake skips the (skwasm-broken) blur and relies on this
-      // upscale alone for softness, so it needs the better filter; the
-      // non-wasm bake is already blurred and medium was plenty.
-      filterQuality: compiledToWasm ? FilterQuality.high : FilterQuality.medium,
+      filterQuality: FilterQuality.medium,
     );
   }
 }

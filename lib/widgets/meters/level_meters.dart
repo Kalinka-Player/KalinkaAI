@@ -3,7 +3,7 @@ import 'dart:math' as math;
 import 'dart:typed_data';
 import 'dart:ui' as ui;
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../generated/kalinka/renderer/v1/renderer.pb.dart' as pb;
@@ -313,9 +313,7 @@ class _MeterFaceState extends State<MeterFace> {
         ? null
         : (
             asset: wanted.asset,
-            width: wasmSafeCacheSize(
-              math.max((wanted.width * ratio).ceil(), 1),
-            ),
+            width: math.max((wanted.width * ratio).ceil(), 1),
           );
     if (load != _artworkFor) _discardArtwork();
     if (load != null && load != _failed && _artwork == null) {

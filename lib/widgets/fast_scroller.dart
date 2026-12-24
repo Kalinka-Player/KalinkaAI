@@ -1,6 +1,6 @@
 import 'dart:math' as math;
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../theme/app_theme.dart';
 import 'scroll_reveal.dart';
@@ -221,9 +221,22 @@ class _FastScrollerState extends State<FastScroller>
           : 0,
     );
     position.jumpTo(math.min(target, position.maxScrollExtent));
+    if (!short && fraction >= 1) _stayAtEnd(8);
     if (!short && !_held) {
       setState(() => _fraction = null);
     }
+  }
+
+  /// Keeps a list taken to its end there for the next [frames]: how long it
+  /// is was an estimate until its last rows were laid out.
+  void _stayAtEnd(int frames) {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      final position = _position;
+      if (!mounted || position == null || (_fraction ?? 1) < 1) return;
+      if (position.pixels == position.maxScrollExtent) return;
+      position.jumpTo(position.maxScrollExtent);
+      if (frames > 1) _stayAtEnd(frames - 1);
+    });
   }
 
   /// What the held thumb says: the item at the list's top once it is there.

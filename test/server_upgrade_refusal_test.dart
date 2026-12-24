@@ -9,7 +9,7 @@ import 'dart:typed_data';
 
 import 'package:dio/dio.dart';
 import 'package:fake_async/fake_async.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -26,9 +26,15 @@ const _listed = ServerUpdateInfo(
   latestVersion: '5.14.0',
   updateAvailable: true,
   upgradeSupported: true,
-  webCurrentVersion: '0.21.1',
-  webLatestVersion: '0.21.2',
-  webUpdateAvailable: true,
+  packages: [
+    PackageUpdate(
+      name: 'kalinka-web',
+      label: 'Web player',
+      currentVersion: '0.21.1',
+      latestVersion: '0.21.2',
+      updateAvailable: true,
+    ),
+  ],
 );
 
 const _waitForRenderers = 'Renderers upgrade first: Kitchen did not answer';

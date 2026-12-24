@@ -1,5 +1,5 @@
 import 'package:flutter/foundation.dart' show kIsWeb;
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../widgets/settings_search_anchor.dart';
@@ -20,6 +20,7 @@ import '../widgets/configuration_appearance.dart';
 import '../widgets/kalinka_button.dart';
 import '../widgets/kalinka_dialog.dart';
 import '../widgets/log_export_dialog.dart';
+import '../widgets/problem_report_form.dart';
 import '../widgets/kalinka_bottom_sheet.dart';
 import '../widgets/server_update_banner.dart';
 import '../widgets/software_update_row.dart';
@@ -38,11 +39,13 @@ import '../widgets/keyboard/app_keyboard_navigation.dart';
 class ServerSettingsBody extends ConsumerWidget {
   final SettingsDestination section;
   final VoidCallback onRestart;
+  final VoidCallback onReport;
 
   const ServerSettingsBody({
     super.key,
     required this.section,
     required this.onRestart,
+    required this.onReport,
   });
 
   @override
@@ -106,7 +109,53 @@ class ServerSettingsBody extends ConsumerWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          if (!general) const SizedBox(height: 20),
+          if (section == SettingsDestination.support) ...[
+            heading('Troubleshooting'),
+            SettingsCard(
+              children: [
+                SettingsActionRow(
+                  label: 'Report a problem',
+                  sublabel:
+                      'Review a draft before opening a public issue on GitHub.',
+                  leading: Icons.bug_report_outlined,
+                  onTap: onReport,
+                ),
+                SettingsActionRow(
+                  label: 'Export recent logs',
+                  sublabel: 'Save server logs as a ZIP on your device.',
+                  leading: Icons.description_outlined,
+                  onTap: () => showKalinkaDialog<void>(
+                    context: context,
+                    builder: (_) => const LogExportDialog(),
+                  ),
+                ),
+              ],
+            ),
+            heading('Resources'),
+            SettingsCard(
+              children: [
+                _resource(
+                  context,
+                  'Documentation',
+                  Icons.menu_book_outlined,
+                  'https://kalinkaplayer.com/docs/',
+                ),
+                _resource(
+                  context,
+                  'Known app issues',
+                  Icons.devices_outlined,
+                  'https://github.com/Kalinka-Player/KalinkaAI/issues',
+                ),
+                _resource(
+                  context,
+                  'Known server issues',
+                  Icons.dns_outlined,
+                  'https://github.com/Kalinka-Player/KalinkaPlayer/issues',
+                ),
+              ],
+            ),
+          ] else if (!general)
+            const SizedBox(height: 20),
           if (general) ...[
             heading('Streamer details'),
             _ServerSummary(
@@ -194,8 +243,7 @@ class ServerSettingsBody extends ConsumerWidget {
               children: [
                 SettingsActionRow(
                   label: 'Download server logs',
-                  sublabel:
-                      'An archive of recent logs to attach to a bug report.',
+                  sublabel: 'Save a ZIP to review privately on your device.',
                   leading: Icons.description_outlined,
                   trailing: null,
                   onTap: () => showKalinkaDialog<void>(
@@ -212,6 +260,31 @@ class ServerSettingsBody extends ConsumerWidget {
       ),
     );
   }
+
+  Widget _resource(
+    BuildContext context,
+    String label,
+    IconData icon,
+    String url,
+  ) => SettingsActionRow(
+    label: label,
+    leading: icon,
+    trailing: Icons.open_in_new,
+    onTap: () async {
+      if (await openSupportLink(Uri.parse(url)) || !context.mounted) return;
+      showKalinkaDialog<void>(
+        context: context,
+        builder: (_) => KalinkaDialog(
+          side: KalinkaDialogSide.browsing,
+          title: label,
+          message:
+              'Could not open a browser. Visit this link on another device.',
+          showCloseButton: true,
+          content: SelectableText(url, style: KalinkaTextStyles.dialogBody),
+        ),
+      );
+    },
+  );
 }
 
 /// WebAssembly (skwasm) renderer, on by default; off falls back to the

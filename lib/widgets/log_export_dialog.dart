@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../data_model/log_export.dart';
@@ -14,32 +14,35 @@ import 'settings_controls/warning_note.dart';
 const _privacyNote =
     'Logs may contain file and track names, listening times, device names '
     'and network addresses.';
-const _periods = {
-  'Last hour': Duration(hours: 1),
-  'Last 24 hours': Duration(days: 1),
-  'Last 7 days': Duration(days: 7),
-};
 
 /// Closing the dialog leaves the server's archive alone. Reopening it
 /// shows the current progress or the download while it's still available.
 class LogExportDialog extends ConsumerStatefulWidget {
   final LogExportSaver Function() saver;
+  final Duration initialPeriod;
 
-  const LogExportDialog({super.key, this.saver = platformLogExportSaver});
+  const LogExportDialog({
+    super.key,
+    this.saver = platformLogExportSaver,
+    this.initialPeriod = const Duration(days: 1),
+  });
 
   @override
   ConsumerState<LogExportDialog> createState() => _LogExportDialogState();
 }
 
 class _LogExportDialogState extends ConsumerState<LogExportDialog> {
-  String _period = 'Last 24 hours';
+  late String _period = logExportPeriods.keys.firstWhere(
+    (key) => logExportPeriods[key] == widget.initialPeriod,
+    orElse: () => 'Last 24 hours',
+  );
   bool _includeRenderer = false;
   late final LogExportSaver _saver = widget.saver();
 
   LogExportController get _controller => ref.read(logExportProvider.notifier);
 
   void _prepare(LogExportStatus status) => _controller.prepare(
-    lookback: _periods[_period]!,
+    lookback: logExportPeriods[_period]!,
     includeLocalRenderer: _includeRenderer && status.offersLocalRenderer,
   );
 
@@ -165,7 +168,7 @@ class _LogExportDialogState extends ConsumerState<LogExportDialog> {
               underline: const SizedBox.shrink(),
               value: _period,
               items: [
-                for (final label in _periods.keys)
+                for (final label in logExportPeriods.keys)
                   DropdownMenuItem(value: label, child: Text(label)),
               ],
               onChanged: !enabled

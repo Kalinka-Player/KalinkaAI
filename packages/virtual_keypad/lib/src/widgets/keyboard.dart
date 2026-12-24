@@ -3,7 +3,7 @@ import 'dart:math';
 
 import 'package:emoji_picker_flutter/emoji_picker_flutter.dart' as emoji_picker;
 import 'package:flutter/foundation.dart' show kIsWeb;
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 
 import '../controller.dart';
@@ -1280,23 +1280,21 @@ class _VirtualKeypadState extends State<VirtualKeypad> {
     widget.onKeyPressedWithText?.call(virtualKey, emoji);
   }
 
-  Locale get _emojiLocale {
-    switch (KeyboardLayoutProvider.instance.currentLanguageCode) {
-      case 'de':
-      case 'en':
-      case 'es':
-      case 'fr':
-      case 'hi':
-      case 'ja':
-      case 'nl':
-      case 'pt':
-      case 'ru':
-      case 'zh':
-        return Locale(KeyboardLayoutProvider.instance.currentLanguageCode);
-      default:
-        return const Locale('en');
-    }
-  }
+  // Referencing the plugin's full locale list bundles every keyword dictionary
+  // on the web, even when the app never shows the emoji key.
+  static List<emoji_picker.CategoryEmoji> _emojiSet(Locale locale) =>
+      switch (locale.languageCode) {
+        'de' => emoji_picker.emojiSetGerman,
+        'es' => emoji_picker.emojiSetSpanish,
+        'fr' => emoji_picker.emojiSetFrance,
+        'hi' => emoji_picker.emojiSetHindi,
+        'ja' => emoji_picker.emojiSetJapanese,
+        'nl' => emoji_picker.emojiSetDutch,
+        'pt' => emoji_picker.emojiSetPortuguese,
+        'ru' => emoji_picker.emojiSetRussian,
+        'zh' => emoji_picker.emojiSetChinese,
+        _ => emoji_picker.emojiSetEnglish,
+      };
 
   /// Emoji size used in the picker grid.
   double get _emojiSize => max(26, widget.theme.keyTextSize + 8);
@@ -1354,7 +1352,8 @@ class _VirtualKeypadState extends State<VirtualKeypad> {
           height: widget.height,
           checkPlatformCompatibility: widget.checkEmojiPlatformCompatibility,
           emojiTextStyle: _effectiveEmojiTextStyle,
-          locale: _emojiLocale,
+          locale: Locale(KeyboardLayoutProvider.instance.currentLanguageCode),
+          emojiSet: _emojiSet,
           customSearchIcon: Icon(
             Icons.search,
             size: theme.keyTextSize * 0.85,

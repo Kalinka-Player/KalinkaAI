@@ -1,7 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -29,6 +29,7 @@ import 'package:kalinka/widgets/slide_in_panel.dart';
 import 'package:kalinka/widgets/volume_control_slider.dart';
 
 import 'support/focus.dart';
+import 'support/tooltip.dart';
 
 /// A `/renderer/list` body shaped like the server's, so the wire format is
 /// pinned (ids vs names, status strings, the active/selected pair, and the
@@ -455,7 +456,7 @@ void main() {
     );
     expect(find.byIcon(Icons.speaker_group_outlined), findsOneWidget);
     expect(inButton, findsOneWidget);
-    expect(find.byTooltip('No renderer available'), findsOneWidget);
+    expect(findTooltip('No renderer available'), findsOneWidget);
 
     await tester.tap(find.byType(RendererSwitcherButton));
     await tester.pumpAndSettle();
@@ -540,7 +541,7 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.byIcon(Icons.speaker_group_outlined), findsNothing);
-    expect(find.byTooltip('No renderer available'), findsNothing);
+    expect(findTooltip('No renderer available'), findsNothing);
   });
 
   testWidgets('the playbar cast icon is crossed only with no live output', (

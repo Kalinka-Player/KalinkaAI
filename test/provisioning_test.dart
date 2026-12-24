@@ -4,7 +4,7 @@ import 'dart:typed_data';
 
 import 'package:fake_async/fake_async.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:kalinka/data_model/box_network.dart';
 import 'package:kalinka/providers/box_control_provider.dart';
 import 'package:kalinka/providers/provisioning_controller.dart';

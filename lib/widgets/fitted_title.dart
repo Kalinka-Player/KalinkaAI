@@ -1,6 +1,6 @@
 import 'dart:math' as math;
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 /// A title held to the height [lines] lines take at its full size. A longer
 /// one is set smaller, over as many lines as fit in that height, down to

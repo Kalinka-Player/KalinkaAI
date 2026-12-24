@@ -697,14 +697,22 @@ class Artist {
   final String name;
   final AlbumImage? image;
   final int? albumCount;
+  final int? looseTrackCount;
 
-  Artist({required this.id, required this.name, this.image, this.albumCount});
+  Artist({
+    required this.id,
+    required this.name,
+    this.image,
+    this.albumCount,
+    this.looseTrackCount,
+  });
 
   factory Artist.fromJson(Map<String, dynamic> json) => Artist(
     id: json["id"],
     name: unescapeHtml(json["name"]),
     image: json["image"] == null ? null : AlbumImage.fromJson(json["image"]),
     albumCount: json["album_count"],
+    looseTrackCount: json["loose_track_count"],
   );
 
   Map<String, dynamic> toJson() => {
@@ -712,6 +720,7 @@ class Artist {
     "name": name,
     "image": image?.toJson(),
     "album_count": albumCount,
+    "loose_track_count": ?looseTrackCount,
   };
 }
 
@@ -1088,6 +1097,10 @@ class Catalog {
   /// Explicit queue actions are unaffected (e.g. for radio station lists).
   final bool playIndividually;
 
+  /// It is listed by name, and the server says where in it each letter
+  /// starts ([LetterIndex]).
+  final bool letterIndex;
+
   Catalog({
     required this.id,
     required this.title,
@@ -1100,6 +1113,7 @@ class Catalog {
     this.live = false,
     this.onStorage = false,
     this.playIndividually = false,
+    this.letterIndex = false,
   });
 
   static final empty = Catalog(
@@ -1129,6 +1143,7 @@ class Catalog {
     live: json["live"] == true,
     onStorage: json["on_storage"] == true,
     playIndividually: json["play_individually"] == true,
+    letterIndex: json["letter_index"] == true,
   );
 
   Map<String, dynamic> toJson() => {
@@ -1143,6 +1158,7 @@ class Catalog {
     if (live) "live": live,
     if (onStorage) "on_storage": onStorage,
     if (playIndividually) "play_individually": playIndividually,
+    if (letterIndex) "letter_index": letterIndex,
   };
 
   Catalog copyWith({
@@ -1157,6 +1173,7 @@ class Catalog {
     bool? live,
     bool? onStorage,
     bool? playIndividually,
+    bool? letterIndex,
   }) {
     return Catalog(
       id: id ?? this.id,
@@ -1170,6 +1187,7 @@ class Catalog {
       live: live ?? this.live,
       onStorage: onStorage ?? this.onStorage,
       playIndividually: playIndividually ?? this.playIndividually,
+      letterIndex: letterIndex ?? this.letterIndex,
     );
   }
 }
@@ -1191,6 +1209,34 @@ class BrowseItemsList {
       );
 
   factory BrowseItemsList.empty() => BrowseItemsList(0, 0, 0, []);
+}
+
+/// Where each letter starts in a listing of [total] items sorted by name, in
+/// its order. A page of another total is of a listing changed since.
+class LetterIndex {
+  final int total;
+
+  /// The letter is empty for what is listed ahead of the letters.
+  final List<({String letter, int offset})> letters;
+
+  /// Where a folder's own tracks start, after its subfolders; null where
+  /// nothing follows the letters.
+  final int? tracksOffset;
+
+  const LetterIndex({
+    required this.total,
+    required this.letters,
+    this.tracksOffset,
+  });
+
+  factory LetterIndex.fromJson(Map<String, dynamic> json) => LetterIndex(
+    total: json["total"],
+    letters: [
+      for (final start in json["letters"])
+        (letter: start["letter"], offset: start["offset"]),
+    ],
+    tracksOffset: json["tracks_offset"],
+  );
 }
 
 class TrackList {

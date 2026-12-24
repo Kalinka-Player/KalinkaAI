@@ -1,6 +1,6 @@
 import 'dart:async';
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kalinka/data_model/data_model.dart';
@@ -16,6 +16,7 @@ import 'package:kalinka/widgets/search_cards/search_track_row.dart';
 
 import 'support/adaptive_home_fixtures.dart';
 import 'support/home_shell.dart';
+import 'support/tooltip.dart';
 
 class _EnqueueApi extends AdaptiveHomeApi {
   final added = <List<String>>[];
@@ -297,14 +298,14 @@ void main() {
     expect(
       find.descendant(
         of: _enqueue(items[3]),
-        matching: find.byTooltip('Added to queue'),
+        matching: findTooltip('Added to queue'),
       ),
       findsOneWidget,
     );
     expect(
       find.descendant(
         of: _enqueue(items[4]),
-        matching: find.byTooltip('Add to queue'),
+        matching: findTooltip('Add to queue'),
       ),
       findsOneWidget,
     );
@@ -345,7 +346,7 @@ void main() {
     expect(
       find.descendant(
         of: _enqueue(item).last,
-        matching: find.byTooltip('Add to queue'),
+        matching: findTooltip('Add to queue'),
       ),
       findsOneWidget,
     );

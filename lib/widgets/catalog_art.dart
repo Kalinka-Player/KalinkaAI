@@ -1,6 +1,6 @@
 import 'dart:math' as math;
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../data_model/data_model.dart';
@@ -82,29 +82,15 @@ class CatalogArt extends ConsumerWidget {
     final path = artPath;
     if (path == null || path.isEmpty) return drawn;
     final url = ref.watch(urlResolverProvider).abs(path);
-    if (compiledToWasm) {
-      // skwasm_heavy's decode-at-reduced-size path (cacheWidth/cacheHeight
-      // below, same ResizeImage machinery) corrupts the art entirely — plain
-      // Image.network at native size (BoxFit.cover scales it down after)
-      // decodes correctly. Skips the inset/crop card layout too, so every
-      // card is full-bleed art on wasm rather than matching the server's
-      // 3:1 card shape; fine for now, worth revisiting if that's wanted.
-      // CatalogCard holds its own box to that 3:1 shape on wasm (see there),
-      // so this can just cover whatever box it's handed.
-      return Image.network(
-        url,
-        fit: BoxFit.cover,
-        gaplessPlayback: true,
-        errorBuilder: (_, _, _) => drawn,
-      );
-    }
     final dpr = MediaQuery.devicePixelRatioOf(context);
     final ratio = aspectRatio ?? 1;
     return LayoutBuilder(
       builder: (context, constraints) {
         final size = constraints.biggest;
         if (size.isEmpty) return drawn;
-        if (square || fillsShape(aspectRatio, cardRatio)) {
+        // A wasm build skips the inset layout: its art covers whatever box it
+        // is given, which CatalogCard holds to the card's shape there.
+        if (compiledToWasm || square || fillsShape(aspectRatio, cardRatio)) {
           return _image(
             url,
             size: size,

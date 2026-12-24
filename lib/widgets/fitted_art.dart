@@ -1,6 +1,6 @@
-import 'package:flutter/material.dart';
+import 'dart:math' as math;
 
-import '../utils/web_build_target.dart';
+import 'package:material_ui/material_ui.dart';
 
 /// Whether an image of [aspectRatio], unstated a square, fills a box of
 /// [shape]: covering it crops no more than a sliver.
@@ -11,6 +11,23 @@ bool fillsShape(double? aspectRatio, double shape) =>
 /// box on its height, so is decoded by it.
 bool fitsByHeight(double? aspectRatio, double shape) =>
     (aspectRatio ?? 1) < shape;
+
+/// The width in pixels to decode an image at for it to cover a square of
+/// [size]: a wide one is met by its height, so takes more. With [step] the
+/// width goes up in steps of that many pixels, for a box that is resized to
+/// redraw without decoding again.
+int coverDecodeWidth(
+  BuildContext context,
+  double size, {
+  double? aspectRatio,
+  int step = 1,
+}) {
+  final width =
+      size *
+      math.max(aspectRatio ?? 1, 1) *
+      MediaQuery.devicePixelRatioOf(context);
+  return math.max((width / step).ceil(), 1) * step;
+}
 
 /// [url] softened to fill its box, under the same image set inside it whole.
 /// Decoded a few pixels wide and stretched, it blurs without a blur pass or a
@@ -27,7 +44,7 @@ class SoftImageFill extends StatelessWidget {
   Widget build(BuildContext context) => Image.network(
     url,
     fit: BoxFit.cover,
-    cacheWidth: wasmSafeCacheSize(_decodeWidth),
+    cacheWidth: _decodeWidth,
     filterQuality: FilterQuality.medium,
     color: const Color(0x73000000),
     colorBlendMode: BlendMode.srcATop,

@@ -4,7 +4,7 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:ui' as ui;
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -20,8 +20,8 @@ import 'package:kalinka/providers/connection_settings_provider.dart';
 import 'package:kalinka/providers/connection_state_provider.dart';
 import 'package:kalinka/providers/indexer_status_provider.dart';
 import 'package:kalinka/providers/kalinka_player_api_provider.dart';
+import 'package:kalinka/providers/plugin_issues_provider.dart';
 import 'package:kalinka/providers/search_session_provider.dart';
-import 'package:kalinka/providers/settings_updates_provider.dart';
 import 'package:kalinka/providers/source_modules_provider.dart';
 import 'package:kalinka/theme/app_theme.dart';
 import 'package:kalinka/widgets/browse_filters/search_filter_button.dart';
@@ -211,7 +211,7 @@ void main() {
         noReceivers,
         // Keep header captures independent of platform and server update checks.
         appUpdateProvider.overrideWithBuild((ref, _) => null),
-        settingsUpdateDescriptionProvider.overrideWithValue(null),
+        settingsNoticeProvider.overrideWithValue(null),
         sharedPrefsProvider.overrideWithValue(prefs),
         kalinkaProxyProvider.overrideWithValue(
           _FakeApi(withHomeContent: withHomeContent, suggestions: suggestions),

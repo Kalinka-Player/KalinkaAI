@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/semantics.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -10,7 +10,6 @@ import '../../providers/toast_provider.dart';
 import '../../providers/url_resolver.dart';
 import '../../theme/app_theme.dart';
 import '../../utils/playback_utils.dart';
-import '../../utils/web_build_target.dart';
 import '../favorite_toggle.dart';
 import '../keyboard/remote_long_press.dart';
 import '../modifier_click.dart';
@@ -41,6 +40,11 @@ class SearchTrackRow extends ConsumerStatefulWidget {
   /// The sibling track ids of the list this row was tapped from (e.g. its
   /// search section). Null → tapping plays just this track.
   final List<String>? queueContextIds;
+
+  /// Reads the tracks listed above this one, for a list taken here without
+  /// loading them: they and those of [queueContextIds] from this one on then
+  /// become the queue.
+  final Future<List<String>> Function()? queueBefore;
 
   /// Whether the second line leads with "Track" and the source badge. Off
   /// under a heading that already says both.
@@ -75,6 +79,7 @@ class SearchTrackRow extends ConsumerStatefulWidget {
     super.key,
     required this.item,
     this.queueContextIds,
+    this.queueBefore,
     this.labelled = true,
     this.albumTrackNumber,
     this.albumArtist,
@@ -134,12 +139,14 @@ class _SearchTrackRowState extends ConsumerState<SearchTrackRow>
     if (!reduceMotion) _flashController.forward(from: 0.0);
 
     final api = ref.read(kalinkaProxyProvider);
-    final ctx = widget.queueContextIds ?? const <String>[];
-    final ctxIndex = ctx.indexOf(widget.item.id);
+    var ctx = widget.queueContextIds ?? const <String>[];
+    var ctxIndex = ctx.indexOf(widget.item.id);
+    final before = ctxIndex < 0 ? null : widget.queueBefore;
     final container = widget.containerId;
     final place = widget.containerIndex;
     final inContainer = container != null && place != null;
-    final useContext = inContainer || (ctx.length > 1 && ctxIndex >= 0);
+    final useContext =
+        inContainer || before != null || (ctx.length > 1 && ctxIndex >= 0);
     final toast = ref.read(toastProvider.notifier);
     if (useContext) toast.beginQueueActivity('Starting playback…');
     try {
@@ -149,6 +156,11 @@ class _SearchTrackRowState extends ConsumerState<SearchTrackRow>
         final n = added.count ?? 0;
         toast.endQueueActivity('Playing $n ${n == 1 ? 'track' : 'tracks'}');
       } else if (useContext) {
+        if (before != null) {
+          final above = await before();
+          ctx = [...above, ...ctx.skip(ctxIndex)];
+          ctxIndex = above.length;
+        }
         final added = await api.replace(ctx);
         await api.play(await _queuedIndex(api, ctx, ctxIndex, added.count));
         final n = added.count ?? ctx.length;
@@ -403,8 +415,7 @@ class _SearchTrackRowState extends ConsumerState<SearchTrackRow>
                         resolvedImageUrl,
                         width: 44,
                         height: 44,
-                        cacheWidth: wasmSafeCacheSize(132),
-                        cacheHeight: wasmSafeCacheSize(132),
+                        cacheWidth: 132,
                         fit: BoxFit.cover,
                         gaplessPlayback: true,
                         filterQuality: FilterQuality.low,

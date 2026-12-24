@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 import 'plugin_catalog.dart';
 
@@ -66,6 +66,12 @@ enum SettingsDestination {
     Icons.data_object_rounded,
     'Streamer',
     'Find a setting by name or path',
+  ),
+  support(
+    'Help & Support',
+    Icons.help_outline_rounded,
+    'Kalinka',
+    'Report a problem, find help and download logs',
   );
 
   const SettingsDestination(this.title, this.icon, this.group, this.detail);

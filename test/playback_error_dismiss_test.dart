@@ -1,6 +1,6 @@
 import 'dart:async' show Completer;
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -18,6 +18,7 @@ import 'package:kalinka/providers/url_resolver.dart';
 import 'package:kalinka/providers/websocket_provider.dart';
 import 'package:kalinka/screens/music_player_screen.dart';
 import 'package:kalinka/widgets/mini_player.dart';
+import 'package:kalinka/widgets/kalinka_dialog.dart';
 import 'package:kalinka/widgets/now_playing_content.dart';
 import 'package:kalinka/widgets/playback_error.dart';
 import 'package:web_socket_channel/web_socket_channel.dart';
@@ -250,6 +251,61 @@ void main() {
   final badge = find.byKey(const ValueKey('playback-error-badge'));
 
   testWidgets(
+    'report keeps the failed play after stop and a subsequent retry',
+    (tester) async {
+      final queue = await _pumpScreen(tester);
+      final playing = _queue(state: PlayerStateType.playing, index: 0, seq: 0);
+      playing.playbackState.playId = 'private-play-id';
+      playing.playbackState.audioInfo = AudioInfo(
+        sampleFormat: 'DSD',
+        sampleRate: 2822400,
+        output: const OutputInfo(
+          sampleRate: 176400,
+          signalPath: SignalPath(
+            steps: [SignalStep(kind: 'dsd_to_pcm', summary: 'Private preset')],
+          ),
+        ),
+      );
+      queue.set(playing);
+      queue.set(failure);
+      queue.set(_queue(state: PlayerStateType.stopped, index: 0, seq: 2));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Report problem'));
+      await tester.pumpAndSettle();
+      expect(popup, findsNothing);
+      expect(
+        find.text('Playback failed with an audio device poll error.'),
+        findsOneWidget,
+      );
+      final retry = _queue(state: PlayerStateType.playing, index: 1, seq: 3);
+      retry.playbackState.audioInfo = AudioInfo(sampleRate: 48000);
+      queue.set(retry);
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(find.text('Review report'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Review report'));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('Signal path · dsd_to_pcm'), findsOneWidget);
+      expect(find.textContaining('176400 Hz'), findsOneWidget);
+      expect(find.textContaining('Private preset'), findsNothing);
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Playback and audio'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('App and controls'));
+      await tester.pumpAndSettle();
+      expect(find.text('Not sure'), findsOneWidget);
+      await tester.ensureVisible(find.text('Review report'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Review report'));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('Signal path'), findsNothing);
+      expect(find.textContaining('48000 Hz'), findsNothing);
+      expect(find.textContaining('Observed at'), findsNothing);
+    },
+  );
+
+  testWidgets(
     'dismiss, navigate and reconnect without reporting an old failure again',
     (tester) async {
       tester.view.physicalSize = const Size(1280, 800);
@@ -294,6 +350,50 @@ void main() {
       queue.set(failure);
       await tester.pumpAndSettle();
       expect(popup, findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'phone playback error opens a page and Back preserves the edited report',
+    (tester) async {
+      tester.view.physicalSize = const Size(390, 844);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      final queue = await _pumpScreen(tester);
+      queue.set(failure);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Report problem'));
+      await tester.pumpAndSettle();
+      expect(find.byType(KalinkaDialog), findsNothing);
+      expect(find.byType(TextField), findsOneWidget);
+      expect(
+        find.text('Playback failed with an audio device poll error.'),
+        findsOneWidget,
+      );
+      const description = 'First line\nPlayback stopped during the transition.';
+      await tester.enterText(find.byType(TextField), description);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Report details'));
+      await tester.pumpAndSettle();
+      expect(find.text('Last 5 minutes'), findsOneWidget);
+      await tester.tap(find.text('Playback and audio'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('App and controls'));
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(find.text('Review report'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Review report'));
+      await tester.pumpAndSettle();
+      expect(find.byType(KalinkaDialog), findsNothing);
+      expect(find.textContaining('KalinkaAI'), findsOneWidget);
+      expect(find.textContaining('Observed at'), findsNothing);
+      await tester.tap(find.byKey(const ValueKey('settings-back')));
+      await tester.pumpAndSettle();
+      expect(find.text(description), findsOneWidget);
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      expect(find.byType(MiniPlayer), findsOneWidget);
+      expect(find.text('Report details'), findsNothing);
     },
   );
 

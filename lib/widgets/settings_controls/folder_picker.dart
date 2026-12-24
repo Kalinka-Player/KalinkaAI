@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../data_model/storage.dart';
@@ -102,8 +102,8 @@ class _FolderPickerSheetState extends ConsumerState<FolderPickerSheet> {
             shrinkWrap: true,
             chunkSize: 50,
             fetchChunk: (offset, limit) => _folders(folder, offset, limit),
-            initialPlaceholder: const _Loading(),
-            loadMorePlaceholder: const _Loading(),
+            initialPlaceholder: (_) => const _Loading(),
+            loadMorePlaceholder: (_) => const _Loading(),
             emptyBuilder: (_) => _Note(
               atPlaces ? 'Nothing to choose from.' : 'No folders inside.',
             ),

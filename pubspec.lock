@@ -186,7 +186,7 @@ packages:
     source: hosted
     version: "2.0.0"
   cupertino_ui:
-    dependency: transitive
+    dependency: "direct main"
     description:
       name: cupertino_ui
       sha256: c3eaf7f5bdfee36deb0b14a4cbf7602f1b6b8d8b8576b81f38fc08c25881c94c
@@ -229,10 +229,10 @@ packages:
     dependency: transitive
     description:
       name: emoji_picker_flutter
-      sha256: "50f4da413a3dc5d2f59f2b0835ab3b3cce76c0779eb275058213506e6709503b"
+      sha256: "8521076ea3b50ba479483d8bc7c12d5b88622029849bdcd4128e84e9d7ba50f8"
       url: "https://pub.dev"
     source: hosted
-    version: "4.5.4"
+    version: "5.0.1"
   fake_async:
     dependency: "direct dev"
     description:
@@ -582,7 +582,7 @@ packages:
     source: hosted
     version: "0.13.0"
   material_ui:
-    dependency: transitive
+    dependency: "direct main"
     description:
       name: material_ui
       sha256: "222670e8b0340f8dd873b21e7a5fcc7fd1872402faa3b21848cd6d96366a3c88"
@@ -1227,4 +1227,4 @@ packages:
     version: "3.1.4"
 sdks:
   dart: ">=3.13.0 <4.0.0"
-  flutter: ">=3.47.9"
+  flutter: ">=3.50.3"

@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../data_model/data_model.dart';
@@ -6,7 +6,6 @@ import '../../providers/selection_state_provider.dart';
 import '../../providers/toast_provider.dart';
 import '../../providers/url_resolver.dart';
 import '../../theme/app_theme.dart';
-import '../../utils/web_build_target.dart';
 import '../modifier_click.dart';
 import '../procedural_album_art.dart';
 import '../source_badge.dart';
@@ -25,7 +24,7 @@ const ColorFilter _grayscaleFilter = ColorFilter.matrix(<double>[
   0, 0, 0, 1, 0,
 ]);
 
-/// Artist row: round portrait, name, album count. The row and its chevron
+/// Artist row: round portrait, name, album or track count. The row and its chevron
 /// open the artist's page.
 class SearchArtistRow extends ConsumerStatefulWidget {
   final BrowseItem item;
@@ -48,19 +47,13 @@ class _SearchArtistRowState extends ConsumerState<SearchArtistRow> {
 
     final artist = widget.item.artist;
     final name = artist?.name ?? widget.item.name ?? 'Unknown';
-    final albumCount = artist?.albumCount;
+    final stats = artistCountLabel(artist);
 
     final urlResolver = ref.read(urlResolverProvider);
     final imageUrl = widget.item.image?.small;
     final resolvedImageUrl = imageUrl != null
         ? urlResolver.abs(imageUrl)
         : null;
-
-    final statsParts = <String>[];
-    if (albumCount != null) {
-      statsParts.add('$albumCount ${albumCount == 1 ? 'album' : 'albums'}');
-    }
-    final stats = statsParts.join(' \u00B7 ');
 
     final row = ModifierClick(
       onModifiedClick: () => showSafeToast('Artists can’t be multi-selected'),
@@ -101,18 +94,13 @@ class _SearchArtistRowState extends ConsumerState<SearchArtistRow> {
                                   // time. The Image.network shortcut wraps with the
                                   // default ResizeImagePolicy.exact, which squashes
                                   // non-square artist photos into 180x180 — visible
-                                  // as stretching even after BoxFit.cover. On wasm
-                                  // ResizeImage's decode-at-size is corrupted
-                                  // entirely (see CatalogArt), so skip it there —
-                                  // a native decode can't squash either.
-                                  image: compiledToWasm
-                                      ? NetworkImage(resolvedImageUrl)
-                                      : ResizeImage(
-                                          NetworkImage(resolvedImageUrl),
-                                          width: 180,
-                                          height: 180,
-                                          policy: ResizeImagePolicy.fit,
-                                        ),
+                                  // as stretching even after BoxFit.cover.
+                                  image: ResizeImage(
+                                    NetworkImage(resolvedImageUrl),
+                                    width: 180,
+                                    height: 180,
+                                    policy: ResizeImagePolicy.fit,
+                                  ),
                                   width: 60,
                                   height: 60,
                                   fit: BoxFit.cover,

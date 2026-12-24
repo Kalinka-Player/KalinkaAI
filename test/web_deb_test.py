@@ -101,9 +101,6 @@ class WebDebTest(unittest.TestCase):
             "cue/worker.js",
             "cue/decoder.js",
             "cue/decoder.wasm",
-            "dsd/dsd_worker.js",
-            "dsd/kalinka_dsd.js",
-            "dsd/kalinka_dsd.wasm",
         ):
             self.assertEqual((web / name).read_bytes(), (self.web / name).read_bytes())
 

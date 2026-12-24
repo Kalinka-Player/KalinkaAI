@@ -1,6 +1,6 @@
 import 'dart:async';
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kalinka/widgets/home/preview_shelf.dart';
@@ -17,6 +17,7 @@ import 'package:kalinka/providers/pinned_catalogs_provider.dart';
 import 'package:kalinka/providers/search_session_provider.dart';
 import 'package:kalinka/providers/shelf_preview_provider.dart';
 import 'package:kalinka/widgets/browse_rows_shimmer.dart';
+import 'package:kalinka/widgets/loading_shimmer.dart';
 import 'package:kalinka/widgets/procedural_album_art.dart';
 import 'package:kalinka/widgets/search/catalog_page_view.dart';
 import 'package:kalinka/widgets/search_cards/artwork_grid_card.dart';
@@ -711,6 +712,37 @@ void main() {
   });
 
   group('sections', () {
+    testWidgets('a large shelf reserves its lead and neighbouring covers', (
+      tester,
+    ) async {
+      await tester.binding.setSurfaceSize(const Size(1040, 1200));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      final gate = Completer<void>();
+      final albums = _sections.last;
+      final harness = await _pump(
+        tester,
+        gate: gate,
+        sections: [albums],
+        catalogs: {
+          albums.id: [for (var i = 0; i < 8; i++) _album('a$i', 'Album $i')],
+        },
+      );
+      harness.container
+          .read(shelfPreviewsProvider.notifier)
+          .set(albums.id, HomePreviewType.large);
+      await tester.pump();
+      final covers = find.byWidgetPredicate(
+        (w) => w is ShimmerBlock && w.width != null && w.height == w.width,
+      );
+      final lead = tester.getRect(covers.first);
+      final next = tester.getRect(covers.at(1));
+      gate.complete();
+      await tester.pumpAndSettle();
+      final loaded = find.byType(ProceduralAlbumArt);
+      expect(lead, tester.getRect(loaded.first));
+      expect(next, tester.getRect(loaded.at(1)));
+    });
+
     testWidgets('Recently added offers preview sizes for Albums and Artists', (
       tester,
     ) async {

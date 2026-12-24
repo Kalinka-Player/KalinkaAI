@@ -2,7 +2,7 @@ import 'support/receivers.dart';
 // What a visitor to the demo server sees: a way in from discovery, a mark on
 // the server it is connected to, and a prompt instead of a saved setting.
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
