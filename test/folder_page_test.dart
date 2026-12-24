@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io';
 
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -16,9 +17,12 @@ import 'package:kalinka/providers/search_session_provider.dart';
 import 'package:kalinka/providers/selection_state_provider.dart';
 import 'package:kalinka/providers/source_modules_provider.dart';
 import 'package:kalinka/providers/storage_volumes_provider.dart';
+import 'package:kalinka/theme/app_theme.dart';
 import 'package:kalinka/widgets/breadcrumb_crumb.dart';
 import 'package:kalinka/widgets/browse_filters/active_filter_chips.dart';
+import 'package:kalinka/widgets/browse_rows_shimmer.dart';
 import 'package:kalinka/widgets/column_separator.dart';
+import 'package:kalinka/widgets/loading_shimmer.dart';
 import 'package:kalinka/widgets/procedural_album_art.dart';
 import 'package:kalinka/widgets/search/browse_visit_scope.dart';
 import 'package:kalinka/widgets/search/catalog_page_view.dart';
@@ -29,6 +33,7 @@ import 'package:kalinka/widgets/search_cards/search_folder_row.dart';
 import 'package:kalinka/widgets/search_cards/search_track_row.dart';
 import 'package:kalinka/widgets/shelf_heading.dart';
 
+import 'support/favorites_server.dart' show captureForReview, loadAppFonts;
 import 'support/server_answer.dart';
 
 class _FixedConnection extends ConnectionStateNotifier {
@@ -61,6 +66,7 @@ class _FolderApi implements KalinkaPlayerProxy {
 
   /// Held letters are not answered until this completes.
   Completer<void>? holdLetters;
+  Completer<void>? holdRows;
   int lettersAsked = 0;
 
   /// Whether it says where the letters start, as API 0.32 does.
@@ -95,6 +101,7 @@ class _FolderApi implements KalinkaPlayerProxy {
   }) async {
     asked.add((id, offset, limit));
     filters[id] = filter;
+    if (holdRows != null) await holdRows!.future;
     final items = byId[id] ?? const <BrowseItem>[];
     final end = (offset + limit).clamp(0, items.length);
     return BrowseItemsList(
@@ -347,6 +354,7 @@ Future<ProviderContainer> _pumpDrives(
 Future<ProviderContainer> _pumpLibrary(
   WidgetTester tester, {
   List<BrowseItem> openedFolders = const [],
+  GlobalKey? capture,
   _FolderApi? api,
   List<FilterSpec> filters = const [],
   BrowseFilterQuery? filter,
@@ -380,6 +388,10 @@ Future<ProviderContainer> _pumpLibrary(
     UncontrolledProviderScope(
       container: container,
       child: MaterialApp(
+        theme: capture == null ? null : AppTheme.dark(),
+        builder: capture == null
+            ? null
+            : (_, child) => RepaintBoundary(key: capture, child: child),
         home: Scaffold(
           body: Consumer(
             // The trail sits in the bar above the page, as Find Music sets it.
@@ -444,6 +456,94 @@ void main() {
     SharedPreferences.setMockInitialValues({});
     _prefs = await SharedPreferences.getInstance();
   });
+
+  for (final width in [375.0, 1024.0]) {
+    testWidgets('a folder waits for its subfolders at $width', (tester) async {
+      if (Platform.environment.containsKey('KALINKA_REVIEW_DIR')) {
+        await tester.runAsync(loadAppFonts);
+      }
+      tester.view.physicalSize = Size(width, 750);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      final capture = GlobalKey();
+      final api = _FolderApi(_listings, indexes: true)..holdRows = Completer();
+      await _pumpLibrary(
+        tester,
+        openedFolders: [_folder('Kind of Blue')],
+        api: api,
+        capture: capture,
+      );
+      final groups = find.byType(BrowseRowsShimmer);
+      expect(
+        tester
+            .widgetList<BrowseRowsShimmer>(groups)
+            .map((row) => (row.shape, row.count)),
+        [(ShimmerRowShape.folder, 2), (ShimmerRowShape.folderTrack, 2)],
+      );
+      expect(find.byType(ShimmerPulse), findsNothing);
+      expect(
+        find.descendant(
+          of: groups.first,
+          matching: find.byIcon(Icons.folder_outlined),
+        ),
+        findsNWidgets(2),
+      );
+      final covers = [
+        for (final size in [68.0, 44.0])
+          tester.getRect(
+            find
+                .byWidgetPredicate(
+                  (w) =>
+                      w is ShimmerBlock && w.width == size && w.height == size,
+                )
+                .first,
+          ),
+      ];
+      await captureForReview(
+        tester,
+        capture,
+        'waiting-folder-${width.toInt()}',
+      );
+      api.holdRows!.complete();
+      await tester.pumpAndSettle();
+      expect(groups, findsNothing);
+      for (final (i, type) in [SearchFolderRow, SearchTrackRow].indexed) {
+        final art = find.descendant(
+          of: find.byType(type).first,
+          matching: find.byType(ProceduralAlbumArt),
+        );
+        expect(tester.getRect(art), covers[i]);
+      }
+      await captureForReview(tester, capture, 'landed-folder-${width.toInt()}');
+    });
+  }
+
+  testWidgets(
+    'a folder without an index waits on folders and then numbered tracks',
+    (tester) async {
+      final api = _FolderApi(_listings)..holdRows = Completer();
+      await _pumpLibrary(tester, openedFolders: [_folder('Loose')], api: api);
+      final rows = find.byType(BrowseRowsShimmer);
+      expect(
+        tester.widget<BrowseRowsShimmer>(rows).shape,
+        ShimmerRowShape.folder,
+      );
+      final first = api.holdRows!;
+      api.holdRows = Completer();
+      first.complete();
+      await tester.pumpAndSettle();
+      final position = tester.state<ScrollableState>(_list).position;
+      position.jumpTo(position.maxScrollExtent);
+      await tester.pump();
+      expect(rows, findsWidgets);
+      for (final row in tester.widgetList<BrowseRowsShimmer>(rows)) {
+        expect(row.shape, ShimmerRowShape.folderTrack);
+      }
+      api.holdRows!.complete();
+      await tester.pumpAndSettle();
+      expect(rows, findsNothing);
+    },
+  );
 
   testWidgets('a folder groups its subfolders above its tracks, counted', (
     tester,
@@ -539,6 +639,38 @@ void main() {
       );
     },
   );
+
+  testWidgets('a drive keeps folder rows while another page is on its way', (
+    tester,
+  ) async {
+    tester.platformDispatcher.accessibilityFeaturesTestValue =
+        const FakeAccessibilityFeatures(disableAnimations: true);
+    addTearDown(tester.platformDispatcher.clearAccessibilityFeaturesTestValue);
+    final api = _FolderApi({
+      _drivesRoot: [for (var i = 0; i < 60; i++) _driveFolder('Folder $i')],
+    })..holdRows = Completer();
+    await _pumpDrives(tester, api);
+    final rows = find.byType(BrowseRowsShimmer);
+    expect(
+      tester.widget<BrowseRowsShimmer>(rows).shape,
+      ShimmerRowShape.folder,
+    );
+    api.holdRows!.complete();
+    await tester.pumpAndSettle();
+    api.holdRows = Completer();
+    final position = tester.state<ScrollableState>(_list).position;
+    for (var i = 0; i < 4 && rows.evaluate().isEmpty; i++) {
+      position.jumpTo(position.maxScrollExtent);
+      await tester.pumpAndSettle();
+    }
+    expect(rows, findsOneWidget, reason: '${api.asked} $position');
+    final footer = tester.widget<BrowseRowsShimmer>(rows);
+    expect(footer.shape, ShimmerRowShape.folder);
+    expect(footer.leadingDivider, isTrue);
+    api.holdRows!.complete();
+    await tester.pumpAndSettle();
+    expect(rows, findsNothing);
+  });
 
   testWidgets('a drive plugged in where another was lists its own folders', (
     tester,

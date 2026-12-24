@@ -155,8 +155,15 @@ class NameMatchesBlock extends StatelessWidget {
             ),
           )
         else if (!settled)
-          const SliverToBoxAdapter(
-            child: BrowseRowsShimmer(count: previewCount),
+          SliverToBoxAdapter(
+            child: SourceAttributionScope(
+              source: null,
+              child: BrowseRowsShimmer.listing(
+                count: previewCount,
+                shape: ShimmerRowShape.forPreview(layout?.contentType),
+                table: filter.type != null,
+              ),
+            ),
           )
         else
           SourceAttributionScope(

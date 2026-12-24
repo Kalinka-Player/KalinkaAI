@@ -275,7 +275,12 @@ class PreviewShelfShimmer extends StatelessWidget {
   Widget build(BuildContext context) {
     final count = preview?.itemsCount ?? 3;
     if (preview?.type != PreviewType.imageText) {
-      return BrowseRowsShimmer(count: count.clamp(1, 5));
+      return BrowseRowsShimmer.listing(
+        count: count.clamp(1, 5),
+        shape: preview?.type == PreviewType.folder
+            ? ShimmerRowShape.folder
+            : ShimmerRowShape.forPreview(preview?.contentType),
+      );
     }
     return ExcludeSemantics(
       child: ShimmerPulse(
@@ -288,6 +293,7 @@ class PreviewShelfShimmer extends StatelessWidget {
           storageId: 'placeholder',
           tile: (_, size) => _TilePlaceholder(
             size: size,
+            round: preview?.contentType == PreviewContentType.artist,
             shape: PreviewShelf._shapeOf(preview),
           ),
         ),
@@ -413,10 +419,16 @@ class _TilePlaceholder extends StatelessWidget {
   final double size;
   final double shape;
 
-  const _TilePlaceholder({required this.size, required this.shape});
+  final bool round;
+  const _TilePlaceholder({
+    required this.size,
+    required this.shape,
+    required this.round,
+  });
 
   @override
   Widget build(BuildContext context) {
+    final width = round ? size : size * shape;
     final scaler = MediaQuery.textScalerOf(context);
     Widget bar(TextStyle style, double width, double height) => SizedBox(
       height: homeAlbumCaptionLine(context, style).height,
@@ -432,14 +444,18 @@ class _TilePlaceholder extends StatelessWidget {
     return Padding(
       padding: const EdgeInsets.all(_Tile.inset),
       child: SizedBox(
-        width: size * shape,
+        width: width,
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            ShimmerBlock(width: size * shape, height: size, radius: 8),
+            ShimmerBlock(
+              width: width,
+              height: size,
+              radius: round ? size / 2 : 8,
+            ),
             const SizedBox(height: _Tile.artGap),
-            bar(_Tile.titleStyle, size * 0.75, 11),
-            bar(_Tile.subtitleStyle, size * 0.5, 9),
+            bar(_Tile.titleStyle, width * 0.75, 11),
+            bar(_Tile.subtitleStyle, width * 0.5, 9),
           ],
         ),
       ),

@@ -296,35 +296,45 @@ class RowColumnCells extends ConsumerWidget {
       maxLines: 1,
       overflow: TextOverflow.ellipsis,
     );
-    return Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        if (columns.artist) ...[
-          const SizedBox(width: RowColumns.gap),
-          SizedBox(width: columns.artistWidth, child: text(artist)),
-        ],
-        if (columns.detail) ...[
-          const SizedBox(width: RowColumns.gap),
-          SizedBox(width: columns.detailWidth, child: text(detail)),
-        ],
-        if (columns.source) ...[
-          const SizedBox(width: RowColumns.gap),
-          SizedBox(
-            width: RowColumns.sourceWidth,
-            child:
-                sourceCell ??
-                (sourceOf == null
-                    ? null
-                    : _SourceCell(
-                        entityId: sourceOf!,
-                        format: format,
-                        formatSpoken: formatSpoken,
-                      )),
-          ),
-        ],
-      ],
+    return layout(
+      columns,
+      artist: text(artist),
+      detail: text(detail),
+      source:
+          sourceCell ??
+          (sourceOf == null
+              ? null
+              : _SourceCell(
+                  entityId: sourceOf!,
+                  format: format,
+                  formatSpoken: formatSpoken,
+                )),
     );
   }
+
+  /// Keep the same columns for loaded values and their placeholders.
+  static Widget layout(
+    RowColumns columns, {
+    Widget? artist,
+    Widget? detail,
+    Widget? source,
+  }) => Row(
+    mainAxisSize: MainAxisSize.min,
+    children: [
+      if (columns.artist) ...[
+        const SizedBox(width: RowColumns.gap),
+        SizedBox(width: columns.artistWidth, child: artist),
+      ],
+      if (columns.detail) ...[
+        const SizedBox(width: RowColumns.gap),
+        SizedBox(width: columns.detailWidth, child: detail),
+      ],
+      if (columns.source) ...[
+        const SizedBox(width: RowColumns.gap),
+        SizedBox(width: RowColumns.sourceWidth, child: source),
+      ],
+    ],
+  );
 }
 
 class _SourceCell extends ConsumerWidget {

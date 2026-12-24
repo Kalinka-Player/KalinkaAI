@@ -410,6 +410,7 @@ class _SectionShelf extends ConsumerWidget {
 
     Preview covers(int count) => Preview(
       type: PreviewType.imageText,
+      contentType: catalog.previewConfig?.contentType,
       itemsCount: count,
       cardSize: switch (size) {
         HomePreviewType.preview => CardSize.small,
@@ -426,7 +427,12 @@ class _SectionShelf extends ConsumerWidget {
         // than shimmer in a shape it may not take.
         child: switch (_coverShelf(catalog)) {
           true => PreviewShelfShimmer(preview: covers(shelf.request.limit)),
-          false => const BrowseRowsShimmer(count: 3),
+          false => BrowseRowsShimmer.listing(
+            count: _rowLimit(catalog),
+            shape: ShimmerRowShape.forPreview(
+              catalog.previewConfig?.contentType,
+            ),
+          ),
           null => const LoadingSpinner(),
         },
       ),

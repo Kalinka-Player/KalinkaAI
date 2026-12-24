@@ -1350,7 +1350,9 @@ void main() {
       expect(find.byType(ArtworkGridShimmer), findsOneWidget);
       expect(
         tester
-            .widget<ArtworkGridShimmer>(find.byType(ArtworkGridShimmer))
+            .widget<ArtworkGridPlaceholder>(
+              find.byType(ArtworkGridPlaceholder).first,
+            )
             .round,
         isTrue,
       );
@@ -1359,7 +1361,11 @@ void main() {
       await tester.tap(find.byTooltip('List view'));
       await tester.pump(_settle);
       expect(find.byType(ArtworkGridShimmer), findsNothing);
-      expect(find.byType(BrowseRowsShimmer), findsOneWidget);
+      expect(
+        tester.widget<BrowseRowsShimmer>(find.byType(BrowseRowsShimmer)).shape,
+        ShimmerRowShape.artist,
+      );
+      await _capture(tester, key, 'search-artists-list-shimmer');
       gate.complete();
       await tester.pumpAndSettle();
       expect(find.byType(PresentationToggle), findsOneWidget);

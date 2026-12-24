@@ -36,6 +36,7 @@ import '../browse_filters/presentation_toggle.dart';
 import '../browse_rows_shimmer.dart';
 import '../home/catalog_pin_button.dart';
 import '../infinite_list_view.dart';
+import '../loading_shimmer.dart';
 import '../measure_size.dart';
 import '../page_banner.dart';
 import '../search_cards/artwork_grid_card.dart';
@@ -217,9 +218,10 @@ class _CatalogPageViewState extends ConsumerState<CatalogPageView> {
   /// What each listing shown here led with. Where its catalog does not say
   /// what it holds, the first item decides how it lays out a grid and how
   /// it shimmers when it loads again, never the rest of the listing.
-  final _firstKinds = <String, ({BrowseType type, bool playableCover})>{};
+  final _firstKinds =
+      <String, ({PreviewContentType type, bool playableCover})>{};
   String? _listingKey;
-  ({BrowseType type, bool playableCover})? get _firstKind =>
+  ({PreviewContentType type, bool playableCover})? get _firstKind =>
       _firstKinds[_listingKey];
 
   // Named shelves the source could only supply once this page was opened.
@@ -478,19 +480,17 @@ class _CatalogPageViewState extends ConsumerState<CatalogPageView> {
     // keeps the same catalogs as compact rows, in the same order.
     final previewShelves =
         grid && _discoveryKey == listingKey && _discoveryShelves.isNotEmpty;
-    // What a grid holds: what its catalog says, else what it led with.
-    final gridKind = switch (layout?.contentType) {
-      PreviewContentType.album => BrowseType.album,
-      PreviewContentType.artist => BrowseType.artist,
-      PreviewContentType.playlist => BrowseType.playlist,
-      PreviewContentType.catalog => BrowseType.catalog,
-      PreviewContentType.track => BrowseType.track,
-      _ => _firstKind?.type,
+    // Use the declared item kind for both presentations, falling back
+    // to the first item the listing returned for this filter.
+    final contentType = switch (layout?.contentType) {
+      null || PreviewContentType.unknown => _firstKind?.type,
+      final type => type,
     };
     // Covers take the shape their shelf declares; a category's card is 3:1.
     final coverShape = layout?.itemAspectRatio ?? 1.0;
     final banners =
-        gridKind == BrowseType.catalog && _firstKind?.playableCover != true;
+        contentType == PreviewContentType.catalog &&
+        _firstKind?.playableCover != true;
     final cardShape = banners ? 3.0 : coverShape;
     // A folder walked back into opens where it was left, with what it had
     // loaded, which the rows' headings count from.
@@ -546,10 +546,10 @@ class _CatalogPageViewState extends ConsumerState<CatalogPageView> {
 
     final itemSummary = _total < 0
         ? null
-        : '$_total ${switch (gridKind) {
-            BrowseType.album => _total == 1 ? 'album' : 'albums',
-            BrowseType.artist => _total == 1 ? 'artist' : 'artists',
-            BrowseType.track => _total == 1 ? 'track' : 'tracks',
+        : '$_total ${switch (contentType) {
+            PreviewContentType.album => _total == 1 ? 'album' : 'albums',
+            PreviewContentType.artist => _total == 1 ? 'artist' : 'artists',
+            PreviewContentType.track => _total == 1 ? 'track' : 'tracks',
             _ => _total == 1 ? 'item' : 'items',
           }}';
     if (_reportedItemSummary != itemSummary) {
@@ -695,11 +695,17 @@ class _CatalogPageViewState extends ConsumerState<CatalogPageView> {
           !isAlbum &&
           !previewShelves &&
           (!page.folderLayout || alphabet != null || listing.letterIndex);
-      final rowShape =
-          gridKind == BrowseType.track || gridKind == null && !page.folderLayout
-          ? ShimmerRowShape.row
-          : ShimmerRowShape.album;
-      final rowExtent = grid && gridKind != BrowseType.track
+      final rowShape = switch (contentType) {
+        _ when page.folderLayout => ShimmerRowShape.folder,
+        _ when isAlbum =>
+          compact
+              ? ShimmerRowShape.compactAlbumTrack
+              : ShimmerRowShape.albumTrack,
+        _ when page.canEdit && !page.isPlaylist =>
+          ShimmerRowShape.listedCollection,
+        _ => ShimmerRowShape.forPreview(contentType),
+      };
+      final rowExtent = grid && contentType != PreviewContentType.track
           ? artworkGridRowExtent(
               pane.width - 2 * (16 - ArtworkGridCard.inset),
               scale,
@@ -709,25 +715,21 @@ class _CatalogPageViewState extends ConsumerState<CatalogPageView> {
             )
           : rowShape.height + (grid ? 0 : rowShape.dividerHeight);
       // Rows of places to fill the pane with until the first items land.
-      final paneRows = pane.height.isFinite && rowExtent > 0
-          ? (pane.height / rowExtent).ceil().clamp(1, 40)
+      // A folder can consist entirely of the shorter, numbered tracks.
+      final shortest = page.folderLayout
+          ? ShimmerRowShape.folderTrack.height +
+                ShimmerRowShape.folderTrack.dividerHeight
+          : rowExtent;
+      final paneRows = pane.height.isFinite && shortest > 0
+          ? (pane.height / shortest).ceil().clamp(1, 40)
           : 8;
-      final Widget place = !grid
+      // A single column carries its own inset. InfiniteListView supplies
+      // the outer padding for rows spanning multiple columns.
+      final gridPlace = contentType == PreviewContentType.track
           ? Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 16),
-              child: BrowseRowsShimmer(
-                count: 1,
-                leadingDivider: true,
-                shape: rowShape,
-                still: true,
-              ),
-            )
-          : gridKind == BrowseType.track
-          ? Padding(
-              padding: EdgeInsets.symmetric(
-                horizontal: columns == 1 ? 16 : ArtworkGridCard.inset - 3,
-                vertical: columns == 1 ? 0 : ArtworkGridCard.inset,
-              ),
+              padding: columns == 1
+                  ? const EdgeInsets.symmetric(horizontal: 16)
+                  : _GridTrack.padding,
               child: const BrowseRowsShimmer(count: 1, still: true),
             )
           : Padding(
@@ -736,11 +738,50 @@ class _CatalogPageViewState extends ConsumerState<CatalogPageView> {
               ),
               child: ArtworkGridPlaceholder(
                 catalog: banners,
-                round: gridKind == BrowseType.artist,
+                round: contentType == PreviewContentType.artist,
                 shape: coverShape,
                 compact: compact,
               ),
             );
+
+      String? attributedSource(List<BrowseItem> loaded) =>
+          page.isCatalog &&
+              (listing.provider?.trim().isNotEmpty == true ||
+                  listing.description?.trim().isNotEmpty == true) &&
+              (loaded.isEmpty ||
+                  trackIdsMemo.source(loaded) == sourceOfId(listing.id!))
+          ? sourceOfId(listing.id!)
+          : null;
+
+      Widget waiting(
+        ListPlaceholder<BrowseItem> place,
+        int count, {
+        required bool still,
+      }) {
+        if (!grid) {
+          return _waitingRows(
+            place,
+            count,
+            rowShape,
+            trackIdsMemo,
+            still: still,
+            source: attributedSource(place.loaded),
+          );
+        }
+        if (contentType == null) return const LoadingSpinner();
+        return ArtworkGridShimmer.layout(
+          columns: columns,
+          rows: count,
+          cell: gridPlace,
+          still: still,
+          padding: columns == 1
+              ? EdgeInsets.zero
+              : const EdgeInsets.symmetric(
+                  horizontal: 16 - ArtworkGridCard.inset,
+                ),
+        );
+      }
+
       return InfiniteListView(
         firstChunk: holdsPlaces
             ? InfiniteListView.firstChunkFor(
@@ -858,7 +899,9 @@ class _CatalogPageViewState extends ConsumerState<CatalogPageView> {
           if (offset == 0 && list.items.isNotEmpty) {
             final first = list.items.first;
             _firstKinds[listingKey] = (
-              type: first.browseType,
+              type: PreviewContentTypeExtension.fromBrowseType(
+                first.browseType,
+              ),
               playableCover: first.hasPlayableCover,
             );
           }
@@ -905,13 +948,7 @@ class _CatalogPageViewState extends ConsumerState<CatalogPageView> {
                     InfiniteListView.namedIn<BrowseItem>(context)
               : null;
           Widget attributed(Widget child) => SourceAttributionScope(
-            source:
-                page.isCatalog &&
-                    (listing.provider?.trim().isNotEmpty == true ||
-                        listing.description?.trim().isNotEmpty == true) &&
-                    trackIdsMemo.source(loaded) == sourceOfId(listing.id!)
-                ? sourceOfId(listing.id!)
-                : null,
+            source: attributedSource(loaded),
             child: child,
           );
           if (grid && _inGrid(item)) {
@@ -1041,62 +1078,20 @@ class _CatalogPageViewState extends ConsumerState<CatalogPageView> {
             ),
           );
         },
-        // A grid waits as what it will hold: covers, or rows for tracks; until
-        // that is known, a spinner. Rows are rows whatever they hold.
-        initialPlaceholder: holdsPlaces && !grid
-            ? Padding(
-                padding: const EdgeInsets.fromLTRB(16, 4, 16, 0),
-                child: BrowseRowsShimmer(
-                  count: paneRows,
-                  shape: rowShape,
-                  still: true,
-                ),
-              )
-            : holdsPlaces && gridKind != null
-            ? Padding(
-                padding: columns == 1
-                    ? EdgeInsets.zero
-                    : const EdgeInsets.symmetric(
-                        horizontal: 16 - ArtworkGridCard.inset,
-                      ),
-                child: Column(
-                  children: [
-                    for (var r = 0; r < paneRows; r++)
-                      Row(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          for (var c = 0; c < columns; c++)
-                            Expanded(child: place),
-                        ],
-                      ),
-                  ],
-                ),
-              )
-            : !grid || gridKind == BrowseType.track
-            ? const Padding(
-                padding: EdgeInsets.fromLTRB(16, 4, 16, 0),
-                child: BrowseRowsShimmer(count: 8),
-              )
-            : gridKind == null
-            ? const LoadingSpinner()
-            : ArtworkGridShimmer(
-                columns: columns,
-                rows: 3,
-                catalogs: banners,
-                coverRatio: cardShape,
-              ),
-        loadMorePlaceholder: !grid || gridKind == BrowseType.track
-            ? const Padding(
-                padding: EdgeInsets.symmetric(horizontal: 16),
-                child: BrowseRowsShimmer(count: 3, leadingDivider: true),
-              )
-            : ArtworkGridShimmer(
-                columns: columns,
-                rows: 1,
-                catalogs: banners,
-                coverRatio: cardShape,
-              ),
-        itemPlaceholder: holdsPlaces ? (_) => place : null,
+        initialPlaceholder: (place) => waiting(
+          place,
+          holdsPlaces
+              ? paneRows
+              : grid
+              ? 3
+              : 8,
+          still: holdsPlaces,
+        ),
+        loadMorePlaceholder: (place) =>
+            waiting(place, grid ? 1 : 3, still: false),
+        itemPlaceholder: holdsPlaces
+            ? (place) => grid ? gridPlace : waiting(place, 1, still: true)
+            : null,
         emptyBuilder: (context) => _emptyState(page, filter, onReset: setQuery),
         // The error state replaces only the rows, never the header — a filter
         // that failed has to stay reachable to be undone.
@@ -1244,7 +1239,7 @@ class _CatalogPageViewState extends ConsumerState<CatalogPageView> {
                 constraints.maxWidth - 2 * (16 - ArtworkGridCard.inset),
                 scale,
                 wide: cardShape > 1,
-                tracks: gridKind == BrowseType.track,
+                tracks: contentType == PreviewContentType.track,
                 compact: compactPaneLayout(
                   constraints.maxWidth,
                   MediaQuery.textScalerOf(context),
@@ -1439,6 +1434,25 @@ class _CatalogPageViewState extends ConsumerState<CatalogPageView> {
                 ),
               )
             : 1;
+        final shape = releases ? ShimmerRowShape.album : ShimmerRowShape.row;
+        Widget waiting(ListPlaceholder<BrowseItem> place, int count) => grid
+            ? ArtworkGridShimmer(
+                columns: columns,
+                rows: count,
+                padding: columns == 1
+                    ? EdgeInsets.zero
+                    : const EdgeInsets.symmetric(
+                        horizontal: 16 - ArtworkGridCard.inset,
+                      ),
+              )
+            : _waitingRows(
+                place,
+                count,
+                shape,
+                trackIdsMemo,
+                still: false,
+                artistPage: true,
+              );
         return InfiniteListView<BrowseItem>(
           key: ValueKey('${page.id}|$shown'),
           padding: const EdgeInsets.only(bottom: 24),
@@ -1460,7 +1474,7 @@ class _CatalogPageViewState extends ConsumerState<CatalogPageView> {
                     scale,
                     columns: columns,
                   )
-                : ShimmerRowShape.row.height + 14,
+                : shape.height + shape.dividerHeight,
             columns: columns,
           ),
           fetchChunk: _relationFetch(page.id!, shown),
@@ -1519,18 +1533,8 @@ class _CatalogPageViewState extends ConsumerState<CatalogPageView> {
               ),
             );
           },
-          initialPlaceholder: grid
-              ? ArtworkGridShimmer(columns: columns, rows: 2)
-              : const Padding(
-                  padding: EdgeInsets.fromLTRB(16, 4, 16, 0),
-                  child: BrowseRowsShimmer(count: 6),
-                ),
-          loadMorePlaceholder: grid
-              ? ArtworkGridShimmer(columns: columns, rows: 1)
-              : const Padding(
-                  padding: EdgeInsets.symmetric(horizontal: 16),
-                  child: BrowseRowsShimmer(count: 3, leadingDivider: true),
-                ),
+          initialPlaceholder: (place) => waiting(place, grid ? 2 : 6),
+          loadMorePlaceholder: (place) => waiting(place, grid ? 1 : 3),
           emptyBuilder: (context) => const _CatalogEmpty(),
           errorBuilder: (context, _) => widget.topBarInset > 0
               ? _CatalogError(onReturn: widget.onBackToCatalogs)
@@ -1661,9 +1665,9 @@ class _CatalogPageViewState extends ConsumerState<CatalogPageView> {
     final int? count = folder
         ? folders
         : (_total >= 0 && folders != null ? _total - folders : null);
-    return Padding(
-      padding: EdgeInsets.only(top: index == 0 ? 4 : 18, bottom: 10),
-      child: ShelfHeading(title: folder ? 'FOLDERS' : 'TRACKS', count: count),
+    return _folderHeading(
+      index,
+      ShelfHeading(title: folder ? 'FOLDERS' : 'TRACKS', count: count),
     );
   }
 
@@ -1842,6 +1846,96 @@ class _AppliedFilters extends StatelessWidget {
   }
 }
 
+Widget _folderHeading(int index, Widget child) => Padding(
+  padding: EdgeInsets.only(top: index == 0 ? 4 : 18, bottom: 10),
+  child: child,
+);
+
+/// The index can arrive before the rows. Until it or a loaded track marks
+/// the end of the subfolders, keep showing folders, including on drives.
+Widget _waitingRows(
+  ListPlaceholder<BrowseItem> place,
+  int count,
+  ShimmerRowShape shape,
+  _TrackIdsMemo memo, {
+  required bool still,
+  String? source,
+  bool artistPage = false,
+}) {
+  final (:index, :leading, :loaded, :total, :tracksFrom) = place;
+  final inFolder = shape == ShimmerRowShape.folder;
+  final folders = inFolder ? memo.foldersIn(loaded, total) ?? tracksFrom : null;
+  final end = total < 0 ? index + count : math.min(index + count, total);
+  // Artist pages keep the track label and the general column widths.
+  final tracksOnly =
+      !artistPage &&
+      (loaded.isEmpty ? shape.track || folders == 0 : memo.tracksOnly(loaded));
+  final rows = <Widget>[];
+  void group(int start, int length, ShimmerRowShape kind) {
+    if (length <= 0) return;
+    final heading = start == 0 || start == folders;
+    if (heading && inFolder) {
+      if (start > 0) {
+        rows.add(
+          Padding(
+            padding: EdgeInsets.only(left: ShimmerRowShape.folder.textInset),
+            child: const Divider(
+              height: 14,
+              thickness: 1,
+              color: KalinkaColors.borderSubtle,
+            ),
+          ),
+        );
+      }
+      rows.add(
+        _folderHeading(
+          start,
+          ShimmerLine(
+            KalinkaTextStyles.sectionLabel,
+            widthFactor: .3,
+            maxWidth: 92,
+          ),
+        ),
+      );
+    }
+    rows.add(
+      BrowseRowsShimmer(
+        count: length,
+        shape: kind,
+        header: heading && !kind.inAlbum,
+        leadingDivider: !heading && !leading,
+        still: true,
+      ),
+    );
+  }
+
+  final split = folders == null ? end : math.max(index, math.min(folders, end));
+  group(index, split - index, shape);
+  group(split, end - split, ShimmerRowShape.folderTrack);
+
+  final block = SourceAttributionScope(
+    source: source,
+    child: RowColumnsListing(
+      table: !shape.inAlbum,
+      details: loaded.isEmpty || memo.details(loaded),
+      artists: loaded.isEmpty
+          ? shape == ShimmerRowShape.album || shape.track || tracksFrom != null
+          : memo.artists(loaded) || (folders != null && end > folders),
+      tracks: tracksOnly,
+      hideTrackType: tracksOnly,
+      favorites: memo.favorites(loaded),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: rows,
+        ),
+      ),
+    ),
+  );
+  return still ? ExcludeSemantics(child: block) : ShimmerPulse(child: block);
+}
+
 /// A track among a grid's artwork cards, which stays a row: in the cards'
 /// frame, so it keeps their gutters and the room between them.
 class _GridTrack extends StatelessWidget {
@@ -1857,17 +1951,18 @@ class _GridTrack extends StatelessWidget {
     required this.favorites,
   });
 
+  // Less what the row already keeps beside its cover and its duration.
+  static const padding = EdgeInsets.fromLTRB(
+    ArtworkGridCard.inset - 3,
+    ArtworkGridCard.inset,
+    ArtworkGridCard.inset - 8,
+    ArtworkGridCard.inset,
+  );
+
   @override
   Widget build(BuildContext context) {
     return Padding(
-      // Less what the row already keeps beside its cover and its duration,
-      // so both line up with the cards' art.
-      padding: const EdgeInsets.fromLTRB(
-        ArtworkGridCard.inset - 3,
-        ArtworkGridCard.inset,
-        ArtworkGridCard.inset - 8,
-        ArtworkGridCard.inset,
-      ),
+      padding: padding,
       child: RowColumnsListing(
         details: true,
         favorites: favorites,

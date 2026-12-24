@@ -371,7 +371,7 @@ void main() {
                 ? const SliverToBoxAdapter(child: SizedBox(height: 50))
                 : null,
             // As tall as the pane, so the header can be scrolled off it.
-            initialPlaceholder: const SizedBox(height: 1000),
+            initialPlaceholder: (_) => const SizedBox(height: 1000),
             itemPlaceholder: (_) => const SizedBox(height: 50),
             fetchChunk: (offset, limit) async {
               asked.add(offset);
