@@ -12,7 +12,6 @@ import 'package:kalinka/providers/connection_state_provider.dart';
 import 'package:kalinka/providers/renderer_host_provider.dart';
 import 'package:kalinka/providers/websocket_provider.dart'
     show rendererSocketRetryEpochProvider;
-import 'package:kalinka/renderer/browser_settings.dart';
 import 'package:kalinka/renderer/renderer_backend.dart';
 import 'package:kalinka/renderer/renderer_connection.dart';
 import 'package:kalinka/renderer/renderer_engine.dart';
@@ -26,10 +25,7 @@ class _Connection extends ConnectionStateNotifier {
   void set(ConnectionStatus next) => state = next;
 }
 
-class FakeBackend implements RendererAudioBackend, ConfigurableRenderer {
-  @override
-  BrowserSettings settings = BrowserSettings.empty();
-
+class FakeBackend implements RendererAudioBackend {
   final _events = StreamController<BackendEvent>.broadcast(sync: true);
   final calls = <String>[];
 
@@ -264,22 +260,6 @@ void main() {
     expect(capabilities.dsd, isFalse);
     expect(capabilities.livePcm, 0);
     expect(capabilities.levels, isFalse);
-  });
-
-  test('hello takes DSD while the backend lists it', () {
-    final backend = FakeBackend()
-      ..formats = const [
-        PlayableContainer('audio/flac'),
-        PlayableContainer('audio/dsd'),
-      ];
-    final sent = <pb.Envelope>[];
-    RendererConnection(
-      incoming: const Stream<dynamic>.empty(),
-      send: (frame) => sent.add(pb.Envelope.fromBuffer(frame)),
-      engine: RendererEngine(backend),
-      identity: identity,
-    );
-    expect(sent.single.hello.capabilities.dsd, isTrue);
   });
 
   test('message ids are monotonic per connection', () {
@@ -802,66 +782,6 @@ void main() {
     expect(snapshot.positionMs.toInt(), 9000);
     expect(snapshot.positionValid, isTrue);
     expect(snapshot.queuedSourceTokens, ['t2', 't3']);
-  });
-
-  test(
-    'DSD config reports supported values and applies changes independently',
-    () {
-      final h = Harness();
-      Map<String, String>? saved;
-      h.backend.settings = BrowserSettings.dsd(
-        rates: {'1x', '2x', '4x'},
-        saved: {BrowserSettings.rate: '8x', BrowserSettings.filter: '30k'},
-        save: (values) => saved = values,
-      );
-      h.welcome();
-      h.deliver(pb.Envelope()..configRequest = pb.ConfigRequest());
-      final dsd = h.last.configSnapshot.sections.single;
-      expect(dsd.path, 'dsd');
-      expect(dsd.fields.map((f) => f.value), ['2x', '30k', 'safe']);
-      expect(dsd.fields.first.options.map((o) => o.value), ['1x', '2x', '4x']);
-
-      h.deliver(
-        pb.Envelope()
-          ..configUpdate = pb.ConfigUpdate(
-            settings: [
-              pb.ConfigUpdate_Setting(path: BrowserSettings.rate, value: '8x'),
-              pb.ConfigUpdate_Setting(
-                path: BrowserSettings.filter,
-                value: 'bad',
-              ),
-              pb.ConfigUpdate_Setting(path: BrowserSettings.gain, value: '0'),
-              pb.ConfigUpdate_Setting(path: 'output.dsd_mode', value: 'dop'),
-            ],
-          ),
-      );
-      expect(h.last.inReplyTo.toInt(), 3);
-      final outcomes = h.last.configResult.outcomes;
-      expect(outcomes.map((o) => o.applied), [false, false, true, false]);
-      expect(outcomes.map((o) => o.value), ['2x', '30k', '0', '']);
-      expect(saved, h.backend.settings.values);
-      h.deliver(pb.Envelope()..configRequest = pb.ConfigRequest());
-      expect(h.last.configSnapshot.sections.single.fields.last.value, '0');
-    },
-  );
-
-  test('a failed save leaves the previous DSD options in effect', () {
-    final settings = BrowserSettings.dsd(
-      rates: {'1x', '2x'},
-      saved: {},
-      save: (_) => throw StateError('No storage'),
-    );
-    final reply = settings.update(
-      pb.ConfigUpdate(
-        settings: [
-          pb.ConfigUpdate_Setting(path: BrowserSettings.gain, value: '6'),
-        ],
-      ),
-    );
-    expect(reply.outcomes.single.applied, isFalse);
-    expect(reply.outcomes.single.error, isNotEmpty);
-    expect(reply.outcomes.single.value, 'safe');
-    expect(settings.values[BrowserSettings.gain], 'safe');
   });
 
   test('config plane answers promptly with an empty schema', () {
