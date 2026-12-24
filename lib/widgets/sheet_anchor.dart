@@ -1,6 +1,6 @@
 import 'dart:math';
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 /// Marks a panel as the horizontal anchor for modal bottom sheets launched
 /// from inside it.

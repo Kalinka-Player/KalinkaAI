@@ -1,6 +1,6 @@
 import 'package:dio/dio.dart';
 import 'package:flutter/gestures.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -27,6 +27,7 @@ import 'package:kalinka/widgets/server_chip.dart';
 
 import 'support/favorites_server.dart';
 import 'support/home_shell.dart';
+import 'support/tooltip.dart';
 
 /// Lists forty tracks under an album or a playlist, and forty albums under
 /// anything else, all of the source the page is of.
@@ -129,11 +130,11 @@ final _heart = find.byType(PageFavoriteButton).hitTestable();
 /// The page's heart saying it would add, and saying it would remove.
 final _add = find.descendant(
   of: _heart,
-  matching: find.byTooltip('Add to favourites'),
+  matching: findTooltip('Add to favourites'),
 );
 final _remove = find.descendant(
   of: _heart,
-  matching: find.byTooltip('Remove from favourites'),
+  matching: findTooltip('Remove from favourites'),
 );
 
 /// The colour the page's heart is drawn in.

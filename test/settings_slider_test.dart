@@ -2,7 +2,7 @@
 // discrete slider: that mode animates the thumb toward each stop over a fixed
 // 75 ms, which reads as the thumb trailing the finger for the whole drag.
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:kalinka/widgets/settings_controls/settings_slider.dart';

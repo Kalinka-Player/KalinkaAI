@@ -1,6 +1,6 @@
 import 'dart:math' as math;
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 /// Whether an image of [aspectRatio], unstated a square, fills a box of
 /// [shape]: covering it crops no more than a sliver.

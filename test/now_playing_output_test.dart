@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kalinka/data_model/data_model.dart';
@@ -15,6 +15,8 @@ import 'package:kalinka/widgets/now_playing_content.dart';
 import 'package:kalinka/widgets/player_header.dart';
 import 'package:kalinka/widgets/renderer_switcher.dart';
 import 'package:kalinka/widgets/volume_control_slider.dart';
+
+import 'support/tooltip.dart';
 
 // In stacked layouts, the output sits under transport on the phone sheet and
 // docked player alike. Neither header carries one; volume lives in the picker.
@@ -127,7 +129,7 @@ void main() {
           await tester.pump();
           expect(find.text('!'), count > 0 ? findsOneWidget : findsNothing);
           expect(
-            find.byTooltip('Output clipping detected'),
+            findTooltip('Output clipping detected'),
             count > 0 ? findsOneWidget : findsNothing,
           );
           expect(

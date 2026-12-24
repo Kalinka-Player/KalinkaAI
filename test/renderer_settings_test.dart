@@ -2,7 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/gestures.dart' show PointerScrollEvent;
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -61,6 +61,8 @@ import 'package:kalinka/widgets/settings_controls/settings_slider.dart';
 import 'package:kalinka/widgets/settings_controls/settings_toggle.dart';
 import 'package:kalinka/widgets/settings_controls/settings_card.dart';
 import 'package:kalinka/widgets/settings_controls/inline_markdown.dart';
+
+import 'support/tooltip.dart';
 
 /// A `/renderer/{id}/config` body shaped like the live one from a Pi renderer:
 /// enum fields whose options are resolved per request, text values in both
@@ -2150,7 +2152,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.byType(DemoReadOnlyDialog), findsOneWidget);
       expect(api.writes, isEmpty);
-      expect(find.byTooltip('Apply 1 change'), findsOneWidget);
+      expect(findTooltip('Apply 1 change'), findsOneWidget);
     });
 
     testWidgets(
@@ -2211,7 +2213,7 @@ void main() {
       await tester.testTextInput.receiveAction(TextInputAction.done);
       await tester.pumpAndSettle();
 
-      expect(find.byTooltip('Apply 1 change'), findsOneWidget);
+      expect(findTooltip('Apply 1 change'), findsOneWidget);
 
       await tester.tap(_apply);
       await tester.pumpAndSettle();
@@ -2350,7 +2352,7 @@ void main() {
         api.payload = _firPayload(value: 'test.wav');
         await choose(tester, 'Off', 'Test filter');
         expect(find.text('Test filter'), findsOneWidget);
-        expect(find.byTooltip('Apply 1 change'), findsOneWidget);
+        expect(findTooltip('Apply 1 change'), findsOneWidget);
 
         api.payload = _firPayload();
         await choose(tester, 'Test filter', 'Off');
@@ -2385,7 +2387,7 @@ void main() {
         await choose(tester, 'Off', 'Test filter');
         expect(find.text('Off'), findsOneWidget);
         expect(find.textContaining('Filter file missing'), findsOneWidget);
-        expect(find.byTooltip('Apply 1 change'), findsNothing);
+        expect(findTooltip('Apply 1 change'), findsNothing);
       },
     );
 
@@ -2493,7 +2495,7 @@ void main() {
       await choose(tester, 'Off', 'Test filter');
       expect(api.writes, isEmpty);
       expect(
-        find.byTooltip('Apply 1 change, playback will stop'),
+        findTooltip('Apply 1 change, playback will stop'),
         findsOneWidget,
       );
     });
@@ -2582,7 +2584,7 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(
-        find.byTooltip('Apply 1 change, playback will stop'),
+        findTooltip('Apply 1 change, playback will stop'),
         findsOneWidget,
       );
 

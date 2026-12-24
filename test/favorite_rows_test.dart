@@ -2,7 +2,7 @@ import 'dart:async';
 
 import 'package:dio/dio.dart';
 import 'package:flutter/gestures.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/semantics.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -32,6 +32,7 @@ import 'package:kalinka/widgets/search_cards/search_track_row.dart';
 import 'support/favorites_server.dart';
 import 'support/home_shell.dart';
 import 'support/queue_api.dart';
+import 'support/tooltip.dart';
 
 class _Api extends QueueApi with FavoritesServer {}
 
@@ -325,7 +326,7 @@ void main() {
         ),
         findsNothing,
       );
-      expect(find.byTooltip('Add to favourites'), findsOneWidget);
+      expect(findTooltip('Add to favourites'), findsOneWidget);
       expect(
         tester.getSemantics(_heartNode),
         matchesSemantics(
@@ -352,7 +353,7 @@ void main() {
       expect(marked.icon, Icons.favorite_rounded);
       expect(marked.color, KalinkaColors.textPrimary);
       expect(_heartIcon(tester, items[1]).color, KalinkaColors.textMuted);
-      expect(find.byTooltip('Remove from favourites'), findsOneWidget);
+      expect(findTooltip('Remove from favourites'), findsOneWidget);
       expect(
         tester.getSemantics(_in(items[0], _heartNode)),
         matchesSemantics(
@@ -367,15 +368,18 @@ void main() {
       );
     });
 
-    testWidgets('lifts under the pointer, with a hand', (tester) async {
+    testWidgets('shows a tooltip and hand cursor on hover', (tester) async {
       final items = [_track('qobuz', 1)];
       await pumpRows(tester, items, width: _wide);
       final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
       await mouse.addPointer(location: Offset.zero);
       addTearDown(mouse.removePointer);
 
+      final hint = find.text('Add to favourites');
+      expect(hint, findsNothing);
       await mouse.moveTo(tester.getCenter(_hearts));
-      await tester.pump();
+      await tester.pumpAndSettle();
+      expect(hint, findsOneWidget);
       expect(_heartIcon(tester, items[0]).color, KalinkaColors.textPrimary);
       expect(_heartIcon(tester, items[0]).icon, Icons.favorite_border_rounded);
       expect(
@@ -384,7 +388,8 @@ void main() {
       );
 
       await mouse.moveTo(tester.getCenter(find.text('Song 1')));
-      await tester.pump();
+      await tester.pumpAndSettle();
+      expect(hint, findsNothing);
       expect(_heartIcon(tester, items[0]).color, KalinkaColors.textMuted);
     });
 

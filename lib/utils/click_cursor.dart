@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 /// The cursor a clickable control shows. Material's own default is
 /// `adaptiveClickable`, which is the plain arrow everywhere but web, so an

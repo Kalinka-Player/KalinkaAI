@@ -1,5 +1,5 @@
 import 'package:flutter/gestures.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -26,6 +26,7 @@ import 'package:kalinka/widgets/tap_highlight.dart' show kalinkaOverlay;
 import 'support/favorites_server.dart';
 import 'support/focus.dart';
 import 'support/home_shell.dart' show SettableConnection;
+import 'support/tooltip.dart';
 
 class _Api implements KalinkaPlayerProxy {
   final replaced = <List<String>>[];
@@ -421,7 +422,7 @@ void main() {
       );
       expect(icon.icon, Icons.favorite_border_rounded);
       expect(icon.color, KalinkaColors.textPrimary);
-      expect(find.byTooltip('Add to favourites'), findsOneWidget);
+      expect(findTooltip('Add to favourites'), findsOneWidget);
       expect(tester.takeException(), isNull);
     });
 
@@ -480,7 +481,7 @@ void main() {
       );
       expect(icon.icon, Icons.favorite_rounded);
       expect(icon.color, KalinkaColors.textPrimary);
-      expect(find.byTooltip('Remove from favourites'), findsOneWidget);
+      expect(findTooltip('Remove from favourites'), findsOneWidget);
 
       await tester.tap(_coverHeart);
       await tester.pump();
@@ -527,7 +528,7 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(_coverHeart, findsOneWidget);
-      expect(find.byTooltip('Remove from favourites'), findsOneWidget);
+      expect(findTooltip('Remove from favourites'), findsOneWidget);
     });
 
     testWidgets('is no artist\'s, no catalog\'s, and none where the source '
