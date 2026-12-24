@@ -1,6 +1,8 @@
 import 'package:material_ui/material_ui.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../data_model/data_model.dart';
+import '../providers/selection_state_provider.dart';
 import '../theme/app_theme.dart';
 import 'loading_shimmer.dart';
 import 'search_cards/row_columns.dart';
@@ -75,7 +77,7 @@ enum ShimmerRowShape {
 }
 
 /// A block of rows with a single pulse. Places in paged listings stay still.
-class BrowseRowsShimmer extends StatelessWidget {
+class BrowseRowsShimmer extends ConsumerWidget {
   final int count;
   final bool leadingDivider;
   final ShimmerRowShape shape;
@@ -105,7 +107,10 @@ class BrowseRowsShimmer extends StatelessWidget {
   );
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
+    final selecting =
+        shape.track &&
+        ref.watch(selectionStateProvider.select((s) => s.isActive));
     final block = RowColumnsScope(
       builder: (context, columns) => Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -122,7 +127,7 @@ class BrowseRowsShimmer extends StatelessWidget {
                   height: shape.dividerHeight,
                 ),
               ),
-            _row(context, columns),
+            _row(context, columns, selecting),
           ],
         ],
       ),
@@ -149,7 +154,7 @@ class BrowseRowsShimmer extends StatelessWidget {
     child: ShimmerBlock(width: 10, height: 10, radius: 3),
   );
 
-  Widget _row(BuildContext context, RowColumns columns) {
+  Widget _row(BuildContext context, RowColumns columns, bool selecting) {
     final folder = shape == ShimmerRowShape.folder;
     final catalog = shape == ShimmerRowShape.catalog;
     if (catalog) columns = RowColumns.none;
@@ -224,7 +229,7 @@ class BrowseRowsShimmer extends StatelessWidget {
                 : shape.track
                 ? Padding(
                     padding: EdgeInsets.only(
-                      right: columns.afterTime(selecting: false),
+                      right: columns.afterTime(selecting: selecting),
                     ),
                     child: const ShimmerBlock(width: 26, height: 9, radius: 4),
                   )

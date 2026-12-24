@@ -382,9 +382,10 @@ class _SectionShelf extends ConsumerWidget {
     final type = CatalogPage.typeOf(section);
     final navigation = BrowseNavigationScope.maybeOf(context);
     final visit = visitOf(context, ref);
+    final declaredCovers = _coverShelf(catalog);
     final adaptive =
         _isBrowsableShelf(section) &&
-        _coverShelf(catalog) == true &&
+        declaredCovers == true &&
         (catalog.previewConfig?.aspectRatio ?? 1) == 1;
     final size = adaptive
         ? ref.watch(
@@ -420,13 +421,25 @@ class _SectionShelf extends ConsumerWidget {
       aspectRatio: catalog.previewConfig?.aspectRatio,
     );
 
+    Widget shelfCovers([List<BrowseItem>? items]) => _ShelfCovers(
+      items: items,
+      sectionId: section.id,
+      preview: covers(items?.length ?? shelf.request.limit),
+      adaptive: adaptive,
+      onOpen: (item) => openBrowsable(context, ref, item),
+    );
+    const coverInset = 16 - homeAlbumInset;
     return preview.when(
       loading: () => _Shelf(
         title: title,
+        action: canChoose
+            ? const SizedBox.square(dimension: kMinInteractiveDimension)
+            : null,
+        childInset: declaredCovers == true ? coverInset : 16,
         // A shelf that does not say what it holds waits on a spinner rather
         // than shimmer in a shape it may not take.
-        child: switch (_coverShelf(catalog)) {
-          true => PreviewShelfShimmer(preview: covers(shelf.request.limit)),
+        child: switch (declaredCovers) {
+          true => shelfCovers(),
           false => BrowseRowsShimmer.listing(
             count: _rowLimit(catalog),
             shape: ShimmerRowShape.forPreview(
@@ -503,15 +516,9 @@ class _SectionShelf extends ConsumerWidget {
               ? null
               : () => onViewAll!(type),
           // Cover frames already contribute half the gap on each side.
-          childInset: cover ? 16 - homeAlbumInset : 16,
+          childInset: cover ? coverInset : 16,
           child: cover
-              ? _ShelfCovers(
-                  items: shown,
-                  sectionId: section.id,
-                  preview: covers(shown.length),
-                  adaptive: adaptive,
-                  onOpen: (item) => openBrowsable(context, ref, item),
-                )
+              ? shelfCovers(shown)
               : BrowseItemRows(
                   items: shown,
                   queueContextIds: trackIds.isEmpty ? null : trackIds,
@@ -525,7 +532,7 @@ class _SectionShelf extends ConsumerWidget {
 /// Small always uses the compact rail. Automatic can promote that same rail
 /// to Home's large layout without changing the browse request.
 class _ShelfCovers extends StatelessWidget {
-  final List<BrowseItem> items;
+  final List<BrowseItem>? items;
   final String sectionId;
   final Preview preview;
   final bool adaptive;
@@ -541,15 +548,18 @@ class _ShelfCovers extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final loaded = items;
     // The rail extends into the page gutters for sideways scrolling.
     final rail = Padding(
       padding: const EdgeInsets.symmetric(horizontal: homeAlbumInset),
-      child: PreviewShelf(
-        items: items,
-        preview: preview,
-        storageId: sectionId,
-        onOpenItem: onOpen,
-      ),
+      child: loaded == null
+          ? PreviewShelfShimmer(preview: preview)
+          : PreviewShelf(
+              items: loaded,
+              preview: preview,
+              storageId: sectionId,
+              onOpenItem: onOpen,
+            ),
     );
     if (!adaptive || preview.cardSize == CardSize.small) return rail;
     return LayoutBuilder(
@@ -558,11 +568,14 @@ class _ShelfCovers extends StatelessWidget {
         final scale = MediaQuery.textScalerOf(context).scale(14) / 14;
         if (width < 800 * scale) return rail;
         if (preview.cardSize != CardSize.large &&
-            !_fitsMoreMixes(context, width)) {
+            (loaded == null || !_fitsMoreMixes(context, width, loaded))) {
           return rail;
         }
+        if (loaded == null) {
+          return AdaptiveAlbumPreview.largePlaceholder(preview);
+        }
         return AdaptiveAlbumPreview(
-          items: items,
+          items: loaded,
           wide: true,
           large: true,
           storageId: sectionId,
@@ -574,7 +587,11 @@ class _ShelfCovers extends StatelessWidget {
 
   // Promote an unhinted mix shelf only when the collage can show every
   // fetched mix and the compact rail would need scrolling.
-  bool _fitsMoreMixes(BuildContext context, double width) {
+  bool _fitsMoreMixes(
+    BuildContext context,
+    double width,
+    List<BrowseItem> items,
+  ) {
     if (!items.every((item) => item.hasPlayableCover)) return false;
     if (items.length <= PreviewShelf.compactCapacity(context, width)) {
       return false;

@@ -1435,24 +1435,41 @@ class _CatalogPageViewState extends ConsumerState<CatalogPageView> {
               )
             : 1;
         final shape = releases ? ShimmerRowShape.album : ShimmerRowShape.row;
-        Widget waiting(ListPlaceholder<BrowseItem> place, int count) => grid
-            ? ArtworkGridShimmer(
-                columns: columns,
-                rows: count,
-                padding: columns == 1
-                    ? EdgeInsets.zero
-                    : const EdgeInsets.symmetric(
-                        horizontal: 16 - ArtworkGridCard.inset,
-                      ),
-              )
-            : _waitingRows(
-                place,
-                count,
-                shape,
-                trackIdsMemo,
-                still: false,
-                artistPage: true,
-              );
+        Widget separator(double inset) => Padding(
+          padding: EdgeInsets.only(left: 16 + inset, right: 16),
+          child: const Divider(
+            color: KalinkaColors.borderSubtle,
+            thickness: 1,
+            height: 14,
+          ),
+        );
+        Widget waiting(ListPlaceholder<BrowseItem> place, int count) {
+          if (!grid) {
+            return _waitingRows(
+              place,
+              count,
+              shape,
+              trackIdsMemo,
+              still: false,
+              artistPage: true,
+            );
+          }
+          if (columns > 1) {
+            return ArtworkGridShimmer(columns: columns, rows: count);
+          }
+          // In one column the list separates release cards like other rows.
+          return ShimmerPulse(
+            child: Column(
+              children: [
+                for (var i = 0; i < count; i++) ...[
+                  if (place.index + i > 0) separator(shape.textInset),
+                  const ArtworkGridPlaceholder(),
+                ],
+              ],
+            ),
+          );
+        }
+
         return InfiniteListView<BrowseItem>(
           key: ValueKey('${page.id}|$shown'),
           padding: const EdgeInsets.only(bottom: 24),
@@ -1493,17 +1510,8 @@ class _CatalogPageViewState extends ConsumerState<CatalogPageView> {
             trackIdsMemo.tracksOnly(loaded),
             trackIdsMemo.favorites(loaded),
           ),
-          separatorBuilder: (context, _, above) => Padding(
-            padding: EdgeInsets.only(
-              left: 16 + BrowseItemRows.textInsetOf(above),
-              right: 16,
-            ),
-            child: const Divider(
-              color: KalinkaColors.borderSubtle,
-              thickness: 1,
-              height: 14,
-            ),
-          ),
+          separatorBuilder: (context, _, above) =>
+              separator(BrowseItemRows.textInsetOf(above)),
           itemBuilder: (context, item, index, loaded) {
             if (grid && _inGrid(item)) return ArtworkGridCard(item: item);
             final trackIds = trackIdsMemo.of(loaded);
