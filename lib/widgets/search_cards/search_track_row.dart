@@ -10,7 +10,6 @@ import '../../providers/toast_provider.dart';
 import '../../providers/url_resolver.dart';
 import '../../theme/app_theme.dart';
 import '../../utils/playback_utils.dart';
-import '../../utils/web_build_target.dart';
 import '../favorite_toggle.dart';
 import '../keyboard/remote_long_press.dart';
 import '../modifier_click.dart';
@@ -403,8 +402,7 @@ class _SearchTrackRowState extends ConsumerState<SearchTrackRow>
                         resolvedImageUrl,
                         width: 44,
                         height: 44,
-                        cacheWidth: wasmSafeCacheSize(132),
-                        cacheHeight: wasmSafeCacheSize(132),
+                        cacheWidth: 132,
                         fit: BoxFit.cover,
                         gaplessPlayback: true,
                         filterQuality: FilterQuality.low,

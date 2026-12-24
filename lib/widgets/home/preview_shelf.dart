@@ -11,7 +11,6 @@ import '../../providers/toast_provider.dart';
 import '../../providers/url_resolver.dart';
 import '../../theme/app_theme.dart';
 import '../../utils/compact_pane_layout.dart';
-import '../../utils/web_build_target.dart';
 import '../browse_rows_shimmer.dart';
 import '../catalog_art.dart';
 import '../fitted_art.dart';
@@ -723,8 +722,8 @@ class _TileArtState extends State<_TileArt> {
       width: width,
       height: size,
       fit: widget.fills ? BoxFit.cover : BoxFit.contain,
-      cacheWidth: wasmSafeCacheSize(byHeight ? null : decode),
-      cacheHeight: wasmSafeCacheSize(byHeight ? decode : null),
+      cacheWidth: byHeight ? null : decode,
+      cacheHeight: byHeight ? decode : null,
       gaplessPlayback: true,
       frameBuilder: (_, child, frame, _) {
         if (frame != null) _shown = true;

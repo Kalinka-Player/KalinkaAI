@@ -11,10 +11,10 @@ import '../../providers/artist_relations_provider.dart' show imagePathOf;
 import '../../providers/selection_state_provider.dart';
 import '../../providers/url_resolver.dart';
 import '../../theme/app_theme.dart';
-import '../../utils/web_build_target.dart';
 import '../catalog_art.dart';
 import '../favorite_toggle.dart';
 import '../fitted_art.dart';
+import '../loading_shimmer.dart' show ShimmerBlock;
 import '../keyboard/remote_long_press.dart';
 import '../modifier_click.dart';
 import '../source_badge.dart';
@@ -118,6 +118,10 @@ class _ArtworkGridCardState extends ConsumerState<ArtworkGridCard> {
     skipTraversal: true,
   );
   final _menu = ItemMenuHandle();
+
+  /// The cover that has come in. A resize decodes it anew without going back
+  /// to its placeholder.
+  String? _shownUrl;
 
   @override
   void dispose() {
@@ -409,11 +413,17 @@ class _ArtworkGridCardState extends ConsumerState<ArtworkGridCard> {
                 url,
                 width: size,
                 height: height,
-                cacheWidth: wasmSafeCacheSize(byHeight ? null : decode),
-                cacheHeight: wasmSafeCacheSize(byHeight ? decode : null),
+                cacheWidth: byHeight ? null : decode,
+                cacheHeight: byHeight ? decode : null,
                 fit: fills ? BoxFit.cover : BoxFit.contain,
                 gaplessPlayback: true,
                 filterQuality: FilterQuality.medium,
+                frameBuilder: (_, child, frame, _) {
+                  if (frame != null) _shownUrl = url;
+                  return _shownUrl == url
+                      ? child
+                      : const ShimmerBlock(radius: 0);
+                },
                 errorBuilder: (_, _, _) => fallback,
               );
         cover = AspectRatio(

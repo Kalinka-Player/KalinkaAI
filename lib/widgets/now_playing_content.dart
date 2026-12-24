@@ -23,6 +23,7 @@ import 'away.dart';
 import 'playback_format_badge.dart';
 import 'browse_metadata_link.dart';
 import 'favorite_toggle.dart';
+import 'fitted_art.dart' show coverDecodeWidth;
 import 'kalinka_dialog.dart';
 import 'kiosk/kiosk_enter_button.dart';
 import 'kalinka_toast_overlay.dart' show kalinkaMiniPlayerHeight;
@@ -382,6 +383,7 @@ class _NowPlayingContentState extends ConsumerState<NowPlayingContent> {
                   size: size,
                   trackId: currentTrack?.id,
                   resolvedImageUrl: resolvedImageUrl,
+                  aspectRatio: currentTrack?.artwork?.aspectRatio,
                 ),
                 details: _buildTrackMetadataSection(
                   currentTrack: currentTrack,
@@ -446,6 +448,7 @@ class _NowPlayingContentState extends ConsumerState<NowPlayingContent> {
                           size: fittedArtSize,
                           trackId: currentTrack?.id,
                           resolvedImageUrl: resolvedImageUrl,
+                          aspectRatio: currentTrack?.artwork?.aspectRatio,
                         );
                         // The cover yields first. Exceptionally short windows
                         // can scale the presentation without shrinking the
@@ -1473,11 +1476,13 @@ class _AlbumArtSection extends StatelessWidget {
   final double size;
   final String? trackId;
   final String? resolvedImageUrl;
+  final double? aspectRatio;
 
   const _AlbumArtSection({
     required this.size,
     required this.trackId,
     required this.resolvedImageUrl,
+    required this.aspectRatio,
   });
 
   @override
@@ -1499,9 +1504,19 @@ class _AlbumArtSection extends StatelessWidget {
     child: resolvedImageUrl != null
         ? Image.network(
             resolvedImageUrl!,
+            // A resize keeps the cover until it is decoded anew; the next
+            // track's never waits under this one's.
+            key: ValueKey(resolvedImageUrl),
+            gaplessPlayback: true,
             width: size,
             height: size,
             fit: BoxFit.cover,
+            cacheWidth: coverDecodeWidth(
+              context,
+              size,
+              aspectRatio: aspectRatio,
+              step: 128,
+            ),
             errorBuilder: (_, _, _) =>
                 ProceduralAlbumArt(trackId: trackId ?? '', size: size),
           )

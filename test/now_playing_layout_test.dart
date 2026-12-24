@@ -137,6 +137,7 @@ PlayQueueState _queue({
   int seq = 1,
   bool longNames = false,
   String? source,
+  bool art = false,
 }) => PlayQueueState(
   trackList: [
     for (var i = 0; i < count; i++)
@@ -156,6 +157,7 @@ PlayQueueState _queue({
           id: 'kalinka:demo:album:album',
           title: 'Evening sessions',
           year: 2026,
+          image: art ? AlbumImage(large: 'https://art.invalid/$i.jpg') : null,
         ),
       ),
   ],
@@ -292,6 +294,31 @@ Future<ProviderContainer> _pump(
 }
 
 void main() {
+  testWidgets('the cover is decoded as shown, anew only in steps', (
+    tester,
+  ) async {
+    late SettableQueue queue;
+    final widths = <int>{};
+    Image image() => tester.widget<Image>(
+      find.descendant(of: _art, matching: find.byType(Image)).first,
+    );
+    for (var height = 900.0; height <= 940; height += 4) {
+      queue = SettableQueue(_queue(art: true));
+      await _pump(tester, queue: queue, size: Size(432, height));
+      final shown = tester.getSize(_art).width;
+      final width = (image().image as ResizeImage).width!;
+      expect(width, greaterThanOrEqualTo(shown));
+      expect(width, lessThan(shown + 128));
+      widths.add(width);
+    }
+    expect(widths.length, lessThanOrEqualTo(2));
+    // The next cover never waits under this one's.
+    final key = image().key;
+    queue.set(_queue(art: true, index: 1, seq: 2));
+    await tester.pumpAndSettle();
+    expect(image().key, isNot(key));
+  });
+
   final captures = Platform.environment['KALINKA_REVIEW_DIR'];
   group('thumbs-down', () {
     testWidgets('a server without a dislike offers none', (tester) async {

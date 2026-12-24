@@ -11,12 +11,6 @@ import '../../utils/web_build_target.dart';
 const _blurSide = 128;
 const _blurSigma = 8.0;
 
-/// skwasm_heavy corrupts ImageFilter.blur (see CatalogArt's _bake), so a
-/// wasm build skips it and leans on the final stretch's own bilinear
-/// upscale for softness instead — the same trick as there, so it needs the
-/// much smaller source _blurSide would otherwise be.
-const _wasmBlurSide = 28;
-
 /// Full-bleed cover colours. Composite the blur, dimming and vignettes at
 /// thumbnail size so each playback frame samples just one opaque image.
 class KioskBackdrop extends StatefulWidget {
@@ -61,15 +55,12 @@ class _KioskBackdropState extends State<KioskBackdrop> {
       _replaceCover(null);
       return;
     }
-    // skwasm_heavy requires the native-size decode (see CatalogArt).
-    final ImageProvider provider = compiledToWasm
-        ? NetworkImage(url)
-        : ResizeImage(
-            NetworkImage(url),
-            width: _blurSide,
-            height: _blurSide,
-            policy: ResizeImagePolicy.fit,
-          );
+    final provider = ResizeImage(
+      NetworkImage(url),
+      width: _blurSide,
+      height: _blurSide,
+      policy: ResizeImagePolicy.fit,
+    );
     final stream = provider.resolve(createLocalImageConfiguration(context));
     if (_stream?.key == stream.key) return;
     _unsubscribe();
@@ -219,34 +210,36 @@ const _edgeShade = RadialGradient(
 
 /// The blurred centre square of [source].
 Future<ui.Image> _blur(ui.Image source) async {
-  final side = compiledToWasm ? _wasmBlurSide : _blurSide;
   final w = source.width.toDouble();
   final h = source.height.toDouble();
   final crop = w < h ? w : h;
   final recorder = ui.PictureRecorder();
-  final bounds = Rect.fromLTWH(0, 0, side.toDouble(), side.toDouble());
+  final bounds = Rect.fromLTWH(
+    0,
+    0,
+    _blurSide.toDouble(),
+    _blurSide.toDouble(),
+  );
   final canvas = Canvas(recorder);
-  if (!compiledToWasm) {
-    canvas.saveLayer(
-      bounds,
-      Paint()
-        ..imageFilter = ui.ImageFilter.blur(
-          sigmaX: _blurSigma,
-          sigmaY: _blurSigma,
-          tileMode: TileMode.clamp,
-        ),
-    );
-  }
+  canvas.saveLayer(
+    bounds,
+    Paint()
+      ..imageFilter = ui.ImageFilter.blur(
+        sigmaX: _blurSigma,
+        sigmaY: _blurSigma,
+        tileMode: TileMode.clamp,
+      ),
+  );
   canvas.drawImageRect(
     source,
     Rect.fromCenter(center: Offset(w / 2, h / 2), width: crop, height: crop),
     bounds,
     Paint()..filterQuality = FilterQuality.medium,
   );
-  if (!compiledToWasm) canvas.restore();
+  canvas.restore();
   final picture = recorder.endRecording();
   try {
-    return await picture.toImage(side, side);
+    return await picture.toImage(_blurSide, _blurSide);
   } finally {
     picture.dispose();
   }
