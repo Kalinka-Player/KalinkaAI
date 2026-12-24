@@ -122,9 +122,9 @@ Future<_Pumped> _pump(WidgetTester tester, PlayQueueState state) async {
   );
   return (
     api: container.read(kalinkaWsApiProvider) as _Api,
-    queue:
-        container.read(playQueueStateStoreProvider.notifier)
-            as _SettableQueueNotifier,
+    queue: container.read(
+      playQueueStateStoreProvider.notifier,
+    ) as _SettableQueueNotifier,
   );
 }
 
@@ -135,6 +135,50 @@ bool _dimmed(WidgetTester tester, Finder finder) => tester
     .any((o) => o.opacity < 1);
 
 void main() {
+  testWidgets('a cover its source has only in large is decoded as shown', (
+    tester,
+  ) async {
+    addTearDown(tester.view.reset);
+    final tracks = [
+      for (var i = 0; i < 6; i++)
+        Track(
+          id: '$i',
+          title: 'Track $i',
+          duration: 200,
+          album: Album(
+            id: '$i',
+            title: 'Album',
+            image: AlbumImage(large: 'https://art.invalid/$i.jpg'),
+          ),
+        ),
+    ];
+    for (final (dpr, playing, next) in [(1.0, 64, 44), (3.0, 192, 132)]) {
+      tester.view.devicePixelRatio = dpr;
+      tester.view.physicalSize = Size(400 * dpr, 900 * dpr);
+      await _pump(
+        tester,
+        PlayQueueState(
+          playbackState: PlaybackState(
+            state: PlayerStateType.playing,
+            index: 0,
+          ),
+          trackList: tracks,
+          playbackMode: PlaybackMode.empty,
+          seq: 0,
+        ),
+      );
+      final widths = [
+        for (final image in tester.widgetList<Image>(find.byType(Image)))
+          (image.image as ResizeImage).width,
+      ];
+      expect(
+        widths,
+        unorderedEquals([playing, for (var i = 1; i < 6; i++) next]),
+      );
+      await tester.pumpWidget(const SizedBox());
+    }
+  });
+
   testWidgets('says which app manages the queue that plays now', (
     tester,
   ) async {

@@ -15,6 +15,7 @@ import 'package:kalinka/providers/wire_event_provider.dart'
 import 'package:kalinka/theme/app_theme.dart';
 import 'package:kalinka/widgets/catalog_art.dart';
 import 'package:kalinka/widgets/fitted_art.dart';
+import 'package:kalinka/widgets/loading_shimmer.dart' show ShimmerBlock;
 import 'package:kalinka/widgets/search_cards/artwork_grid.dart';
 import 'package:kalinka/widgets/search_cards/artwork_grid_card.dart';
 import 'package:kalinka/widgets/search_cards/browse_navigation_scope.dart';
@@ -187,6 +188,26 @@ void main() {
       expect(provider.height, isNull);
       expect(image.fit, BoxFit.cover);
     }
+  });
+
+  testWidgets('a cover on its way in shows a placeholder, and none again as it '
+      'is resized', (tester) async {
+    await _mount(tester, albumWithArt, width: 200, dpr: 1);
+    final cover = find.byType(Image);
+    Widget framed(int? frame) {
+      final image = tester.widget<Image>(cover);
+      return image.frameBuilder!(
+        tester.element(cover),
+        const SizedBox(key: ValueKey('cover')),
+        frame,
+        false,
+      );
+    }
+
+    expect(framed(null), isA<ShimmerBlock>());
+    expect(framed(0).key, const ValueKey('cover'));
+    await _mount(tester, albumWithArt, width: 400, dpr: 1);
+    expect(framed(null).key, const ValueKey('cover'));
   });
 
   testWidgets('small resizes reuse the same decoded cover cache entry', (

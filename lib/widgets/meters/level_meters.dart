@@ -313,9 +313,7 @@ class _MeterFaceState extends State<MeterFace> {
         ? null
         : (
             asset: wanted.asset,
-            width: wasmSafeCacheSize(
-              math.max((wanted.width * ratio).ceil(), 1),
-            ),
+            width: math.max((wanted.width * ratio).ceil(), 1),
           );
     if (load != _artworkFor) _discardArtwork();
     if (load != null && load != _failed && _artwork == null) {

@@ -15,6 +15,7 @@ import '../theme/app_theme.dart';
 import '../utils/playback_utils.dart';
 import 'procedural_album_art.dart';
 import 'column_separator.dart';
+import 'fitted_art.dart' show coverDecodeWidth;
 import 'queue_columns.dart';
 import 'source_badge.dart';
 import 'swipe_to_delete_row.dart';
@@ -122,6 +123,12 @@ class QueueItemRow extends ConsumerWidget {
         ? currentArtworkSize
         : kTrackTileArtworkSize;
 
+    final decodeWidth = coverDecodeWidth(
+      context,
+      rowArtworkSize,
+      aspectRatio: track.artwork?.aspectRatio,
+    );
+
     Widget artwork;
     if (isCurrentTrack && !isHistory) {
       artwork = ClipRRect(
@@ -137,6 +144,7 @@ class QueueItemRow extends ConsumerWidget {
                   ? Image.network(
                       resolvedImageUrl,
                       fit: BoxFit.cover,
+                      cacheWidth: decodeWidth,
                       errorBuilder: (_, _, _) => ProceduralAlbumArt(
                         trackId: track.id,
                         size: currentArtworkSize,
@@ -177,6 +185,7 @@ class QueueItemRow extends ConsumerWidget {
                 width: 44,
                 height: 44,
                 fit: BoxFit.cover,
+                cacheWidth: decodeWidth,
                 errorBuilder: (_, _, _) =>
                     ProceduralAlbumArt(trackId: track.id, size: 44),
               )
