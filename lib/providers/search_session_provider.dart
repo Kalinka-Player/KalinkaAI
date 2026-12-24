@@ -147,6 +147,9 @@ class CatalogPage {
   /// Track activation plays only that track ([Catalog.playIndividually]).
   final bool playIndividually;
 
+  /// The server says where in it each letter starts ([Catalog.letterIndex]).
+  final bool letterIndex;
+
   /// The item the page was opened from, when it was one: an album, artist,
   /// playlist or collection keeps the metadata its listing already supplied.
   final BrowseItem? item;
@@ -168,6 +171,7 @@ class CatalogPage {
       live = false,
       onStorage = false,
       playIndividually = false,
+      letterIndex = false,
       item = null;
 
   const CatalogPage.category({
@@ -187,6 +191,7 @@ class CatalogPage {
     this.live = false,
     this.onStorage = false,
     this.playIndividually = false,
+    this.letterIndex = false,
     this.item,
   });
 
@@ -213,6 +218,7 @@ class CatalogPage {
     if (live) 'live': live,
     if (onStorage) 'onStorage': onStorage,
     if (playIndividually) 'playIndividually': playIndividually,
+    if (letterIndex) 'letterIndex': letterIndex,
   };
 
   factory CatalogPage.fromJson(Map<String, dynamic> json) =>
@@ -233,6 +239,7 @@ class CatalogPage {
         live: json['live'] == true,
         onStorage: json['onStorage'] == true,
         playIndividually: json['playIndividually'] == true,
+        letterIndex: json['letterIndex'] == true,
         preview: json['preview'] == null
             ? null
             : Preview.fromJson(
@@ -283,6 +290,7 @@ class CatalogPage {
         live: item.catalog?.live ?? false,
         onStorage: item.catalog?.onStorage ?? false,
         playIndividually: item.catalog?.playIndividually ?? false,
+        letterIndex: item.catalog?.letterIndex ?? false,
         item: item,
       );
 
@@ -340,6 +348,7 @@ class CatalogPage {
       live: live,
       onStorage: onStorage,
       playIndividually: playIndividually,
+      letterIndex: letterIndex,
       item: item?.copyWith(
         name: title,
         playlist: playlist == null
@@ -1237,6 +1246,7 @@ class SearchSessionNotifier extends Notifier<SearchSessionState> {
     bool live = false,
     bool onStorage = false,
     bool playIndividually = false,
+    bool letterIndex = false,
     BrowseFilterQuery? initialFilter,
     bool restoreFolder = true,
     BrowseItem? item,
@@ -1273,6 +1283,7 @@ class SearchSessionNotifier extends Notifier<SearchSessionState> {
       live: live,
       onStorage: onStorage,
       playIndividually: playIndividually,
+      letterIndex: letterIndex,
       item: item,
     );
     _visit(
@@ -1326,6 +1337,7 @@ class SearchSessionNotifier extends Notifier<SearchSessionState> {
       live: page.live,
       onStorage: page.onStorage,
       playIndividually: page.playIndividually,
+      letterIndex: page.letterIndex,
       initialFilter: filter,
       restoreFolder: restoreFolder,
       item: page.item,

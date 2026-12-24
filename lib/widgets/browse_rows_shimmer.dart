@@ -45,6 +45,14 @@ class ShimmerRowShape {
     dividerHeight: 14,
   );
 
+  /// The row of an album, whose cover is larger than a track's.
+  static const album = ShimmerRowShape(
+    artwork: 60,
+    gap: 12,
+    verticalPadding: 8,
+    dividerHeight: 14,
+  );
+
   /// The taller row a collection takes on its own shelf.
   static const collection = ShimmerRowShape(
     artwork: 64,

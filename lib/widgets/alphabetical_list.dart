@@ -3,11 +3,11 @@ import 'dart:math' as math;
 
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter/rendering.dart'
-    show RenderAbstractViewport, RenderSliverList;
+import 'package:flutter/rendering.dart' show RenderAbstractViewport;
 
 import 'alphabet_index_rail.dart';
 import 'fast_scroller.dart' show DeferringScrollController;
+import 'rows_sliver.dart';
 import 'scroll_reveal.dart';
 import 'shelf_heading.dart';
 
@@ -92,6 +92,7 @@ class AlphabeticalList extends StatefulWidget {
     this.buildPlace,
     this.placesNear = 0,
     this.onPlacesNear,
+    this.rowExtent,
   });
 
   static const minimumItems = 30;
@@ -137,6 +138,11 @@ class AlphabeticalList extends StatefulWidget {
   /// does not say so: a sliver builds its first row wherever it is.
   final double placesNear;
   final VoidCallback? onPlacesNear;
+
+  /// Given where rows are much of a height: sections out of sight are then
+  /// measured by it rather than laid out. Null lays out each row up to where
+  /// the list is, whatever its height.
+  final RowExtent? rowExtent;
 
   @override
   State<AlphabeticalList> createState() => _AlphabeticalListState();
@@ -309,6 +315,7 @@ class _AlphabeticalListState extends State<AlphabeticalList>
         widget.railPadding != old.railPadding) {
       _resize = true;
     }
+    if (_entering case final section?) _enterOnceBuilt(section);
     _scheduleSync();
   }
 
@@ -490,10 +497,23 @@ class _AlphabeticalListState extends State<AlphabeticalList>
   void _enterSection(int index) {
     final section = widget.sections[index];
     _jump(index, load: false);
+    _enterOnceBuilt(section);
+  }
+
+  /// The letter to take focus into once its first item has loaded.
+  AlphabetSection? _entering;
+
+  void _enterOnceBuilt(AlphabetSection section) {
+    _entering = section;
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted || !_rail.hasFocus || _requested != section) return;
+      if (!mounted || !identical(_entering, section)) return;
+      if (!_rail.hasFocus || _requested != section) {
+        _entering = null;
+        return;
+      }
       final context = section.firstItem.currentContext;
       if (context == null) return;
+      _entering = null;
       final row = Focus.of(context);
       final nodes = row.traversalDescendants.where((n) => n is! FocusScopeNode);
       if (nodes.isEmpty) return;
@@ -548,8 +568,10 @@ class _AlphabeticalListState extends State<AlphabeticalList>
     final slivers = <Widget>[
       if (widget.header != null) SliverToBoxAdapter(child: widget.header),
     ];
+    final named = <String?, int>{};
     for (var i = 0; i < sections.length; i++) {
       final section = sections[i];
+      final nth = named.update(section.label, (n) => n + 1, ifAbsent: () => 0);
       final heading = headed && section.label != AlphabetSection.tracks
           ? section.label
           : null;
@@ -578,9 +600,14 @@ class _AlphabeticalListState extends State<AlphabeticalList>
           : rows;
       if (to <= from) continue;
       slivers.add(
-        _RowsSliver(
-          count: to - from,
-          builder: (context, row) {
+        RowsSliver(
+          // Its rows and their height go with the letter, as sections come
+          // before it and as a refresh finds it starting elsewhere.
+          key: widget.rowExtent == null ? null : ValueKey((section.label, nth)),
+          leaps: widget.rowExtent != null,
+          extent: widget.rowExtent,
+          remeasured: true,
+          delegate: SliverChildBuilderDelegate((context, row) {
             final first = (from + row) * columns;
             return widget.buildRow(
               context,
@@ -589,7 +616,7 @@ class _AlphabeticalListState extends State<AlphabeticalList>
               heading != null ? row == 0 : from + row == 0,
               _item,
             );
-          },
+          }, childCount: to - from),
         ),
       );
     }
@@ -721,22 +748,6 @@ class _AlphabeticalListState extends State<AlphabeticalList>
     if (widget.controller.hasClients) {
       widget.controller.position.pointerScroll(delta);
     }
-  }
-}
-
-/// Rows measured again whenever their list is rebuilt. A [SliverList] whose
-/// count grows past the rows it has built keeps its old extent until it next
-/// scrolls, and so would misplace all that follows it.
-class _RowsSliver extends SliverList {
-  _RowsSliver({
-    required int count,
-    required NullableIndexedWidgetBuilder builder,
-  }) : super(delegate: SliverChildBuilderDelegate(builder, childCount: count));
-
-  @override
-  void updateRenderObject(BuildContext context, RenderSliverList renderObject) {
-    super.updateRenderObject(context, renderObject);
-    renderObject.markNeedsLayout();
   }
 }
 

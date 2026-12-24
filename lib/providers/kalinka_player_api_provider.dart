@@ -24,6 +24,7 @@ import '../data_model/data_model.dart'
         FavoriteIds,
         FilterValueList,
         IndexerStatus,
+        LetterIndex,
         ModulesAndDevices,
         Playlist,
         RendererInfo,
@@ -125,6 +126,11 @@ abstract class KalinkaPlayerProxy {
     int limit = 10,
     String? filter,
   });
+
+  /// Where each letter starts in the listing [browse] gives of [id] under
+  /// [filter], or null where the server has no index of it, as before API
+  /// 0.32.
+  Future<LetterIndex?> letterIndex(String id, {String? filter});
   Future<BrowseItemsList> browseItem(
     BrowseItem item, {
     int offset = 0,
@@ -777,6 +783,20 @@ class KalinkaPlayerProxyImpl implements KalinkaPlayerProxy {
 
           return BrowseItemsList.fromJson(response.data);
         });
+  }
+
+  @override
+  Future<LetterIndex?> letterIndex(String id, {String? filter}) async {
+    try {
+      final response = await client.get(
+        '/browse/${id.trim()}/index',
+        queryParameters: {'filter': ?filter},
+      );
+      return LetterIndex.fromJson(response.data);
+    } on DioException catch (e) {
+      if (e.response?.statusCode == 404) return null;
+      rethrow;
+    }
   }
 
   @override

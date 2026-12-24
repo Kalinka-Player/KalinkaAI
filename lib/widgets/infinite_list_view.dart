@@ -1,17 +1,16 @@
+import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart'
-    show
-        RenderAbstractViewport,
-        RenderSliverList,
-        SliverMultiBoxAdaptorParentData;
+    show RenderAbstractViewport, SliverMultiBoxAdaptorParentData;
 import 'package:flutter/scheduler.dart' show SchedulerBinding;
 
 import 'alphabetical_list.dart';
 import 'fast_scroller.dart';
 import 'pull_to_refresh.dart';
+import 'rows_sliver.dart';
 
 /// One chunk of a longer list, plus the collection's [total] so the scroller
 /// knows when it has reached the end. [total] < 0 means "unknown" — it then
@@ -27,6 +26,10 @@ class ItemChunk<T> {
 /// only place the backend's chunking shows through — there is no page model
 /// above it.
 typedef ChunkFetcher<T> = Future<ItemChunk<T>> Function(int offset, int limit);
+
+/// Where the letters start in a list of [total] items sorted by name: each
+/// run's first item and its label, null for items ahead of the letters.
+typedef LetterStarts = ({int total, List<(int, String?)> runs});
 
 /// Where a list was left: what it had loaded and how far down it was, to
 /// open there again. Items left under another reload key are not the list's.
@@ -61,9 +64,10 @@ class ListPlace<T> {
 class InfiniteListView<T> extends StatefulWidget {
   final ChunkFetcher<T> fetchChunk;
 
-  /// Builds one row. [loaded] is every item scrolled in so far, so builders
-  /// that need list context (e.g. "play this whole list from here") can use
-  /// it without the list threading state back out.
+  /// Builds one row. [loaded] is every item loaded from the top on, so
+  /// builders that need list context (e.g. "play this whole list from here")
+  /// can use it without the list threading state back out. An item past them
+  /// is in another run: see [runAt].
   final Widget Function(BuildContext context, T item, int index, List<T> loaded)
   itemBuilder;
 
@@ -98,8 +102,9 @@ class InfiniteListView<T> extends StatefulWidget {
   /// What to keep of an item once it is scrolled well away from: enough for
   /// builders given the loaded items, and no more. A page or so either side
   /// of what is built stays whole; the rest is fetched again when scrolled
-  /// back to, [itemPlaceholder] in its place meanwhile. Null keeps all, as
-  /// does an indexed list.
+  /// back to, [itemPlaceholder] in its place meanwhile. The list then also
+  /// loads around wherever it is taken, not all there is up to it. Null keeps
+  /// all and loads in order, as does an indexed list without [fetchLetters].
   final T Function(T item)? forget;
   final EdgeInsets padding;
 
@@ -169,6 +174,10 @@ class InfiniteListView<T> extends StatefulWidget {
   /// [AlphabetSection.tracks] a run after it.
   final String? Function(T)? alphabetLabel;
 
+  /// Reads where the letters start, for an index of a list whatever of it has
+  /// loaded. Null, or answering null, leaves that to [alphabetLabel].
+  final Future<LetterStarts?> Function()? fetchLetters;
+
   /// Heads each letter of an indexed list; false for rows that carry
   /// headings of their own.
   final bool alphabetHeadings;
@@ -230,6 +239,7 @@ class InfiniteListView<T> extends StatefulWidget {
     this.fastScroll = false,
     this.fastScrollLabel,
     this.alphabetLabel,
+    this.fetchLetters,
     this.alphabetHeadings = true,
     this.alphabetMinimum = AlphabeticalList.minimumItems,
     this.fastScrollPadding = EdgeInsets.zero,
@@ -258,8 +268,18 @@ class InfiniteListView<T> extends StatefulWidget {
     if (!height.isFinite || rowExtent <= 0) return least;
     const cached = RenderAbstractViewport.defaultCacheExtent;
     final rows = ((height + cached) / rowExtent).ceil();
-    return (rows * columns + 15).clamp(least, most);
+    // The quarter of it that the list wants past the rows built, too.
+    return (rows * columns * 4 / 3).ceil().clamp(least, most);
   }
+
+  /// The items loaded without a gap around item [index], for a builder of an
+  /// item further down than those loaded from the top, which are all it is
+  /// given.
+  static List<T> runAt<T>(BuildContext context, int index) =>
+      context.findAncestorStateOfType<_InfiniteListViewState<T>>()?._runAt(
+        index,
+      ) ??
+      const [];
 
   @override
   State<InfiniteListView<T>> createState() => _InfiniteListViewState<T>();
@@ -314,10 +334,13 @@ class _InfiniteListViewState<T> extends State<InfiniteListView<T>> {
   }
 
   /// The run after the letters has begun, so later pages add none.
-  bool get _alphabetEnded =>
-      _sections.lastOrNull?.label == AlphabetSection.tracks;
+  bool get _alphabetEnded => _runs.lastOrNull?.label == AlphabetSection.tracks;
 
   bool get _indexed {
+    if (_letters case final runs?) {
+      return _total >= widget.alphabetMinimum &&
+          runs.any((run) => run.label != null);
+    }
     final letters = _alphabetEnded ? _sections.length - 1 : _sections.length;
     // Only what the letters name counts, not the run after them.
     final named = _alphabetEnded
@@ -380,48 +403,123 @@ class _InfiniteListViewState<T> extends State<InfiniteListView<T>> {
   final _built = <_BuiltRowState>{};
   bool _tending = false;
 
-  /// The [_generation] some forgotten items are being fetched again for.
-  int? _recalling;
+  /// The [_generation] items around those in sight are being fetched for.
+  int? _filling;
 
-  /// When a fetch that brought none back was made. A scroll asks again, but
-  /// not every frame of it.
-  Duration? _recallFailed;
-  static const _recallPause = Duration(seconds: 1);
+  /// When a fetch that failed was made. A scroll asks again, but not every
+  /// frame of it.
+  Duration? _fillFailed;
+  static const _fillPause = Duration(seconds: 1);
+  int _fillRetries = 0;
+  Timer? _fillAgain;
 
-  /// Forgets the items well away from the rows built, and fetches again
-  /// those forgotten that are near them, once this frame has laid out.
+  /// Whether a fetch found nothing where items were: a later scroll asks
+  /// again, as after a failure.
+  bool _fillDry = false;
+
+  /// The items loaded further down than [_items] go on to: one run of them,
+  /// from [_aheadFrom], around where the list was taken.
+  List<T> _ahead = [];
+  int _aheadFrom = 0;
+
+  /// Those of rows held for their state, once [_ahead] has moved on.
+  final _heldAhead = <int, T>{};
+
+  /// Whether loading in place has found less than the total said. The list
+  /// then loads in order, which finds where it ends.
+  bool _sparseFailed = false;
+
+  /// Whether what is in sight loads wherever it is, rather than everything up
+  /// to it. The letters of an indexed list have to come from the server then.
+  bool get _sparse =>
+      widget.forget != null &&
+      !_sparseFailed &&
+      !_loadMoreFailed &&
+      _total >= 0 &&
+      (_letters != null || !_indexed);
+
+  /// How many items the list has rows for, loaded or not.
+  int get _length => _sparse ? math.max(_total, _items.length) : _items.length;
+
+  bool _isAhead(int i) => i >= _aheadFrom && i < _aheadFrom + _ahead.length;
+
+  /// Whether item [i] is loaded, if only as [InfiniteListView.forget] left it.
+  bool _has(int i) =>
+      i >= 0 && (i < _items.length || _isAhead(i) || _heldAhead.containsKey(i));
+
+  bool _whole(int i) => _has(i) && !_forgotten.contains(i);
+
+  T _at(int i) => i < _items.length
+      ? _items[i]
+      : _isAhead(i)
+      ? _ahead[i - _aheadFrom]
+      : _heldAhead[i] as T;
+
+  /// The items the rows in sight or just out of it show, and those of rows
+  /// off the list but held for their state, as one with the focus.
+  ({int first, int end, Set<int> held}) _inView() {
+    var first = _length, end = 0;
+    final held = <int>{};
+    for (final row in _built) {
+      final _BuiltRow(first: from, end: to) = row.widget;
+      if (row.keptAlive) {
+        held.addAll([for (var i = from; i < to; i++) i]);
+      } else {
+        first = math.min(first, from);
+        end = math.max(end, to);
+      }
+    }
+    return (first: first, end: end, held: held);
+  }
+
+  /// Forgets the items well away from the rows built, and fetches those near
+  /// them that are not there, once this frame has laid out.
   void _tend() {
     if (_tending || widget.forget == null) return;
     _tending = true;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _tending = false;
       if (!mounted || _refreshing || _initialLoading) return;
-      var first = _items.length, end = 0;
-      // Rows off the list but held for their state, as one with the focus.
-      final held = <int>{};
-      for (final row in _built) {
-        final _BuiltRow(first: from, end: to) = row.widget;
-        if (row.keptAlive) {
-          held.addAll([for (var i = from; i < to; i++) i]);
-        } else {
-          first = math.min(first, from);
-          end = math.max(end, to);
-        }
-      }
+      _measurePlaces();
+      final (:first, :end, :held) = _inView();
       if (end == 0) return;
       final page = math.max(_firstChunk, end - first);
       final from = first - page, to = end + page;
+      final count = _items.length + _ahead.length;
       final last = _keptWhole;
-      if (!_indexed &&
+      if ((_sparse || !_indexed) &&
           (last == null ||
-              last.count != _items.length ||
+              last.count != count ||
               (last.from - from).abs() > page ~/ 4 ||
               (last.to - to).abs() > page ~/ 4)) {
-        _keptWhole = (from: from, to: to, count: _items.length);
         _forgetOutside(from, to, held);
+        _keptWhole = (from: from, to: to, count: _items.length + _ahead.length);
       }
-      _recall(first, end, page);
+      _fill(first, end, page);
     });
+  }
+
+  void _measurePlaces() {
+    if (widget.columns > 1 || _placeHeight.length == 2) return;
+    for (final leading in const [false, true]) {
+      if (_placeHeight.containsKey(leading)) continue;
+      // The usual one: a long title may wrap. The first also holds titles.
+      final seen = <double, int>{};
+      for (final row in _built) {
+        final _BuiltRow(:first, leading: leads) = row.widget;
+        final box = row.context.findRenderObject();
+        if (leads == leading &&
+            first > 0 &&
+            _whole(first) &&
+            box is RenderBox &&
+            box.hasSize) {
+          seen.update(box.size.height, (n) => n + 1, ifAbsent: () => 1);
+        }
+      }
+      if (seen.isEmpty) continue;
+      final usual = seen.entries.reduce((a, b) => b.value > a.value ? b : a);
+      setState(() => _placeHeight[leading] = usual.key);
+    }
   }
 
   void _forgetOutside(int from, int to, Set<int> held) {
@@ -433,67 +531,207 @@ class _InfiniteListViewState<T> extends State<InfiniteListView<T>> {
         _items[i] = widget.forget!(_items[i]);
       }
     }
+    _heldAhead.removeWhere((i, _) => !held.contains(i));
+    final aheadEnd = _aheadFrom + _ahead.length;
+    if (_ahead.isNotEmpty && (from > _aheadFrom || to < aheadEnd)) {
+      for (final i in held) {
+        if (_isAhead(i)) _heldAhead[i] = _at(i);
+      }
+      final keepFrom = from.clamp(_aheadFrom, aheadEnd);
+      final keepTo = to.clamp(keepFrom, aheadEnd);
+      _ahead = _ahead.sublist(keepFrom - _aheadFrom, keepTo - _aheadFrom);
+      _aheadFrom = keepFrom;
+    }
     _kept.removeWhere(
       (row, _) => (row < from || row >= to) && !held.contains(row),
     );
   }
 
-  Future<void> _recall(int first, int end, int page) async {
-    if (_recalling == _generation || _forgotten.isEmpty) return;
+  /// Fetches what is missing around the items [first] to [end], one request
+  /// at a time: the next is for wherever the list is by then.
+  Future<void> _fill(int first, int end, int page) async {
+    if (_filling == _generation) return;
     final now = SchedulerBinding.instance.currentFrameTimeStamp;
-    final failed = _recallFailed;
-    if (failed != null && now - failed < _recallPause) return;
-    // Asked for before they are in sight, and then most of a page at once.
-    bool missing(int margin) {
-      for (
-        var i = math.max(0, first - margin);
-        i < math.min(_items.length, end + margin);
-        i++
-      ) {
-        if (_forgotten.contains(i)) return true;
-      }
-      return false;
+    if (_fillDry) {
+      _fillDry = false;
+      _fillFailed = now;
     }
-
-    if (!missing(page ~/ 4)) return;
-    var from = math.max(0, first - page * 3 ~/ 4);
-    var to = math.min(_items.length, end + page * 3 ~/ 4);
-    while (!_forgotten.contains(from)) {
+    final failed = _fillFailed;
+    if (failed != null && now - failed < _fillPause) return;
+    final length = _length;
+    // Asked for before they are in sight, and then most of a page at once.
+    var from = math.max(0, first - page ~/ 4);
+    var to = math.min(length, end + page ~/ 4);
+    while (from < to && _whole(from)) {
       from++;
     }
-    while (!_forgotten.contains(to - 1)) {
+    if (from >= to) return;
+    from = math.max(0, first - page * 3 ~/ 4);
+    to = math.min(length, end + page * 3 ~/ 4);
+    // Close to where the rest goes on from, it goes on from there.
+    if (from > _items.length && from - _items.length <= page) {
+      from = _items.length;
+    }
+    while (_whole(from)) {
+      from++;
+    }
+    while (_whole(to - 1)) {
       to--;
     }
-    final gen = _recalling = _generation;
+    final gen = _filling = _generation;
     try {
       final chunk = await widget.fetchChunk(
         from,
         math.max(to - from, widget.chunkSize),
       );
       if (!mounted || gen != _generation) return;
-      _recalling = null;
-      // Nothing there any more, or a failure: a later scroll asks again.
-      _recallFailed = chunk.items.isEmpty ? now : null;
-      if (chunk.items.isEmpty) return;
-      setState(() {
-        for (final (k, item) in chunk.items.indexed) {
-          if (_forgotten.remove(from + k)) _items[from + k] = item;
-        }
-      });
+      _filling = null;
+      _fillFailed = null;
+      _fillRetries = 0;
+      setState(() => _put(from, chunk));
+      if (chunk.items.isNotEmpty) widget.onLoaded?.call(chunk.items, true);
       // It may have scrolled on meanwhile.
       _tend();
     } catch (_) {
-      if (gen != _generation) return;
-      _recalling = null;
-      _recallFailed = now;
+      if (!mounted || gen != _generation) return;
+      _filling = null;
+      _fillFailed = now;
+      // A scroll asks again, and so does time, ever less often.
+      _fillAgain?.cancel();
+      _fillAgain = Timer(
+        Duration(seconds: 2 << math.min(_fillRetries++, 4)),
+        () {
+          if (!mounted) return;
+          _fillFailed = null;
+          _tend();
+          WidgetsBinding.instance.ensureVisualUpdate();
+        },
+      );
     }
   }
 
-  void _forgetNothing() {
+  /// Takes in [chunk], fetched from [from] on.
+  void _put(int from, ItemChunk<T> chunk) {
+    if (chunk.total >= 0 && chunk.total != _total) {
+      _total = chunk.total;
+      if (_mappedTotal != _total) _loadLetters();
+    } else if (_lettersStale) {
+      _loadLetters();
+    }
+    final items = chunk.items;
+    if (items.isEmpty) {
+      if (from < _total) {
+        if (from < _items.length) {
+          // Gone since: nothing there to ask for again until a refresh.
+          _fillDry = true;
+        } else {
+          _sparseFailed = true;
+          _ahead = [];
+        }
+      }
+      return;
+    }
+    final loaded = _items.length;
+    for (var i = from; i < loaded && i < from + items.length; i++) {
+      if (_forgotten.remove(i)) _items[i] = items[i - from];
+    }
+    final end = from + items.length;
+    if (end <= loaded) return;
+    if (from <= loaded) {
+      _items.addAll(items.skip(loaded - from));
+    } else if (_ahead.isNotEmpty &&
+        from <= _aheadFrom + _ahead.length &&
+        end >= _aheadFrom) {
+      final aheadEnd = _aheadFrom + _ahead.length;
+      _ahead = [
+        if (from > _aheadFrom) ..._ahead.take(from - _aheadFrom),
+        ...items,
+        if (end < aheadEnd) ..._ahead.skip(end - _aheadFrom),
+      ];
+      _aheadFrom = math.min(from, _aheadFrom);
+    } else {
+      _ahead = List.of(items);
+      _aheadFrom = from;
+    }
+    // The two may have met.
+    if (_ahead.isNotEmpty && _aheadFrom <= _items.length) {
+      _items.addAll(_ahead.skip(_items.length - _aheadFrom));
+      _ahead = [];
+    }
+    if (_items.length > loaded) _indexFrom(loaded);
+  }
+
+  /// The items loaded without a gap around item [index].
+  List<T> _runAt(int index) => index < _items.length
+      ? _items
+      : _isAhead(index)
+      ? _ahead
+      : [if (_has(index)) _at(index)];
+
+  /// Forgets what it kept of the items there were, for others.
+  void _startOver() {
     _forgotten.clear();
     _keptWhole = null;
-    _recallFailed = null;
+    _fillFailed = null;
+    _fillDry = false;
+    _fillRetries = 0;
+    _fillAgain?.cancel();
+    _ahead = [];
+    _heldAhead.clear();
+    _sparseFailed = false;
   }
+
+  /// The letters as the server gave them, of a list of [_mappedTotal].
+  List<AlphabetSection>? _mapped;
+  int _mappedTotal = -1;
+  int _letterRequest = 0;
+
+  /// Whether reading them again failed: the next chunk to land asks once more.
+  bool _lettersStale = false;
+
+  /// [_mapped] where the list loads by it. One that loads in order, or that
+  /// ends at a retry, has only the letters of its items.
+  List<AlphabetSection>? get _letters =>
+      widget.forget == null || _sparseFailed || _loadMoreFailed
+      ? null
+      : _mapped;
+
+  /// Reads where the letters start, again as the list changes. Until they are
+  /// here, and where there are none, the index goes by the items loaded. A
+  /// failure leaves those it had: without them all up to here would load.
+  Future<void> _loadLetters() async {
+    final fetch = widget.fetchLetters;
+    if (fetch == null || widget.forget == null) return;
+    final request = ++_letterRequest;
+    _lettersStale = false;
+    final LetterStarts? letters;
+    try {
+      letters = await fetch();
+    } catch (_) {
+      if (request == _letterRequest) _lettersStale = _mapped != null;
+      return;
+    }
+    if (!mounted || request != _letterRequest) return;
+    final before = _mapped ?? _sections;
+    setState(() {
+      _mappedTotal = letters?.total ?? -1;
+      _mapped = letters == null || letters.runs.isEmpty
+          ? null
+          : [
+              for (final (i, (start, label)) in letters.runs.indexed)
+                switch (before.elementAtOrNull(i)) {
+                  final run? when run.start == start && run.label == label =>
+                    run,
+                  _ => AlphabetSection(start, label),
+                },
+            ];
+      _indexRequested = false;
+    });
+    _tend();
+  }
+
+  /// The runs the index goes by.
+  List<AlphabetSection> get _runs => _letters ?? _sections;
 
   /// Whether the items still to load have placeholders. After a failure the
   /// list ends at what has loaded, where its retry is.
@@ -503,6 +741,14 @@ class _InfiniteListViewState<T> extends State<InfiniteListView<T>> {
       !_loadMoreFailed &&
       _dryAt != _items.length &&
       _total > _items.length;
+
+  /// Measures rows out of sight, for as long as they are laid out alike.
+  RowExtent _rowExtent = RowExtent();
+
+  /// How tall a loaded row turned out, by whether it leads: its places in a
+  /// list take that height, so that nothing moves as the next ones load.
+  final _placeHeight = <bool, double>{};
+  Object? _rowExtentFor;
 
   /// Rows kept for [InfiniteListView.rowsDependOn], by row, with the items
   /// they were built from.
@@ -561,6 +807,11 @@ class _InfiniteListViewState<T> extends State<InfiniteListView<T>> {
     } else if (old.refreshKey != widget.refreshKey ||
         // Laid out now in a way that needs every item whole.
         widget.forget == null && _forgotten.isNotEmpty && !_refreshing) {
+      if (widget.forget == null) {
+        _mapped = null;
+        _ahead = [];
+        _heldAhead.clear();
+      }
       _refresh();
     } else {
       // A larger window or more columns may have uncovered the end.
@@ -613,6 +864,7 @@ class _InfiniteListViewState<T> extends State<InfiniteListView<T>> {
   @override
   void dispose() {
     _tickerMode?.removeListener(_onTickerMode);
+    _fillAgain?.cancel();
     if (_shown) _leave();
     _controller.removeListener(_onScroll);
     _controller.dispose();
@@ -639,9 +891,12 @@ class _InfiniteListViewState<T> extends State<InfiniteListView<T>> {
     _toTop();
     setState(() {
       _items.clear();
-      _forgetNothing();
+      _startOver();
+      _mapped = null;
       _sections.clear();
       _kept.clear();
+      // Another listing's rows may be of another height.
+      _rowExtentFor = null;
       _total = -1;
       _wanted = 0;
       _indexRequested = false;
@@ -658,6 +913,7 @@ class _InfiniteListViewState<T> extends State<InfiniteListView<T>> {
 
   Future<void> _loadInitial() async {
     final gen = ++_generation;
+    _loadLetters();
     try {
       final chunk = await widget.fetchChunk(0, _firstChunk);
       if (!mounted || gen != _generation) return;
@@ -680,8 +936,10 @@ class _InfiniteListViewState<T> extends State<InfiniteListView<T>> {
       _restart();
       return;
     }
+    if (_sparse) return _refreshInView();
     final gen = ++_generation;
     _refreshing = true;
+    _loadLetters();
     final loaded = _items.isEmpty ? 1 : _items.length;
     final fresh = <T>[];
     var total = _total;
@@ -720,7 +978,7 @@ class _InfiniteListViewState<T> extends State<InfiniteListView<T>> {
       _items
         ..clear()
         ..addAll(fresh);
-      _forgetNothing();
+      _startOver();
       _indexFrom(0);
       _total = total;
       if (!_indexed) _indexRequested = false;
@@ -736,11 +994,50 @@ class _InfiniteListViewState<T> extends State<InfiniteListView<T>> {
     _tend();
   }
 
+  /// Refetches the top of the list and what is around the rows in sight, and
+  /// swaps them in for all there was. A failure leaves that.
+  Future<void> _refreshInView() async {
+    final gen = ++_generation;
+    _refreshing = true;
+    _loadLetters();
+    final (:first, :end, held: _) = _inView();
+    final page = math.max(_firstChunk, end - first);
+    final from = math.max(_firstChunk, first - page ~/ 2);
+    final to = math.min(_total, end + page ~/ 2);
+    try {
+      final chunks = await Future.wait([
+        widget.fetchChunk(0, _firstChunk),
+        if (to > from)
+          widget.fetchChunk(from, math.max(to - from, widget.chunkSize)),
+      ]);
+      if (!mounted || gen != _generation) return;
+      // The top as [_reload] has it, but for where the list is.
+      _takeFirst(
+        chunks.first,
+        then: chunks.elementAtOrNull(1),
+        at: from,
+        held: {
+          for (final i in _inView().held)
+            if (_whole(i)) i: _at(i),
+        },
+      );
+    } catch (_) {
+      if (!mounted || gen != _generation) return;
+      setState(() {
+        _refreshing = false;
+        _loadingMore = false;
+      });
+      // Items on their way were dropped with the rest.
+      _tend();
+    }
+  }
+
   /// Loads the list again from its top, where it was pulled, keeping what
   /// it shows until the first chunk lands; the rest follows as it scrolls.
   /// A failure leaves it as it was, and throws.
   Future<void> _reload() async {
     final gen = _generation;
+    _loadLetters();
     final chunk = await widget.fetchChunk(0, _firstChunk);
     if (!mounted || gen != _generation) return;
     // A chunk still on its way would land past rows that are gone.
@@ -748,14 +1045,21 @@ class _InfiniteListViewState<T> extends State<InfiniteListView<T>> {
     _takeFirst(chunk);
   }
 
-  /// Shows [chunk] as the whole list, from its top.
-  void _takeFirst(ItemChunk<T> chunk) {
+  /// Shows [chunk] as the whole list, from its top, but for what [then] has
+  /// from item [at] on. Rows [held] past those keep the items they had, and
+  /// so the focus.
+  void _takeFirst(
+    ItemChunk<T> chunk, {
+    ItemChunk<T>? then,
+    int at = 0,
+    Map<int, T> held = const {},
+  }) {
     setState(() {
       _kept.clear();
       _items
         ..clear()
         ..addAll(chunk.items);
-      _forgetNothing();
+      _startOver();
       _indexFrom(0);
       _refreshing = false;
       _total = chunk.total;
@@ -767,10 +1071,21 @@ class _InfiniteListViewState<T> extends State<InfiniteListView<T>> {
       _initialError = null;
       _loadingMore = false;
       _loadMoreFailed = false;
+      if (then != null && then.items.isNotEmpty) {
+        // A source may cap a request: what it left out is fetched as a gap.
+        _put(at, then);
+      }
+      for (final MapEntry(key: i, value: item) in held.entries) {
+        if (!_has(i) && i < _total) _heldAhead[i] = item;
+      }
     });
     widget.onLoaded?.call(_items, false);
+    if (_ahead.isNotEmpty) widget.onLoaded?.call(_ahead, true);
     if (_indexLoading) _loadMore();
+    // Read as the library was changing.
+    if (_mapped != null && _mappedTotal != _total) _loadLetters();
     _maybeFillViewport();
+    _tend();
   }
 
   Future<void> _pulled() async {
@@ -780,6 +1095,8 @@ class _InfiniteListViewState<T> extends State<InfiniteListView<T>> {
   /// Loads the next chunk, and on to [reach] items where that is further.
   Future<void> _loadMore([int reach = 0]) async {
     if (_refreshing || _loadingMore || _loadMoreFailed || !_hasMore) return;
+    // What is in sight asks for itself.
+    if (_sparse) return;
     _indexRequested = false;
     setState(() => _loadingMore = true);
     final gen = _generation;
@@ -788,10 +1105,20 @@ class _InfiniteListViewState<T> extends State<InfiniteListView<T>> {
       math.min(math.max(_wanted, reach) - _items.length, _largestChunk),
     );
     try {
-      final chunk = await widget.fetchChunk(_items.length, limit);
+      final start = _items.length;
+      final chunk = await widget.fetchChunk(start, limit);
       if (!mounted || gen != _generation) return;
+      if (_sparse) {
+        // The letters came meanwhile, and rows now load where they are.
+        setState(() {
+          _loadingMore = false;
+          _put(start, chunk);
+        });
+        widget.onLoaded?.call(chunk.items, true);
+        _tend();
+        return;
+      }
       setState(() {
-        final start = _items.length;
         _items.addAll(chunk.items);
         _indexFrom(start);
         _landed = true;
@@ -811,11 +1138,14 @@ class _InfiniteListViewState<T> extends State<InfiniteListView<T>> {
       }
     } catch (_) {
       if (!mounted || gen != _generation) return;
-      // Stop auto-retrying on error; a tap on the retry footer resumes.
+      // Stop auto-retrying on error; a tap on the retry footer resumes. Where
+      // the letters came meanwhile, what is in sight asks for itself.
+      final sparse = _sparse;
       setState(() {
         _loadingMore = false;
-        _loadMoreFailed = true;
+        _loadMoreFailed = !sparse;
       });
+      if (sparse) _tend();
     }
   }
 
@@ -859,7 +1189,7 @@ class _InfiniteListViewState<T> extends State<InfiniteListView<T>> {
   }
 
   void _onScroll() {
-    if (_forgotten.isNotEmpty) _tend();
+    if (_forgotten.isNotEmpty || _sparse) _tend();
     if (_controller.hasClients) _offset = math.max(0.0, _controller.offset);
     _loadMoreIfNearEnd();
   }
@@ -939,7 +1269,7 @@ class _InfiniteListViewState<T> extends State<InfiniteListView<T>> {
         onReach: _reach,
         labelAt: label == null
             ? null
-            : (index) => index < _items.length ? label(_items[index]) : null,
+            : (index) => _has(index) ? label(_at(index)) : null,
         padding: widget.fastScrollPadding,
         child: list,
       );
@@ -983,7 +1313,7 @@ class _InfiniteListViewState<T> extends State<InfiniteListView<T>> {
         );
       }
       final waiting = [?widget.header, ?widget.initialPlaceholder];
-      return _RowsView(
+      return RowsView(
         leaps: false,
         // Restarted, it stays on the position [_toTop] put at the top, rather
         // than have the list open again where the last one was.
@@ -1056,7 +1386,8 @@ class _InfiniteListViewState<T> extends State<InfiniteListView<T>> {
     /// Row [key] as built before from the items [from] to [to], while they
     /// are the same items; otherwise [build]'s, kept for next time.
     Widget kept(int key, int from, int to, Widget Function() build) {
-      if (dependsOn == null) return build();
+      // Those further down know only the run they are in, which moves.
+      if (dependsOn == null || to > _items.length) return build();
       final entry = _kept[key];
       if (entry != null && entry.items.length == to - from) {
         var same = true;
@@ -1073,7 +1404,21 @@ class _InfiniteListViewState<T> extends State<InfiniteListView<T>> {
     /// The row of places from item [first] on, not loaded or forgotten.
     Widget placeRow(BuildContext context, int first, {bool leading = false}) =>
         columns == 1
-        ? widget.itemPlaceholder!(context)
+        ? switch (_placeHeight[leading] ?? _placeHeight[false]) {
+            null => widget.itemPlaceholder!(context),
+            // Any gap it has above it is what a leading row goes without.
+            final height => SizedBox(
+              height: height,
+              child: ClipRect(
+                child: OverflowBox(
+                  minHeight: 0,
+                  maxHeight: double.infinity,
+                  alignment: Alignment.bottomCenter,
+                  child: widget.itemPlaceholder!(context),
+                ),
+              ),
+            ),
+          }
         : Padding(
             padding: widget.rowPadding.copyWith(
               top: widget.rowPadding.top + (leading ? 0 : widget.rowGap),
@@ -1101,14 +1446,12 @@ class _InfiniteListViewState<T> extends State<InfiniteListView<T>> {
       Widget Function(int index, Widget child) item,
     ) {
       if (end == _items.length) _builtTo = end;
-      if (_forgotten.isNotEmpty && widget.itemPlaceholder != null) {
+      if (widget.itemPlaceholder != null) {
         for (var i = first; i < end; i++) {
-          if (_forgotten.contains(i)) {
-            return placeRow(context, first, leading: leading);
-          }
+          if (!_whole(i)) return placeRow(context, first, leading: leading);
         }
       }
-      if (columns > 1 && widget.fullWidth?.call(_items[first]) != true) {
+      if (columns > 1 && widget.fullWidth?.call(_at(first)) != true) {
         Widget line() => Padding(
           padding: widget.rowPadding.copyWith(
             top: widget.rowPadding.top + (leading ? 0 : widget.rowGap),
@@ -1124,7 +1467,7 @@ class _InfiniteListViewState<T> extends State<InfiniteListView<T>> {
                           first + c,
                           widget.itemBuilder(
                             context,
-                            _items[first + c],
+                            _at(first + c),
                             first + c,
                             _items,
                           ),
@@ -1143,13 +1486,18 @@ class _InfiniteListViewState<T> extends State<InfiniteListView<T>> {
       Widget row() {
         final built = item(
           first,
-          widget.itemBuilder(context, _items[first], first, _items),
+          widget.itemBuilder(context, _at(first), first, _items),
         );
         if (columns == 1 && !leading && widget.separatorBuilder != null) {
           return Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              widget.separatorBuilder!(context, first - 1, _items[first - 1]),
+              // Rows are alike enough that its own stands in for the one above.
+              widget.separatorBuilder!(
+                context,
+                first - 1,
+                _at(_has(first - 1) ? first - 1 : first),
+              ),
               built,
             ],
           );
@@ -1168,8 +1516,59 @@ class _InfiniteListViewState<T> extends State<InfiniteListView<T>> {
       return widget.loadMorePlaceholder!;
     }
 
+    // Rows of places are as tall as those they stand in for.
+    final leaps = widget.itemPlaceholder != null && widget.fullWidth == null;
+    final alike = (
+      columns,
+      widget.rowGap,
+      widget.rowPadding,
+      MediaQuery.textScalerOf(context),
+    );
+    if (alike != _rowExtentFor) {
+      _rowExtentFor = alike;
+      _rowExtent = RowExtent();
+      _placeHeight.clear();
+    }
+
+    /// Has [row], of items [first] to [end], tell the list it is built.
+    Widget tended(int first, int end, bool leading, Widget row) =>
+        widget.forget == null
+        ? row
+        : _BuiltRow(
+            list: this,
+            first: first,
+            end: end,
+            leading: leading,
+            child: row,
+          );
+
     final landed = _landed;
     _landed = false;
+    if (_letters case final letters? when _indexed && _sparse) {
+      return AlphabeticalList(
+        sections: [
+          for (final run in letters)
+            if (run.start < _total) run,
+        ],
+        count: _total,
+        columns: columns,
+        buildRow: (context, first, end, leading, item) => tended(
+          first,
+          end,
+          leading,
+          buildRow(context, first, end, leading, item),
+        ),
+        buildScroll: _customScroll,
+        controller: _controller,
+        header: widget.header,
+        railPadding: widget.fastScrollPadding,
+        loadIndex: (_) {},
+        hasMore: false,
+        headings: widget.alphabetHeadings,
+        scrollbar: _hasScrollbar ? _withScrollbar : null,
+        rowExtent: _rowExtent,
+      );
+    }
     if (_indexed) {
       if (landed) _deferImagesThisFrame();
       final loadedRows = (_items.length / columns).ceil();
@@ -1177,7 +1576,12 @@ class _InfiniteListViewState<T> extends State<InfiniteListView<T>> {
         sections: List.of(_sections),
         count: _items.length,
         columns: columns,
-        buildRow: buildRow,
+        buildRow: (context, first, end, leading, item) => tended(
+          first,
+          end,
+          leading,
+          buildRow(context, first, end, leading, item),
+        ),
         buildScroll: _customScroll,
         controller: _controller,
         header: widget.header,
@@ -1207,6 +1611,7 @@ class _InfiniteListViewState<T> extends State<InfiniteListView<T>> {
         },
         placesNear: widget.prefetchExtent,
         onPlacesNear: () => _loadMore(math.max(_needed, _items.length + 1)),
+        rowExtent: leaps ? _rowExtent : null,
       );
     }
 
@@ -1232,12 +1637,12 @@ class _InfiniteListViewState<T> extends State<InfiniteListView<T>> {
       final row = index - headerCount;
       if (row >= rows) return footer();
       final first = starts.isEmpty ? row * columns : starts[row];
-      if (holdsPlaces) {
+      if (holdsPlaces && !_sparse) {
         _need(first + columns);
         if (first >= _items.length) return placeRow(context, first);
       }
       final end = starts.isEmpty
-          ? math.min(first + columns, _items.length)
+          ? math.min(first + columns, _length)
           : starts[row + 1];
       final built = buildRow(
         context,
@@ -1246,16 +1651,13 @@ class _InfiniteListViewState<T> extends State<InfiniteListView<T>> {
         first == 0,
         (_, child) => child,
       );
-      return widget.forget == null
-          ? built
-          : _BuiltRow(list: this, first: first, end: end, child: built);
+      return tended(first, end, first == 0, built);
     }
 
     final itemCount = headerCount + rows + footerCount;
-    final leaps = widget.itemPlaceholder != null && widget.fullWidth == null;
     if (_customLayout) {
       return _customScroll(
-        _RowsSliver(
+        RowsSliver(
           delegate: SliverChildBuilderDelegate(
             buildItem,
             childCount: itemCount,
@@ -1264,7 +1666,7 @@ class _InfiniteListViewState<T> extends State<InfiniteListView<T>> {
         ),
       );
     }
-    return _RowsView(
+    return RowsView(
       leaps: leaps,
       controller: _controller,
       physics: _physics,
@@ -1276,107 +1678,21 @@ class _InfiniteListViewState<T> extends State<InfiniteListView<T>> {
   }
 }
 
-/// A [ListView] of a [_RowsSliver].
-class _RowsView extends ListView {
-  final bool leaps;
-
-  _RowsView({
-    required this.leaps,
-    super.controller,
-    super.physics,
-    super.shrinkWrap,
-    super.padding,
-    required int super.itemCount,
-    required super.itemBuilder,
-  }) : super.builder();
-
-  @override
-  Widget buildChildLayout(BuildContext context) =>
-      _RowsSliver(delegate: childrenDelegate, leaps: leaps);
-}
-
-/// A [SliverList] that, where it [leaps], goes straight to somewhere far off.
-/// The plain one builds and lays out every row on the way, which over places
-/// for thousands of items takes seconds.
-class _RowsSliver extends SliverList {
-  final bool leaps;
-
-  const _RowsSliver({required super.delegate, required this.leaps});
-
-  @override
-  RenderSliverList createRenderObject(BuildContext context) =>
-      _RenderRows(childManager: context as SliverMultiBoxAdaptorElement)
-        ..leaps = leaps;
-
-  @override
-  void updateRenderObject(BuildContext context, _RenderRows renderObject) {
-    super.updateRenderObject(context, renderObject);
-    renderObject.leaps = leaps;
-  }
-}
-
-class _RenderRows extends RenderSliverList {
-  _RenderRows({required super.childManager});
-
-  /// Read only as it is laid out, and what is laid out does not depend on it.
-  bool leaps = false;
-
-  @override
-  void performLayout() {
-    if (leaps) _leap();
-    super.performLayout();
-  }
-
-  /// Starts again from about the row the list was taken to, when that is
-  /// screens away from those built. Where rows are is an estimate from then
-  /// on, as how long the list is always was; [RenderSliverList] puts it right
-  /// if it finds it wrong at the list's top.
-  void _leap() {
-    final first = firstChild, last = lastChild;
-    if (first == null || last == null || !last.hasSize) return;
-    final start = childScrollOffset(first), lastStart = childScrollOffset(last);
-    if (start == null || lastStart == null) return;
-    final end = lastStart + paintExtentOf(last);
-    final firstIndex = indexOf(first), lastIndex = indexOf(last);
-    final target = constraints.scrollOffset + constraints.cacheOrigin;
-    final far = 2 * constraints.viewportMainAxisExtent;
-
-    final int index;
-    final double offset;
-    if (target > end + far) {
-      // The header, at the top, is no measure of a row.
-      final row = firstIndex == 0 ? childAfter(first) : first;
-      final rowStart = row == null ? null : childScrollOffset(row);
-      if (rowStart == null || end <= rowStart) return;
-      final extent = (end - rowStart) / (lastIndex - indexOf(row!) + 1);
-      index = math.min(
-        lastIndex + 1 + ((target - end) / extent).floor(),
-        childManager.childCount - 1,
-      );
-      if (index <= lastIndex) return;
-      offset = end + (index - lastIndex - 1) * extent;
-    } else if (target + constraints.remainingCacheExtent < start - far) {
-      index = target < far ? 0 : (firstIndex * target / start).floor();
-      offset = index == 0 ? 0 : start * index / firstIndex;
-    } else {
-      return;
-    }
-    collectGarbage(childCount, 0);
-    addInitialChild(index: index, layoutOffset: offset);
-  }
-}
-
 /// Tells its list which rows are built.
 class _BuiltRow extends StatefulWidget {
   final _InfiniteListViewState<Object?> list;
   final int first;
   final int end;
+
+  /// Whether nothing above it is to be kept apart from.
+  final bool leading;
   final Widget child;
 
   const _BuiltRow({
     required this.list,
     required this.first,
     required this.end,
+    required this.leading,
     required this.child,
   });
 
@@ -1404,6 +1720,14 @@ class _BuiltRowState extends State<_BuiltRow> {
     super.initState();
     widget.list._built.add(this);
     widget.list._tend();
+  }
+
+  @override
+  void didUpdateWidget(_BuiltRow old) {
+    super.didUpdateWidget(old);
+    if (old.first != widget.first || old.end != widget.end) {
+      widget.list._tend();
+    }
   }
 
   @override
