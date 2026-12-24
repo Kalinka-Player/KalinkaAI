@@ -21,7 +21,7 @@ import '../widgets/failure_note.dart';
 import '../widgets/hover_text_action.dart';
 import '../widgets/kalinka_button.dart';
 import '../widgets/kalinka_dialog.dart';
-import '../widgets/problem_report_dialog.dart';
+import '../widgets/problem_report_form.dart';
 import '../widgets/search_cards/track_row_support.dart' show itemIcon;
 import '../widgets/settings_controls/module_status_badge.dart'
     show ModuleStatusBadge;

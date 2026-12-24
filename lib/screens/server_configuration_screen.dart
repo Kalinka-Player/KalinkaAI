@@ -20,7 +20,7 @@ import '../widgets/configuration_appearance.dart';
 import '../widgets/kalinka_button.dart';
 import '../widgets/kalinka_dialog.dart';
 import '../widgets/log_export_dialog.dart';
-import '../widgets/problem_report_dialog.dart';
+import '../widgets/problem_report_form.dart';
 import '../widgets/kalinka_bottom_sheet.dart';
 import '../widgets/server_update_banner.dart';
 import '../widgets/software_update_row.dart';
@@ -39,11 +39,13 @@ import '../widgets/keyboard/app_keyboard_navigation.dart';
 class ServerSettingsBody extends ConsumerWidget {
   final SettingsDestination section;
   final VoidCallback onRestart;
+  final VoidCallback onReport;
 
   const ServerSettingsBody({
     super.key,
     required this.section,
     required this.onRestart,
+    required this.onReport,
   });
 
   @override
@@ -116,7 +118,7 @@ class ServerSettingsBody extends ConsumerWidget {
                   sublabel:
                       'Review a draft before opening a public issue on GitHub.',
                   leading: Icons.bug_report_outlined,
-                  onTap: () => showProblemReport(context),
+                  onTap: onReport,
                 ),
                 SettingsActionRow(
                   label: 'Export recent logs',

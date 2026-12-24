@@ -80,7 +80,9 @@ The [installation guide](https://github.com/Kalinka-Player/KalinkaPlayer/blob/ma
 
 Open **Settings → Help & Support → Report a problem**. You can also start from a playback or drive error. If the streamer is offline, open the server menu and choose **Report a problem**.
 
-Describe what happened, then choose **Review report**. Check the [draft and diagnostics](docs/images/problem-report-review.png) for private details. Use **Edit report** to make changes or turn off diagnostics.
+Describe what happened and what you expected. On a phone, write both in the [same field](docs/images/problem-report-form.png). Expand **Report details** to change the category or time.
+
+Choose **Review report** to check the [draft and diagnostics](docs/images/problem-report-review.png) for private details. Use **Edit report** to make changes or turn off diagnostics.
 
 **Open GitHub** shares the draft with GitHub. The link may appear in your browser history. Sign in and submit the form on GitHub to create a public issue. If the description is too long for the link, use **Copy report** and paste it into **What happened?**.
 

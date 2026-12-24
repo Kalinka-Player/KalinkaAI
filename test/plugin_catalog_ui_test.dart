@@ -50,7 +50,7 @@ import 'package:kalinka/providers/wire_event_provider.dart'
     show playQueueEventBusProvider;
 import 'package:kalinka/screens/music_player_screen.dart';
 import 'package:kalinka/widgets/log_export_dialog.dart';
-import 'package:kalinka/widgets/problem_report_dialog.dart';
+import 'package:kalinka/widgets/problem_report_form.dart';
 import 'package:kalinka/screens/plugin_about_screen.dart';
 import 'package:kalinka/screens/plugin_catalog_screen.dart';
 import 'package:kalinka/screens/plugin_settings_screen.dart';
@@ -1297,7 +1297,7 @@ void main() {
       await tester.pumpAndSettle();
       final report = find.widgetWithText(SettingsActionRow, 'Report a problem');
       expect(report.hitTestable(), findsOneWidget);
-      expect(find.byType(ProblemReportDialog), findsNothing);
+      expect(find.byType(ProblemReportForm), findsNothing);
       expect(
         find.descendant(
           of: report,
@@ -1345,33 +1345,53 @@ void main() {
       await tester.ensureVisible(report);
       await tester.tap(report);
       await tester.pumpAndSettle();
-      expect(find.byType(ProblemReportDialog), findsOneWidget);
+      expect(find.byType(ProblemReportForm), findsOneWidget);
+      final phone = width == 390;
+      expect(find.byType(KalinkaDialog), phone ? findsNothing : findsOneWidget);
+      expect(find.byType(TextField), findsNWidgets(phone ? 1 : 2));
+      if (phone) {
+        expect(
+          find.descendant(
+            of: find.byType(SettingsPane),
+            matching: find.byType(ProblemReportForm),
+          ),
+          findsOneWidget,
+        );
+        expect(find.text('Export recent logs'), findsNothing);
+      }
       if (captures != null) {
         await _captureWindow(tester, '$captures/report-$width.png');
       }
-      await tester.enterText(
-        find.byType(TextField).first,
-        'Playback stops between tracks',
-      );
-      await tester.enterText(
-        find.byType(TextField).last,
-        'Continuous playback',
-      );
+      const description = 'Playback stops between tracks';
+      await tester.enterText(find.byType(TextField).first, description);
+      if (!phone) {
+        await tester.enterText(
+          find.byType(TextField).last,
+          'Continuous playback',
+        );
+      }
       final review = find.text('Review report');
       await tester.ensureVisible(review);
       await tester.pumpAndSettle();
       await tester.tap(review);
       await tester.pumpAndSettle();
       expect(find.text('Open GitHub'), findsOneWidget);
+      expect(find.byType(KalinkaDialog), phone ? findsNothing : findsOneWidget);
       if (captures != null) {
         await _captureWindow(tester, '$captures/review-$width.png');
       }
       await tester.binding.handlePopRoute();
       await tester.pumpAndSettle();
-      expect(find.text('Continuous playback'), findsOneWidget);
-      await tester.binding.handlePopRoute();
+      expect(find.text(description), findsOneWidget);
+      if (phone) {
+        await tester.tap(find.byKey(const ValueKey('settings-back')));
+      } else {
+        expect(find.text('Continuous playback'), findsOneWidget);
+        await tester.binding.handlePopRoute();
+      }
       await tester.pumpAndSettle();
-      expect(find.byType(ProblemReportDialog), findsNothing);
+      expect(find.byType(ProblemReportForm), findsNothing);
+      expect(report.hitTestable(), findsOneWidget);
 
       await _navigate(tester, 'queue');
       expect(find.text('Keep playing'), findsOneWidget);

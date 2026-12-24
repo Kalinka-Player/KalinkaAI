@@ -17,7 +17,7 @@ import '../theme/app_theme.dart';
 import 'kalinka_bottom_sheet.dart';
 import 'kalinka_popover.dart';
 import 'keyboard/app_keyboard_navigation.dart';
-import 'problem_report_dialog.dart';
+import 'problem_report_form.dart';
 
 /// Actions that can be returned from the server sheet.
 enum ServerSheetAction { openDiscovery, openPlugins, powerOff }

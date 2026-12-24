@@ -47,6 +47,7 @@ class SettingsTextInput extends StatefulWidget {
   final bool autofocus;
   final int maxLines;
   final int? minLines;
+  final TextStyle? textStyle;
 
   /// Drawn inside the field, after the text. Built with a callback that
   /// replaces the text and commits it, so a picked suggestion needs no
@@ -71,6 +72,7 @@ class SettingsTextInput extends StatefulWidget {
     this.autofocus = false,
     this.maxLines = 1,
     this.minLines,
+    this.textStyle,
     this.trailingBuilder,
     this.belowBuilder,
     this.borderColor,
@@ -135,7 +137,7 @@ class _SettingsTextInputState extends State<SettingsTextInput> {
         focusNode: _focusNode,
         autofocus: widget.autofocus,
         obscureText: widget.obscureText,
-        style: KalinkaTextStyles.textFieldInput,
+        style: widget.textStyle ?? KalinkaTextStyles.textFieldInput,
         minLines: widget.minLines,
         maxLines: widget.maxLines,
         textInputAction: widget.maxLines == 1
@@ -143,10 +145,12 @@ class _SettingsTextInputState extends State<SettingsTextInput> {
             : TextInputAction.newline,
         decoration: InputDecoration(
           hintText: widget.hintText,
-          hintStyle: KalinkaTextStyles.searchPlaceholder.copyWith(
-            fontSize: KalinkaTypography.baseSize + 2,
-            color: KalinkaColors.textSecondary,
-          ),
+          hintStyle:
+              widget.textStyle?.copyWith(color: KalinkaColors.textSecondary) ??
+              KalinkaTextStyles.searchPlaceholder.copyWith(
+                fontSize: KalinkaTypography.baseSize + 2,
+                color: KalinkaColors.textSecondary,
+              ),
           border: InputBorder.none,
           focusedBorder: OutlineInputBorder(
             borderRadius: BorderRadius.circular(7),
