@@ -4,7 +4,7 @@ import 'dart:io';
 import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart' show LogicalKeyboardKey;
+import 'package:flutter/services.dart' show LogicalKeyboardKey, MethodChannel;
 import 'package:kalinka/widgets/settings_navigation.dart';
 import 'package:flutter/rendering.dart' show OffsetLayer, RenderRepaintBoundary;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -50,6 +50,7 @@ import 'package:kalinka/providers/wire_event_provider.dart'
     show playQueueEventBusProvider;
 import 'package:kalinka/screens/music_player_screen.dart';
 import 'package:kalinka/widgets/log_export_dialog.dart';
+import 'package:kalinka/widgets/problem_report_dialog.dart';
 import 'package:kalinka/screens/plugin_about_screen.dart';
 import 'package:kalinka/screens/plugin_catalog_screen.dart';
 import 'package:kalinka/screens/plugin_settings_screen.dart';
@@ -1232,6 +1233,7 @@ void main() {
         'Expert settings',
       ]);
       expect(group('Maintenance'), isEmpty);
+      expect(group('Kalinka'), ['Help & Support']);
       final bar = find.byType(SettingsTopBar);
       expect(
         find.descendant(of: bar, matching: find.text('Living room')),
@@ -1286,6 +1288,90 @@ void main() {
       if (captures != null) {
         await _captureWindow(tester, '$captures/settings-groups-$width.png');
       }
+
+      await tester.tap(find.byKey(const ValueKey('settings-search')));
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byType(TextField).last, 'report a bug');
+      await tester.pumpAndSettle();
+      await tester.tap(find.widgetWithText(ListTile, 'Report a problem'));
+      await tester.pumpAndSettle();
+      final report = find.widgetWithText(SettingsActionRow, 'Report a problem');
+      expect(report.hitTestable(), findsOneWidget);
+      expect(find.byType(ProblemReportDialog), findsNothing);
+      expect(
+        find.descendant(
+          of: report,
+          matching: find.byWidgetPredicate(
+            (w) => w is SettingsHighlight && w.active,
+          ),
+        ),
+        findsOneWidget,
+      );
+      await tester.pump(SettingsHighlight.duration);
+      await tester.pumpAndSettle();
+      expect(find.text('Export recent logs'), findsOneWidget);
+      expect(find.text('Known app issues'), findsOneWidget);
+      expect(find.text('Known server issues'), findsOneWidget);
+      if (captures != null) {
+        await _captureWindow(tester, '$captures/support-$width.png');
+      }
+      const launcher = MethodChannel('plugins.flutter.io/url_launcher');
+      final messenger = tester.binding.defaultBinaryMessenger;
+      final opened = <String>[];
+      messenger.setMockMethodCallHandler(launcher, (call) async {
+        opened.add(call.arguments['url'] as String);
+        return false;
+      });
+      addTearDown(() => messenger.setMockMethodCallHandler(launcher, null));
+      for (final (label, url) in [
+        ('Documentation', 'https://kalinkaplayer.com/docs/'),
+        (
+          'Known app issues',
+          'https://github.com/Kalinka-Player/KalinkaAI/issues',
+        ),
+        (
+          'Known server issues',
+          'https://github.com/Kalinka-Player/KalinkaPlayer/issues',
+        ),
+      ]) {
+        await tester.ensureVisible(find.text(label));
+        await tester.tap(find.text(label));
+        await tester.pumpAndSettle();
+        expect(opened.last, url);
+        expect(find.text(url), findsOneWidget);
+        await tester.binding.handlePopRoute();
+        await tester.pumpAndSettle();
+      }
+      await tester.ensureVisible(report);
+      await tester.tap(report);
+      await tester.pumpAndSettle();
+      expect(find.byType(ProblemReportDialog), findsOneWidget);
+      if (captures != null) {
+        await _captureWindow(tester, '$captures/report-$width.png');
+      }
+      await tester.enterText(
+        find.byType(TextField).first,
+        'Playback stops between tracks',
+      );
+      await tester.enterText(
+        find.byType(TextField).last,
+        'Continuous playback',
+      );
+      final review = find.text('Review report');
+      await tester.ensureVisible(review);
+      await tester.pumpAndSettle();
+      await tester.tap(review);
+      await tester.pumpAndSettle();
+      expect(find.text('Open GitHub'), findsOneWidget);
+      if (captures != null) {
+        await _captureWindow(tester, '$captures/review-$width.png');
+      }
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      expect(find.text('Continuous playback'), findsOneWidget);
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      expect(find.byType(ProblemReportDialog), findsNothing);
 
       await _navigate(tester, 'queue');
       expect(find.text('Keep playing'), findsOneWidget);
@@ -1505,6 +1591,7 @@ void main() {
         ('diagnostics', 'Diagnostics'),
         ('software updates', 'Software updates'),
         ('server logs', 'Download server logs'),
+        ('bug', 'Report a problem'),
         ('this display', 'This display'),
         ('pixel shift', 'Pixel shift'),
       ]) {

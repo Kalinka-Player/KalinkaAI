@@ -61,6 +61,62 @@ void main() {
     });
   });
 
+  test('a cleared play ID recovers details only from the failed play', () {
+    final playing = _state(state: PlayerStateType.playing, index: 0);
+    playing.playbackState
+      ..playId = 'first'
+      ..audioInfo = AudioInfo(sampleRate: 96000);
+    final clipped = playing.apply(
+      const PlayQueueEvent.playbackEvent(
+        kind: 'clipping',
+        details: {'clipped_samples': 12},
+        playId: 'first',
+        seq: 1,
+      ),
+      0,
+    );
+    Map<String, String> fail({
+      int index = 0,
+      String? playId,
+      bool switchRenderer = false,
+    }) {
+      queue.set(playing);
+      queue.set(clipped);
+      if (switchRenderer) {
+        queue.set(
+          clipped.apply(
+            const PlayQueueEvent.currentRendererChanged(
+              rendererId: 'other',
+              seq: 2,
+            ),
+            0,
+          ),
+        );
+      }
+      queue.set(
+        container
+            .read(playQueueStateStoreProvider)
+            .apply(
+              PlayQueueEvent.playbackStateChanged(
+                state: PlaybackState(
+                  state: PlayerStateType.error,
+                  index: index,
+                  playId: playId,
+                ),
+                seq: 3,
+              ),
+              0,
+            ),
+      );
+      return container.read(playbackFailuresProvider).incident!.details;
+    }
+
+    expect(fail(), {'Decoded audio': '96000 Hz', 'Clipped samples': '12'});
+    expect(fail(index: 1), isEmpty);
+    expect(fail(playId: 'second'), isEmpty);
+    expect(fail(switchRenderer: true), isEmpty);
+  });
+
   test('keeps the mark once playback moves to another track', () {
     queue.set(_state(state: PlayerStateType.error, index: 0));
     queue.set(_state(state: PlayerStateType.playing, index: 1));

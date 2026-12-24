@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../data_model/problem_report.dart';
 import '../providers/app_version_provider.dart';
 import '../providers/box_control_provider.dart';
 import '../providers/power_off_status_provider.dart';
@@ -16,6 +17,7 @@ import '../theme/app_theme.dart';
 import 'kalinka_bottom_sheet.dart';
 import 'kalinka_popover.dart';
 import 'keyboard/app_keyboard_navigation.dart';
+import 'problem_report_dialog.dart';
 
 /// Actions that can be returned from the server sheet.
 enum ServerSheetAction { openDiscovery, openPlugins, powerOff }
@@ -101,6 +103,21 @@ class ServerSheetContent extends ConsumerWidget {
                 ref.read(connectionStateProvider.notifier).disconnected();
                 if (context.mounted) Navigator.pop(context);
               },
+            ),
+          ],
+          if (connectionState.isInterrupted) ...[
+            const SheetDivider(),
+            SheetRow(
+              icon: Icons.bug_report_outlined,
+              iconBackground: KalinkaColors.surfaceOverlay,
+              iconColor: KalinkaColors.textSecondary,
+              focusable: true,
+              label: 'Report a problem',
+              sublabel: 'Prepare a report about this connection',
+              onTap: () => showProblemReport(
+                context,
+                incident: ReportIncident.connection,
+              ),
             ),
           ],
           _PowerOffRow(
