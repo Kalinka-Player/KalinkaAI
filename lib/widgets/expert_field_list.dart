@@ -2,7 +2,6 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 // Not re-exported through material.dart as of Flutter 3.44.
-import 'package:flutter/rendering.dart' show ScrollCacheExtent;
 
 import '../data_model/presentation_schema.dart';
 import '../theme/app_theme.dart';

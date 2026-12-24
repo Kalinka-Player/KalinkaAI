@@ -160,6 +160,21 @@ class KioskLauncherTest(unittest.TestCase):
         self.assertEqual(args, [binary, "--release", "--rotation", "90",
                                 "--videomode", "1920x1080@60", self.state["BUNDLE"]])
 
+    def test_a_profile_bundle_starts_its_engine_with_a_known_service_port(self):
+        self.state["_overrides"] = lambda: {"base_config.display.enabled": True}
+        bundle = self.root / "bundle"
+        bundle.mkdir()
+        (bundle / "profile").touch()
+        self.state["BUNDLE"] = str(bundle)
+        self.module["prepare"]()
+        with patch.object(self.module["os"], "execve") as launch:
+            self.module["run"]()
+        _, args, _ = launch.call_args.args
+        self.assertEqual(args[1], "--profile")
+        self.assertNotIn("--release", args)
+        # What follows the bundle goes to the engine.
+        self.assertEqual(args[-2:], [str(bundle), "--vm-service-port=8181"])
+
     def test_missing_invalid_or_ambiguous_edid_uses_flutter_density(self):
         panel = self.connector("card1-DSI-1")
         diagonal = self.module["_display_diagonal_inches"]
