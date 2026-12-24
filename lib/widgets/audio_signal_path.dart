@@ -319,6 +319,8 @@ class AudioSignalPath extends StatelessWidget {
 String stepMarkLabel(bool bitPerfect) =>
     bitPerfect ? 'Keeps every bit' : 'Alters the samples';
 
+String stepMarkText(bool bitPerfect) => bitPerfect ? '1:1' : '≈ Altered';
+
 /// 1:1 for a step that keeps every bit; ≈ Altered for one that changes the
 /// samples, which is often a choice and so reads as information, not a fault.
 class StepMark extends StatelessWidget {
@@ -331,7 +333,7 @@ class StepMark extends StatelessWidget {
     label: stepMarkLabel(bitPerfect),
     excludeSemantics: true,
     child: Text(
-      bitPerfect ? '1:1' : '≈ Altered',
+      stepMarkText(bitPerfect),
       style: KalinkaTextStyles.bitPerfectBadge.copyWith(
         color: bitPerfect
             ? KalinkaColors.textSecondary
