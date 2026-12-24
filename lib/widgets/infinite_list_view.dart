@@ -40,15 +40,56 @@ class ListPlace<T> {
   final double offset;
   final Object? reloadKey;
   final Object? refreshKey;
+  final _SparsePlace<T>? _sparse;
 
-  const ListPlace({
+  const ListPlace._({
     required this.items,
     required this.total,
     required this.ended,
     required this.offset,
-    this.reloadKey,
-    this.refreshKey,
+    required this.reloadKey,
+    required this.refreshKey,
+    required this._sparse,
   });
+}
+
+/// What a list that loads around where it is taken had besides: which of its
+/// items were forgotten, those further down, its letters, and where its rows
+/// were.
+class _SparsePlace<T> {
+  final Set<int> forgotten;
+  final List<T> ahead;
+  final int aheadFrom;
+  final LetterStarts? letters;
+
+  /// Whether newer letters had been asked for, and not come.
+  final bool lettersStale;
+  final _RowSizes sizes;
+
+  const _SparsePlace({
+    required this.forgotten,
+    required this.ahead,
+    required this.aheadFrom,
+    required this.letters,
+    required this.lettersStale,
+    required this.sizes,
+  });
+}
+
+/// How tall a list's rows turned out, for as long as they are laid out
+/// [alike].
+class _RowSizes {
+  final Object alike;
+  final letters = RowExtent();
+  final tracks = RowExtent();
+  final places = RowPlaces();
+
+  /// How tall a loaded row is, by whether it leads and whether it is one of a
+  /// folder's own tracks: its places in a list take that height, so that
+  /// nothing moves as the next ones load.
+  final loaded = <(bool leading, bool track), double>{};
+
+  _RowSizes(this.alike);
 }
 
 /// A reusable infinite-scroll list. It loads an initial chunk, then keeps
@@ -250,10 +291,7 @@ class InfiniteListView<T> extends StatefulWidget {
   }) : assert(sideHeader == null || sideHeaderWidth > 0),
        assert(sideHeader == null || sliverHeader == null),
        assert(fullWidth == null || alphabetLabel == null),
-       assert(
-         forget == null ||
-             itemPlaceholder != null && fullWidth == null && onLeave == null,
-       );
+       assert(forget == null || itemPlaceholder != null && fullWidth == null);
 
   /// A [firstChunk] that fills a pane [height] tall with rows of about
   /// [rowExtent], and what is built and asked for past its end, so that the
@@ -280,6 +318,13 @@ class InfiniteListView<T> extends StatefulWidget {
         index,
       ) ??
       const [];
+
+  /// How many of a folder's items its letters name, its own tracks following
+  /// them, as the server says; null until it does.
+  static int? namedIn<T>(BuildContext context) {
+    final list = context.findAncestorStateOfType<_InfiniteListViewState<T>>();
+    return list?._letters == null ? null : list!._named;
+  }
 
   @override
   State<InfiniteListView<T>> createState() => _InfiniteListViewState<T>();
@@ -336,19 +381,18 @@ class _InfiniteListViewState<T> extends State<InfiniteListView<T>> {
   /// The run after the letters has begun, so later pages add none.
   bool get _alphabetEnded => _runs.lastOrNull?.label == AlphabetSection.tracks;
 
+  /// How many items the letters name, not counting the run after them.
+  int get _named => _tracksFrom ?? math.max(_total, _items.length);
+
+  /// Where the run after the letters starts, if there is one.
+  int? get _tracksFrom => _alphabetEnded ? _runs.last.start : null;
+
   bool get _indexed {
-    if (_letters case final runs?) {
-      return _total >= widget.alphabetMinimum &&
-          runs.any((run) => run.label != null);
-    }
-    final letters = _alphabetEnded ? _sections.length - 1 : _sections.length;
-    // Only what the letters name counts, not the run after them.
-    final named = _alphabetEnded
-        ? _sections.last.start
-        : math.max(_total, _items.length);
+    final runs = _runs;
+    final letters = _alphabetEnded ? runs.length - 1 : runs.length;
     return letters > 0 &&
-        _sections[letters - 1].label != null &&
-        named >= widget.alphabetMinimum;
+        runs[letters - 1].label != null &&
+        _named >= widget.alphabetMinimum;
   }
 
   /// A boundary request waits behind a refresh and loads one chunk.
@@ -499,10 +543,21 @@ class _InfiniteListViewState<T> extends State<InfiniteListView<T>> {
     });
   }
 
+  bool _isTrack(int i) => switch (_tracksFrom) {
+    final from? => i >= from,
+    null => false,
+  };
+
   void _measurePlaces() {
-    if (widget.columns > 1 || _placeHeight.length == 2) return;
-    for (final leading in const [false, true]) {
-      if (_placeHeight.containsKey(leading)) continue;
+    final heights = _sizes?.loaded;
+    if (widget.columns > 1 || heights == null || heights.length == 4) return;
+    for (final (leading, track) in const [
+      (false, false),
+      (true, false),
+      (false, true),
+      (true, true),
+    ]) {
+      if (heights.containsKey((leading, track))) continue;
       // The usual one: a long title may wrap. The first also holds titles.
       final seen = <double, int>{};
       for (final row in _built) {
@@ -510,6 +565,10 @@ class _InfiniteListViewState<T> extends State<InfiniteListView<T>> {
         final box = row.context.findRenderObject();
         if (leads == leading &&
             first > 0 &&
+            // The first track of a folder is under a heading, as its first
+            // item is.
+            first != _tracksFrom &&
+            _isTrack(first) == track &&
             _whole(first) &&
             box is RenderBox &&
             box.hasSize) {
@@ -518,7 +577,7 @@ class _InfiniteListViewState<T> extends State<InfiniteListView<T>> {
       }
       if (seen.isEmpty) continue;
       final usual = seen.entries.reduce((a, b) => b.value > a.value ? b : a);
-      setState(() => _placeHeight[leading] = usual.key);
+      setState(() => heights[(leading, track)] = usual.key);
     }
   }
 
@@ -686,6 +745,9 @@ class _InfiniteListViewState<T> extends State<InfiniteListView<T>> {
   int _mappedTotal = -1;
   int _letterRequest = 0;
 
+  /// The last request answered, if only that there are none.
+  int _letterAnswered = 0;
+
   /// Whether reading them again failed: the next chunk to land asks once more.
   bool _lettersStale = false;
 
@@ -712,6 +774,7 @@ class _InfiniteListViewState<T> extends State<InfiniteListView<T>> {
       return;
     }
     if (!mounted || request != _letterRequest) return;
+    _letterAnswered = request;
     final before = _mapped ?? _sections;
     setState(() {
       _mappedTotal = letters?.total ?? -1;
@@ -742,13 +805,8 @@ class _InfiniteListViewState<T> extends State<InfiniteListView<T>> {
       _dryAt != _items.length &&
       _total > _items.length;
 
-  /// Measures rows out of sight, for as long as they are laid out alike.
-  RowExtent _rowExtent = RowExtent();
-
-  /// How tall a loaded row turned out, by whether it leads: its places in a
-  /// list take that height, so that nothing moves as the next ones load.
-  final _placeHeight = <bool, double>{};
-  Object? _rowExtentFor;
+  /// Null until rows are laid out, and for another listing's.
+  _RowSizes? _sizes;
 
   /// Rows kept for [InfiniteListView.rowsDependOn], by row, with the items
   /// they were built from.
@@ -781,14 +839,41 @@ class _InfiniteListViewState<T> extends State<InfiniteListView<T>> {
     _reachedShortChunk = place.ended;
     _initialLoading = false;
     _offset = place.offset;
-    // Opening far down lays out every row above it on the way, only to drop
-    // them: none should ask for its image.
+    // Opening far down may lay out every row above it on the way, only to
+    // drop them: none should ask for its image.
     _controller.deferLoading = place.offset > 0;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _controller.deferLoading = false;
-      if (mounted) widget.onLoaded?.call(_items, false);
+      if (!mounted) return;
+      widget.onLoaded?.call(_items, false);
+      if (_ahead.isNotEmpty) widget.onLoaded?.call(_ahead, true);
     });
-    if (place.refreshKey != widget.refreshKey) _refresh();
+    if (place._sparse case final sparse? when widget.forget != null) {
+      _forgotten.addAll(sparse.forgotten);
+      _ahead = sparse.ahead;
+      _aheadFrom = sparse.aheadFrom;
+      _sizes = sparse.sizes;
+      if (sparse.letters case final letters?) {
+        _mappedTotal = letters.total;
+        _mapped = [
+          for (final (start, label) in letters.runs)
+            AlphabetSection(start, label),
+        ];
+      }
+    }
+    if (place.refreshKey == widget.refreshKey) {
+      if (place._sparse?.lettersStale != false ||
+          _mapped != null && _mappedTotal != _total) {
+        _loadLetters();
+      }
+    } else if (_sparse) {
+      // Around the rows in sight, which are known once they are laid out.
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _refresh();
+      });
+    } else {
+      _refresh();
+    }
     _maybeFillViewport();
   }
 
@@ -850,13 +935,30 @@ class _InfiniteListViewState<T> extends State<InfiniteListView<T>> {
   void _leave() {
     if (_initialLoading || _items.isEmpty) return;
     widget.onLeave?.call(
-      ListPlace(
+      ListPlace._(
         items: List.of(_items),
         total: _total,
         ended: _reachedShortChunk,
         offset: _offset,
         reloadKey: widget.reloadKey,
         refreshKey: widget.refreshKey,
+        sparse: switch (_sizes) {
+          final sizes? when widget.forget != null => _SparsePlace(
+            forgotten: Set.of(_forgotten),
+            ahead: _ahead,
+            aheadFrom: _aheadFrom,
+            letters: switch (_mapped) {
+              null => null,
+              final runs => (
+                total: _mappedTotal,
+                runs: [for (final run in runs) (run.start, run.label)],
+              ),
+            },
+            lettersStale: _letterAnswered != _letterRequest,
+            sizes: sizes,
+          ),
+          _ => null,
+        },
       ),
     );
   }
@@ -896,7 +998,7 @@ class _InfiniteListViewState<T> extends State<InfiniteListView<T>> {
       _sections.clear();
       _kept.clear();
       // Another listing's rows may be of another height.
-      _rowExtentFor = null;
+      _sizes = null;
       _total = -1;
       _wanted = 0;
       _indexRequested = false;
@@ -1280,7 +1382,7 @@ class _InfiniteListViewState<T> extends State<InfiniteListView<T>> {
   /// The run after the letters is long enough to want a thumb of its own.
   bool get _longTail =>
       _alphabetEnded &&
-      (_total >= 0 ? _total : _items.length) - _sections.last.start >=
+      (_total >= 0 ? _total : _items.length) - _runs.last.start >=
           AlphabeticalList.minimumItems;
 
   /// Desktop lists have the platform's own scrollbar; Android's the thumb.
@@ -1375,9 +1477,22 @@ class _InfiniteListViewState<T> extends State<InfiniteListView<T>> {
         ? 1
         : 0;
     final columns = widget.columns.clamp(1, 12);
+    // Rows of places are as tall as those they stand in for.
+    final leaps = widget.itemPlaceholder != null && widget.fullWidth == null;
+    final alike = (
+      columns,
+      widget.rowGap,
+      widget.rowPadding,
+      MediaQuery.textScalerOf(context),
+    );
+    final sizes = _sizes?.alike == alike ? _sizes! : _sizes = _RowSizes(alike);
     final dependsOn = widget.rowsDependOn;
     // A row built for the index carries its hooks, a plain row doesn't.
-    final depends = (dependsOn?.call(_items), _indexed);
+    final depends = (
+      dependsOn?.call(_items),
+      _indexed,
+      _letters == null ? null : _named,
+    );
     if (dependsOn == null || depends != _keptFor) {
       _kept.clear();
       _keptFor = depends;
@@ -1404,7 +1519,8 @@ class _InfiniteListViewState<T> extends State<InfiniteListView<T>> {
     /// The row of places from item [first] on, not loaded or forgotten.
     Widget placeRow(BuildContext context, int first, {bool leading = false}) =>
         columns == 1
-        ? switch (_placeHeight[leading] ?? _placeHeight[false]) {
+        ? switch (sizes.loaded[(leading, _isTrack(first))] ??
+              sizes.loaded[(false, _isTrack(first))]) {
             null => widget.itemPlaceholder!(context),
             // Any gap it has above it is what a leading row goes without.
             final height => SizedBox(
@@ -1516,20 +1632,6 @@ class _InfiniteListViewState<T> extends State<InfiniteListView<T>> {
       return widget.loadMorePlaceholder!;
     }
 
-    // Rows of places are as tall as those they stand in for.
-    final leaps = widget.itemPlaceholder != null && widget.fullWidth == null;
-    final alike = (
-      columns,
-      widget.rowGap,
-      widget.rowPadding,
-      MediaQuery.textScalerOf(context),
-    );
-    if (alike != _rowExtentFor) {
-      _rowExtentFor = alike;
-      _rowExtent = RowExtent();
-      _placeHeight.clear();
-    }
-
     /// Has [row], of items [first] to [end], tell the list it is built.
     Widget tended(int first, int end, bool leading, Widget row) =>
         widget.forget == null
@@ -1566,7 +1668,10 @@ class _InfiniteListViewState<T> extends State<InfiniteListView<T>> {
         hasMore: false,
         headings: widget.alphabetHeadings,
         scrollbar: _hasScrollbar ? _withScrollbar : null,
-        rowExtent: _rowExtent,
+        longTail: _longTail,
+        rowExtent: sizes.letters,
+        tracksExtent: sizes.tracks,
+        rowPlaces: sizes.places,
       );
     }
     if (_indexed) {
@@ -1611,7 +1716,9 @@ class _InfiniteListViewState<T> extends State<InfiniteListView<T>> {
         },
         placesNear: widget.prefetchExtent,
         onPlacesNear: () => _loadMore(math.max(_needed, _items.length + 1)),
-        rowExtent: leaps ? _rowExtent : null,
+        rowExtent: leaps ? sizes.letters : null,
+        tracksExtent: leaps ? sizes.tracks : null,
+        rowPlaces: leaps ? sizes.places : null,
       );
     }
 
@@ -1663,11 +1770,13 @@ class _InfiniteListViewState<T> extends State<InfiniteListView<T>> {
             childCount: itemCount,
           ),
           leaps: leaps,
+          places: sizes.places,
         ),
       );
     }
     return RowsView(
       leaps: leaps,
+      places: sizes.places,
       controller: _controller,
       physics: _physics,
       shrinkWrap: widget.shrinkWrap,

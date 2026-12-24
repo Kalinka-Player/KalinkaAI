@@ -1210,7 +1210,15 @@ class LetterIndex {
   /// The letter is empty for what is listed ahead of the letters.
   final List<({String letter, int offset})> letters;
 
-  const LetterIndex({required this.total, required this.letters});
+  /// Where a folder's own tracks start, after its subfolders; null where
+  /// nothing follows the letters.
+  final int? tracksOffset;
+
+  const LetterIndex({
+    required this.total,
+    required this.letters,
+    this.tracksOffset,
+  });
 
   factory LetterIndex.fromJson(Map<String, dynamic> json) => LetterIndex(
     total: json["total"],
@@ -1218,6 +1226,7 @@ class LetterIndex {
       for (final start in json["letters"])
         (letter: start["letter"], offset: start["offset"]),
     ],
+    tracksOffset: json["tracks_offset"],
   );
 }
 

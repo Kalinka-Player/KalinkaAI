@@ -93,6 +93,8 @@ class AlphabeticalList extends StatefulWidget {
     this.placesNear = 0,
     this.onPlacesNear,
     this.rowExtent,
+    this.tracksExtent,
+    this.rowPlaces,
   });
 
   static const minimumItems = 30;
@@ -143,6 +145,12 @@ class AlphabeticalList extends StatefulWidget {
   /// measured by it rather than laid out. Null lays out each row up to where
   /// the list is, whatever its height.
   final RowExtent? rowExtent;
+
+  /// The same of a folder's own tracks, whose rows are of another height.
+  final RowExtent? tracksExtent;
+
+  /// Where the rows of each section are, for the list to open there again.
+  final RowPlaces? rowPlaces;
 
   @override
   State<AlphabeticalList> createState() => _AlphabeticalListState();
@@ -605,7 +613,10 @@ class _AlphabeticalListState extends State<AlphabeticalList>
           // before it and as a refresh finds it starting elsewhere.
           key: widget.rowExtent == null ? null : ValueKey((section.label, nth)),
           leaps: widget.rowExtent != null,
-          extent: widget.rowExtent,
+          extent: section.label == AlphabetSection.tracks
+              ? widget.tracksExtent ?? widget.rowExtent
+              : widget.rowExtent,
+          places: widget.rowPlaces,
           remeasured: true,
           delegate: SliverChildBuilderDelegate((context, row) {
             final first = (from + row) * columns;

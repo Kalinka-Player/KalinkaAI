@@ -29,7 +29,8 @@ String? _folderInitial(BrowseItem item) =>
     : AlphabetSection.tracks;
 
 /// The runs a server's [index] names, as the app shows them: the digits as
-/// one, and what is listed ahead of the letters under none.
+/// one, what is listed ahead of the letters under none, and a folder's tracks
+/// after them.
 List<(int, String?)> letterRuns(LetterIndex index) {
   final runs = <(int, String?)>[];
   for (final (:letter, :offset) in index.letters) {
@@ -39,6 +40,9 @@ List<(int, String?)> letterRuns(LetterIndex index) {
         ? '#'
         : letter;
     if (runs.isEmpty || runs.last.$2 != label) runs.add((offset, label));
+  }
+  if (index.tracksOffset case final tracks?) {
+    runs.add((tracks, AlphabetSection.tracks));
   }
   return runs;
 }
