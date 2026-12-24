@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:kalinka/widgets/alphabetical_list.dart';
 import 'package:kalinka/widgets/infinite_list_view.dart';
 import 'package:kalinka/widgets/keyboard/keyboard_activation.dart';
 
@@ -740,7 +741,7 @@ void main() {
 
   group('loading in place holds together when', () {
     late List<(int, int)> asked;
-    late int available, total, revision, reload;
+    late int available, total, revision, reload, places;
     late double Function(int) height;
     late Future<LetterStarts?> Function()? letters;
     late bool Function(int offset) fail;
@@ -761,7 +762,7 @@ void main() {
     setUp(() {
       asked = [];
       available = total = 5200;
-      revision = reload = 0;
+      revision = reload = places = 0;
       height = (_) => 50;
       letters = () async => starts();
       fail = (_) => false;
@@ -792,8 +793,10 @@ void main() {
                   : null,
               fetchLetters: letters,
               forget: (i) => i,
-              itemPlaceholder: (_) =>
-                  const SizedBox(height: 50, child: Text('place')),
+              itemPlaceholder: (_) {
+                places++;
+                return const SizedBox(height: 50, child: Text('place'));
+              },
               fetchChunk: (offset, limit) async {
                 asked.add((offset, limit));
                 final failing = fail(offset);
@@ -831,6 +834,23 @@ void main() {
           .state<ScrollableState>(find.byType(Scrollable).first)
           .position;
     }
+
+    testWidgets('one row after the letters is measured only once', (
+      tester,
+    ) async {
+      available = total = 5201;
+      letters = () async => (
+        total: 5201,
+        runs: [...starts().runs, (5200, AlphabetSection.tracks)],
+      );
+      final p = await pump(tester);
+      places = 0;
+      for (var i = 0; i < 5; i++) {
+        await pump(tester, settle: false);
+      }
+      expect(places, 0);
+      expect(p.maxScrollExtent, greaterThan(5200 * 50));
+    });
 
     testWidgets('a refresh whose letters fail keeps those it had', (
       tester,

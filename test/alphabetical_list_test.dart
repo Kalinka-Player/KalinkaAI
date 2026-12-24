@@ -654,33 +654,33 @@ void main() {
       expect(dividers, findsWidgets);
       expect(tester.getTopRight(dividers.last).dx, edge - 16);
       expect(_railShown(tester), 0);
-      expect(_railSlot('D').hitTestable(), findsNothing);
+      expect(_railSlot('E').hitTestable(), findsNothing);
 
       await tester.drag(scroll, const Offset(0, -60));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 200));
       expect(_railShown(tester), 1);
-      await tester.tap(_railSlot('D'), kind: PointerDeviceKind.mouse);
+      await tester.tap(_railSlot('E'), kind: PointerDeviceKind.mouse);
       await tester.pumpAndSettle();
-      expect(_selectedLetter(tester), 'D');
-      expect(_railFont(tester, 'D'), 22);
+      expect(_selectedLetter(tester), 'E');
+      expect(_railFont(tester, 'E'), 22);
       expect(tester.getTopRight(rail).dx, edge);
       expect(tester.getTopRight(row).dx, edge - 16);
       await captureForReview(tester, capture, '$catalog-list');
       await _unzoom(tester);
-      expect(_railFont(tester, 'D'), 13);
-      expect(_selectedLetter(tester), 'D');
+      expect(_railFont(tester, 'E'), 13);
+      expect(_selectedLetter(tester), 'E');
       await captureForReview(tester, capture, '$catalog-list-compact');
       final finger = await tester.startGesture(
-        tester.getCenter(_railSlot('E')),
+        tester.getCenter(_railSlot('F')),
       );
       await tester.pumpAndSettle();
-      expect(_selectedLetter(tester), 'E');
+      expect(_selectedLetter(tester), 'F');
       expect(_bubble, findsOneWidget);
       await finger.up();
       await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
       await tester.pumpAndSettle();
-      expect(_selectedLetter(tester), 'F');
+      expect(_selectedLetter(tester), 'G');
       expect(tester.getTopRight(row).dx, edge - 16);
     });
   }
@@ -2066,7 +2066,7 @@ void main() {
       expect(
         letterRuns(
           LetterIndex.fromJson({
-            'total': 9,
+            'total': 12,
             'letters': [
               {'letter': '', 'offset': 0},
               {'letter': '1', 'offset': 1},
@@ -2074,9 +2074,16 @@ void main() {
               {'letter': 'A', 'offset': 5},
               {'letter': '\u0416', 'offset': 8},
             ],
+            'tracks_offset': 9,
           }),
         ),
-        [(0, null), (1, '#'), (5, 'A'), (8, '\u0416')],
+        [
+          (0, null),
+          (1, '#'),
+          (5, 'A'),
+          (8, '\u0416'),
+          (9, AlphabetSection.tracks),
+        ],
       );
     });
   });

@@ -689,10 +689,14 @@ class _CatalogPageViewState extends ConsumerState<CatalogPageView> {
       double topInset = 0,
       Size pane = Size.infinite,
     }) {
-      // An album's and a folder's rows vary too much in height, under their
-      // headings, to hold places for.
-      final holdsPlaces = !isAlbum && !page.folderLayout && !previewShelves;
-      final rowShape = gridKind == null || gridKind == BrowseType.track
+      // An album's rows vary too much in height, under their headings, to hold
+      // places for; a drive's folders change as they are read.
+      final holdsPlaces =
+          !isAlbum &&
+          !previewShelves &&
+          (!page.folderLayout || alphabet != null || listing.letterIndex);
+      final rowShape =
+          gridKind == BrowseType.track || gridKind == null && !page.folderLayout
           ? ShimmerRowShape.row
           : ShimmerRowShape.album;
       final rowExtent = grid && gridKind != BrowseType.track
@@ -808,8 +812,8 @@ class _CatalogPageViewState extends ConsumerState<CatalogPageView> {
               ),
           bottom: 8,
         ),
-        // Album and folder headings change as later chunks land.
-        rowsDependOn: isAlbum || page.folderLayout
+        // Album headings change as later chunks land.
+        rowsDependOn: isAlbum
             ? null
             : (loaded) => (
                 trackIdsMemo.source(loaded),
@@ -817,6 +821,13 @@ class _CatalogPageViewState extends ConsumerState<CatalogPageView> {
                 trackIdsMemo.artists(loaded),
                 trackIdsMemo.tracksOnly(loaded),
                 trackIdsMemo.favorites(loaded),
+                page.folderLayout
+                    ? (
+                        trackIdsMemo.foldersIn(loaded, _total),
+                        _total,
+                        trackIdsMemo.folderTagged(loaded, loaded),
+                      )
+                    : null,
               ),
         // No horizontal list padding — the banner bleeds edge to edge; rows and
         // separators carry their own 16px inset instead.
@@ -882,6 +893,17 @@ class _CatalogPageViewState extends ConsumerState<CatalogPageView> {
           if (previewShelves && _discoveryShelves.contains(item)) {
             return SectionShelves(sections: [item], query: query);
           }
+          // A folder's tracks may be loaded without all the folders above
+          // them. Their columns go by both, so as not to change on the way.
+          final apart = page.folderLayout && index >= loaded.length;
+          final run = apart
+              ? InfiniteListView.runAt<BrowseItem>(context, index)
+              : loaded;
+          final memo = apart ? trackIdsMemo.apart(run) : trackIdsMemo;
+          final folders = page.folderLayout
+              ? trackIdsMemo.foldersIn(loaded, _total) ??
+                    InfiniteListView.namedIn<BrowseItem>(context)
+              : null;
           Widget attributed(Widget child) => SourceAttributionScope(
             source:
                 page.isCatalog &&
@@ -955,7 +977,19 @@ class _CatalogPageViewState extends ConsumerState<CatalogPageView> {
               ? SearchTrackRow(
                   item: item,
                   queueContextIds: trackIds.isEmpty ? null : trackIds,
-                  folderTrackNumber: trackIdsMemo.folderNumberAt(index, loaded),
+                  queueBefore: apart && folders != null
+                      ? () => _tracksBetween(
+                          listing.id!,
+                          folders,
+                          index,
+                          query.encoded(capabilities),
+                        )
+                      : null,
+                  folderTrackNumber: trackIdsMemo.folderTagged(loaded, run)
+                      ? item.track!.trackNumber
+                      : folders == null
+                      ? null
+                      : index - folders + 1,
                 )
               : BrowseItemRows.buildRow(
                   item,
@@ -967,7 +1001,7 @@ class _CatalogPageViewState extends ConsumerState<CatalogPageView> {
           final heading = isAlbum
               ? _discHeading(index, loaded, trackIdsMemo.multiDisc(loaded))
               : page.folderLayout
-              ? _groupHeading(index, loaded)
+              ? _groupHeading(item, index, folders)
               : null;
           // An album's numbered rows keep no columns to name; a folder names
           // them under each group's heading, in that group's terms.
@@ -989,11 +1023,11 @@ class _CatalogPageViewState extends ConsumerState<CatalogPageView> {
               : null;
           return attributed(
             RowColumnsListing(
-              details: trackIdsMemo.details(loaded),
-              artists: trackIdsMemo.artists(loaded),
+              details: trackIdsMemo.details(loaded) || memo.details(run),
+              artists: trackIdsMemo.artists(loaded) || memo.artists(run),
               tracks: trackIdsMemo.tracksOnly(loaded),
               hideTrackType: trackIdsMemo.tracksOnly(loaded),
-              favorites: trackIdsMemo.favorites(loaded),
+              favorites: trackIdsMemo.favorites(loaded) || memo.favorites(run),
               formats: !isAlbum || _albumFormat == null,
               child: Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 16),
@@ -1590,20 +1624,43 @@ class _CatalogPageViewState extends ConsumerState<CatalogPageView> {
     );
   }
 
-  /// The heading over the first of a folder's subfolders and over the first
-  /// of its tracks; a folder lists all its subfolders first, so once a track
-  /// has loaded both counts are known.
-  Widget? _groupHeading(int index, List<BrowseItem> loaded) {
-    bool isFolder(BrowseItem item) =>
-        item.browseTypeIn(folder: true) == BrowseType.folder;
-    final folder = isFolder(loaded[index]);
-    if (index > 0 && isFolder(loaded[index - 1]) == folder) return null;
+  /// The tracks of folder [id] listed from [from] up to [to], for one of them
+  /// played without those above it loaded.
+  Future<List<String>> _tracksBetween(
+    String id,
+    int from,
+    int to,
+    String? filter,
+  ) async {
+    final api = ref.read(kalinkaProxyProvider);
+    final ids = <String>[];
+    while (from < to) {
+      final chunk = await api.browse(
+        id,
+        offset: from,
+        limit: math.min(to - from, 500),
+        filter: filter,
+      );
+      if (chunk.items.isEmpty) break;
+      from += chunk.items.length;
+      ids.addAll([
+        for (final item in chunk.items)
+          if (item.track != null) item.id,
+      ]);
+    }
+    return ids;
+  }
 
-    final folders = loaded.takeWhile(isFolder).length;
-    final settled = folders < loaded.length || loaded.length == _total;
+  /// The heading over the first of a folder's subfolders and over the first
+  /// of its tracks; a folder lists all its subfolders first, so both counts
+  /// follow from how many [folders] there are, null while that is not known.
+  Widget? _groupHeading(BrowseItem item, int index, int? folders) {
+    final folder = _isFolder(item);
+    if (index > 0 && index != folders) return null;
+
     final int? count = folder
-        ? (settled ? folders : null)
-        : (_total >= 0 ? _total - folders : null);
+        ? folders
+        : (_total >= 0 && folders != null ? _total - folders : null);
     return Padding(
       padding: EdgeInsets.only(top: index == 0 ? 4 : 18, bottom: 10),
       child: ShelfHeading(title: folder ? 'FOLDERS' : 'TRACKS', count: count),
@@ -1938,6 +1995,9 @@ class _UnderBar {
   }
 }
 
+bool _isFolder(BrowseItem item) =>
+    item.browseTypeIn(folder: true) == BrowseType.folder;
+
 /// What a listing keeps of [item] scrolled far away: what [_TrackIdsMemo]
 /// and the index read of it, without its art, credits and the like.
 BrowseItem _forget(BrowseItem item) {
@@ -1950,7 +2010,12 @@ BrowseItem _forget(BrowseItem item) {
     canEdit: item.canEdit,
     track: track == null
         ? null
-        : Track(id: track.id, title: track.title, duration: track.duration),
+        : Track(
+            id: track.id,
+            title: track.title,
+            duration: track.duration,
+            trackNumber: track.trackNumber,
+          ),
     album: album == null
         ? null
         : Album(
@@ -2113,37 +2178,66 @@ class _TrackIdsMemo {
     return _multiDisc;
   }
 
-  List<int?> _folderNumbers = const [];
-  int _folderForLength = -1;
+  int _folders = 0;
+  int _foldersForLength = -1;
 
-  /// Folder pages only. The tags are shown only when every loaded track has
-  /// one and they rise in listing order; anything else numbers the whole
-  /// folder by position, so the two are never mixed.
-  int? folderNumberAt(int index, List<BrowseItem> loaded) {
-    if (loaded.length != _folderForLength) {
-      _folderForLength = loaded.length;
-      var previous = 0;
-      var tagged = true;
-      for (final item in loaded) {
+  /// How many folders are listed ahead of the tracks, going by those [loaded]
+  /// of [total]; null while there may be more.
+  int? foldersIn(List<BrowseItem> loaded, int total) {
+    if (loaded.length != _foldersForLength) {
+      _foldersForLength = loaded.length;
+      _folders = loaded.takeWhile(_isFolder).length;
+    }
+    return _folders < loaded.length || loaded.length == total ? _folders : null;
+  }
+
+  List<BrowseItem>? _apartRun;
+  late _TrackIdsMemo _apart;
+
+  /// The same of a [run] loaded further down.
+  _TrackIdsMemo apart(List<BrowseItem> run) {
+    if (!identical(run, _apartRun)) {
+      _apartRun = run;
+      _apart = _TrackIdsMemo(keepingFavorites);
+    }
+    return _apart;
+  }
+
+  bool _tagged = true;
+  int _taggedForLength = -1;
+  int _lastTag = 0;
+  bool _runTagged = true;
+  List<BrowseItem>? _taggedRun;
+
+  /// Whether a folder shows its tracks' own numbers: only when every loaded
+  /// track has one and they rise in listing order. Anything else numbers the
+  /// whole folder by position, so the two are never mixed. [run] is where the
+  /// track asked for is, whether among those [loaded] from the top or not.
+  bool folderTagged(List<BrowseItem> loaded, List<BrowseItem> run) {
+    int? lastTag(List<BrowseItem> items, int previous) {
+      for (final item in items) {
         final track = item.track;
         if (track == null) continue;
         final tag = track.trackNumber;
-        if (tag == null || tag <= previous) {
-          tagged = false;
-          break;
-        }
+        if (tag == null || tag <= previous) return null;
         previous = tag;
       }
-      var position = 0;
-      _folderNumbers = [
-        for (final item in loaded)
-          if (item.track == null)
-            null
-          else
-            tagged ? item.track!.trackNumber : ++position,
-      ];
+      return previous;
     }
-    return _folderNumbers[index];
+
+    if (loaded.length != _taggedForLength) {
+      _taggedForLength = loaded.length;
+      _taggedRun = null;
+      final last = lastTag(loaded, 0);
+      _tagged = last != null;
+      _lastTag = last ?? 0;
+    }
+    if (!_tagged || identical(run, loaded)) return _tagged;
+    if (!identical(run, _taggedRun)) {
+      _taggedRun = run;
+      _runTagged = lastTag(run, _lastTag) != null;
+    }
+    return _runTagged;
   }
 }
 

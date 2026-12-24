@@ -9,13 +9,32 @@ class RowExtent {
   double? value;
 }
 
+/// Where the slivers of a list had their rows, by the slivers' keys. Handed to
+/// the list when it is built again, it opens where it was left without laying
+/// out all there is above.
+class RowPlaces {
+  final _of = <Key?, _RowPlace>{};
+}
+
+/// How tall a sliver was when last laid out, the first row it then had, and
+/// what that held for.
+typedef _RowPlace = ({
+  double total,
+  int count,
+  double width,
+  int first,
+  double offset,
+});
+
 /// A [ListView] of a [RowsSliver].
 class RowsView extends ListView {
   final bool leaps;
+  final RowPlaces? places;
 
   RowsView({
     super.key,
     required this.leaps,
+    this.places,
     super.controller,
     super.physics,
     super.shrinkWrap,
@@ -26,7 +45,7 @@ class RowsView extends ListView {
 
   @override
   Widget buildChildLayout(BuildContext context) =>
-      RowsSliver(delegate: childrenDelegate, leaps: leaps);
+      RowsSliver(delegate: childrenDelegate, leaps: leaps, places: places);
 }
 
 /// A [SliverList] for rows of much the same height that, where it [leaps],
@@ -39,6 +58,9 @@ class RowsSliver extends SliverList {
   final bool leaps;
   final RowExtent? extent;
 
+  /// Remembers where its rows are, past its own time.
+  final RowPlaces? places;
+
   /// Measured again whenever its list is rebuilt. A [SliverList] whose count
   /// grows past the rows it has built keeps its old extent until it next
   /// scrolls, and so would misplace all that follows it.
@@ -49,6 +71,7 @@ class RowsSliver extends SliverList {
     required super.delegate,
     required this.leaps,
     this.extent,
+    this.places,
     this.remeasured = false,
   });
 
@@ -56,14 +79,18 @@ class RowsSliver extends SliverList {
   RenderSliverList createRenderObject(BuildContext context) =>
       _RenderRows(childManager: context as SliverMultiBoxAdaptorElement)
         ..leaps = leaps
-        ..extent = extent;
+        ..extent = extent
+        ..places = places
+        ..id = key;
 
   @override
   void updateRenderObject(BuildContext context, RenderSliverList renderObject) {
     super.updateRenderObject(context, renderObject);
     (renderObject as _RenderRows)
       ..leaps = leaps
-      ..extent = extent;
+      ..extent = extent
+      ..places = places
+      ..id = key;
     if (remeasured) renderObject.markNeedsLayout();
   }
 }
@@ -74,42 +101,77 @@ class _RenderRows extends RenderSliverList {
   /// Read only as it is laid out, and what is laid out does not depend on it.
   bool leaps = false;
   RowExtent? extent;
+  RowPlaces? places;
+  Key? id;
 
-  /// How tall it was when last laid out, and what that held for.
-  ({double total, int count, double width, RowExtent by})? _was;
+  /// Used where it was given no [places].
+  final _own = RowPlaces();
+
+  /// How it was last laid out, where that still holds.
+  _RowPlace? get _was {
+    final was = (places ?? _own)._of[id];
+    return was != null &&
+            was.count == childManager.childCount &&
+            was.width == constraints.crossAxisExtent
+        ? was
+        : null;
+  }
+
+  void _keep(double total) {
+    final first = firstChild;
+    (places ?? _own)._of[id] = (
+      total: total,
+      count: childManager.childCount,
+      width: constraints.crossAxisExtent,
+      first: first == null ? 0 : indexOf(first),
+      offset: first == null ? 0 : childScrollOffset(first)!,
+    );
+  }
+
+  /// Starts laying out from the row it had first when last in sight, if that
+  /// is just above where it is taken to now.
+  bool _resume(_RowPlace? was, double target) {
+    if (firstChild != null ||
+        was == null ||
+        was.first == 0 ||
+        was.first >= was.count ||
+        was.offset > target ||
+        target - was.offset > constraints.viewportMainAxisExtent) {
+      return false;
+    }
+    return addInitialChild(index: was.first, layoutOffset: was.offset);
+  }
 
   @override
   void performLayout() {
     if (!leaps) return super.performLayout();
     final extent = this.extent;
+    final target = constraints.scrollOffset + constraints.cacheOrigin;
     if (extent == null) {
-      _leap();
-      return super.performLayout();
+      if (!_resume(_was, target)) _leap();
+      super.performLayout();
+      if (geometry!.scrollOffsetCorrection == null) {
+        _keep(geometry!.scrollExtent);
+      }
+      return;
     }
     final count = childManager.childCount;
-    final width = constraints.crossAxisExtent;
-    final target = constraints.scrollOffset + constraints.cacheOrigin;
     double? taken;
-    var each = extent.value;
+    final was = _was;
+    var each = extent.value ?? (was == null ? null : was.total / count);
     if (each == null &&
         firstChild == null &&
-        target > constraints.viewportMainAxisExtent) {
+        (target > constraints.viewportMainAxisExtent ||
+            constraints.remainingCacheExtent <= 0)) {
       each = _sample(count);
       // The only row of a section is no measure of the others'.
       if (count > 1) extent.value = each;
     }
     if (each != null) {
-      final was = _was;
-      final total =
-          was != null &&
-              was.count == count &&
-              was.width == width &&
-              identical(was.by, extent)
-          ? was.total
-          : each * count;
+      final total = was?.total ?? each * count;
       if (constraints.remainingCacheExtent <= 0 || target >= total) {
         // Kept, so that what it is taken to be does not move what follows it.
-        _was = (total: total, count: count, width: width, by: extent);
+        if (was == null || firstChild != null) _keep(total);
         childManager
           ..didStartLayout()
           ..setDidUnderflow(false);
@@ -121,7 +183,7 @@ class _RenderRows extends RenderSliverList {
       if (firstChild == null) {
         taken = total;
         final index = math.min((target * count / total).floor(), count - 1);
-        if (index > 0) {
+        if (!_resume(was, target) && index > 0) {
           addInitialChild(index: index, layoutOffset: index * total / count);
         }
       } else {
@@ -130,12 +192,7 @@ class _RenderRows extends RenderSliverList {
     }
     super.performLayout();
     if (geometry!.scrollOffsetCorrection != null) return;
-    _was = (
-      total: geometry!.scrollExtent,
-      count: count,
-      width: width,
-      by: extent,
-    );
+    _keep(geometry!.scrollExtent);
     _measure(extent);
     // Come upon from below, its last rows show how tall it is. What follows
     // is in sight, and stays where it was.
