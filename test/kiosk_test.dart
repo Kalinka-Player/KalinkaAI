@@ -379,7 +379,7 @@ void main() {
     expect(find.textContaining('DASH+XML'), findsNothing);
     harness.queue.set(playing('aac'));
     await tester.pump();
-    expect(find.text('Qobuz · AAC 24-bit • 96 kHz'), findsOneWidget);
+    expect(find.text('Qobuz · AAC 96 kHz'), findsOneWidget);
   });
 
   group('launch flag', () {

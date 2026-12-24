@@ -8,14 +8,15 @@ the value, when the edit takes effect and which capability exposes it.
 
 Use [SettingsDestination](../lib/data_model/settings_destination.dart) for labels, order and
 grouping. Match the [workspace availability checks](../lib/widgets/settings_navigation.dart)
-in Overview, navigation and search. A standalone renderer exposes only Audio output and
-its available subpages.
+in Overview, navigation and search. A standalone renderer exposes only Audio output with
+its available subpages, and Audio conversion.
 
 | Destination | What belongs here |
 | --- | --- |
 | Music sources and HiFi control | Source and control plugins respectively. Separate installed entries from available installs. |
 | Playback queue | Queue behaviour when `base_config.queue` has fields. |
 | Audio output | Active renderer, output device, speaker routing, sound processing and volume. Keep All output settings last in the subpages and below Speaker test. It lists every setting for the selected output, including the ones on the main page, with a search by label or key name. |
+| Audio conversion | What the server converts for the selected output. Shown when the output's settings have a `core.transcoder` section. |
 | This display | Local Now Playing appearance, clock, date format and idle behaviour. |
 | General | Streamer details, time zone, updates, diagnostics and remaining server sections. |
 | Network | Requires both a Supervisor API and box status. Gate host name, Wi-Fi and per-interface IP controls independently. |
@@ -93,8 +94,8 @@ sections. Give each control one owner so plugin enable switches and status views
 
 ## Device-specific checks
 
-- **Transcoder.** An output's `core.transcoder` section is a subpage above All output
-  settings. Grey out a field whose `active_when` is not met, going by staged edits, and keep
+- **Audio conversion.** Keep the `core.transcoder` section out of Audio output, All output
+  settings included. Name the output in the top bar. Grey out a field whose `active_when` is not met, going by staged edits, and keep
   its (i) usable.
 - **Audio output.** Keep renderer selection in the
   [dashboard](../lib/widgets/renderer_settings_dashboard.dart). Subpages show the renderer

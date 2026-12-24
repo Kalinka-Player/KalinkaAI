@@ -25,6 +25,12 @@ enum SettingsDestination {
     'Listening',
     'Renderer, speakers and Room EQ',
   ),
+  conversion(
+    'Audio conversion',
+    Icons.sync_alt_rounded,
+    'Listening',
+    'Format, sample rate and DSD',
+  ),
   devices(
     'HiFi control',
     Icons.speaker_group_outlined,
@@ -77,6 +83,9 @@ enum SettingsDestination {
   const SettingsDestination(this.title, this.icon, this.group, this.detail);
   final String title, group, detail;
   final IconData icon;
+
+  /// Edited in the settings of the selected output.
+  bool get ofRenderer => this == output || this == conversion;
 }
 
 /// A destination in the normal Settings UI. The optional anchor

@@ -6,7 +6,8 @@ import '../providers/bit_perfect_provider.dart';
 import '../theme/app_theme.dart';
 import 'dsp_readout.dart';
 
-/// Output clipping takes priority over the bit-perfect badge beside the format.
+/// What is to be said of the format it stands beside: that the server
+/// transcodes the track, and either output clipping or bit-perfect playback.
 class PlaybackFormatBadge extends ConsumerWidget {
   final double scale;
 
@@ -21,9 +22,21 @@ class PlaybackFormatBadge extends ConsumerWidget {
     final clipping = ref.watch(
       playbackEventsProvider.select((events) => clippedSamples(events) > 0),
     );
-    if (!clipping && !ref.watch(bitPerfectProvider)) {
-      return const SizedBox.shrink();
-    }
+    final transcoded = ref.watch(
+      playerStateProvider.select((s) => s.transcoded != null),
+    );
+    final marked = clipping || ref.watch(bitPerfectProvider);
+    if (!marked && !transcoded) return const SizedBox.shrink();
+    final around = margin ?? EdgeInsets.only(left: 6 * scale);
+    final mark = Tooltip(
+      message: 'Transcoded by the server',
+      child: Icon(
+        Icons.swap_horiz_rounded,
+        size: 14 * scale,
+        color: KalinkaColors.textSecondary,
+      ),
+    );
+    if (!marked) return Padding(padding: around, child: mark);
     final color = clipping
         ? KalinkaColors.statusError
         : KalinkaColors.statusOnline;
@@ -37,7 +50,6 @@ class PlaybackFormatBadge extends ConsumerWidget {
       label: label,
       excludeSemantics: true,
       child: Container(
-        margin: margin ?? EdgeInsets.only(left: 6 * scale),
         padding: EdgeInsets.symmetric(
           horizontal: 5 * scale,
           vertical: 2 * scale,
@@ -58,8 +70,21 @@ class PlaybackFormatBadge extends ConsumerWidget {
         ),
       ),
     );
-    return clipping
-        ? Tooltip(message: label, excludeFromSemantics: true, child: badge)
-        : badge;
+    return Padding(
+      padding: around,
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          if (transcoded) ...[mark, SizedBox(width: 4 * scale)],
+          clipping
+              ? Tooltip(
+                  message: label,
+                  excludeFromSemantics: true,
+                  child: badge,
+                )
+              : badge,
+        ],
+      ),
+    );
   }
 }

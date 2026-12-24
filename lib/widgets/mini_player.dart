@@ -918,14 +918,10 @@ class _AlbumDetails extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final format = ref.watch(
-      playerStateProvider.select(
-        (s) => [
-          audioFormatLabel(s.mimeType, audioCodec: s.audioCodec),
-          audioQualityLabel(s.audioInfo),
-        ].where((part) => part.isNotEmpty).join(' '),
-      ),
+    final (:codec, :quality) = ref.watch(
+      playerStateProvider.select(playingFormat),
     );
+    final format = streamAttribution(null, codec, quality);
     final album = track.album;
     final albumLine = album == null || album.title.isEmpty
         ? null

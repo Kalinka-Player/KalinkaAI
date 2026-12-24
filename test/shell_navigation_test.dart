@@ -190,6 +190,30 @@ class _RendererApi extends _Api {
       });
 }
 
+class _ConvertingApi extends _RendererApi {
+  @override
+  Future<RendererConfigSnapshot> getRendererConfig(String rendererId) async =>
+      RendererConfigSnapshot.fromJson({
+        'sections': [
+          {
+            'path': 'core.transcoder',
+            'title': 'Audio conversion',
+            'fields': [
+              {
+                'path': 'core.transcoder.mode',
+                'title': 'Convert tracks',
+                'type': 'enum',
+                'value': 'automatic',
+                'options': [
+                  {'value': 'automatic', 'label': 'Automatic'},
+                ],
+              },
+            ],
+          },
+        ],
+      });
+}
+
 class _SearchRendererApi extends _RendererApi {
   int configReads = 0;
 
@@ -1799,6 +1823,38 @@ void main() {
         await tester.tap(output.hitTestable());
         await tester.pumpAndSettle();
         expect(findTooltip('Output settings').hitTestable(), findsOneWidget);
+      },
+    );
+  }
+
+  for (final size in const [Size(390, 844), Size(1440, 900)]) {
+    testWidgets(
+      'Settings opens audio conversion directly, and Back returns, at ${size.width}',
+      (tester) async {
+        final container = await _pump(
+          tester,
+          api: _ConvertingApi(),
+          size: size,
+        );
+        container.read(settingsOverviewRequestProvider.notifier).open();
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Audio conversion').hitTestable().first);
+        await tester.pumpAndSettle();
+        final page = find.byType(RendererSettingsScreen);
+        expect(
+          find.descendant(of: page, matching: find.text('Convert tracks')),
+          findsOneWidget,
+        );
+        await tester.tap(
+          find
+              .descendant(
+                of: page,
+                matching: find.byKey(const ValueKey('settings-back')),
+              )
+              .hitTestable(),
+        );
+        await tester.pumpAndSettle();
+        expect(page, findsNothing);
       },
     );
   }

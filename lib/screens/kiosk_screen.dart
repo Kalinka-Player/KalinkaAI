@@ -838,18 +838,11 @@ KioskTrackLines _trackLines(WidgetRef ref, _TrackView track) {
 
 /// `Qobuz · FLAC 24-bit • 96 kHz`, or null before anything is known.
 String? _stream(WidgetRef ref, String? sourceId) {
-  final stream = ref.watch(
-    playerStateProvider.select(
-      (s) => (
-        mime: audioFormatLabel(s.mimeType, audioCodec: s.audioCodec),
-        quality: audioQualityLabel(s.audioInfo),
-      ),
-    ),
-  );
+  final format = ref.watch(playerStateProvider.select(playingFormat));
   final sourceTitle = sourceId == null
       ? null
       : ref.watch(sourceDisplayInfoProvider.select((m) => m[sourceId]?.title));
-  final line = streamAttribution(sourceTitle, stream.mime, stream.quality);
+  final line = streamAttribution(sourceTitle, format.codec, format.quality);
   return line.isEmpty ? null : line;
 }
 

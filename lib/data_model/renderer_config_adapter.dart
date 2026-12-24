@@ -189,6 +189,7 @@ FieldSpec _toFieldSpec(RendererConfigField field) {
     },
     constraints: _constraintsFor(field),
     activeWhen: field.activeWhen,
+    heading: field.heading,
   );
 }
 

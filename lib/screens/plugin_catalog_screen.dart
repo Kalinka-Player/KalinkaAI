@@ -111,7 +111,7 @@ class PluginCatalogScreenState extends ConsumerState<PluginCatalogScreen> {
         ref.read(upgradeProvider).isUpgrading) {
       return;
     }
-    if (destination == SettingsDestination.output) {
+    if (destination.ofRenderer) {
       final active = ref.read(rendererListProvider).active;
       if (active == null || !active.isConnected || !active.compatible) {
         showRendererPicker(context, ref, openSettingsOnSelect: true);
@@ -122,6 +122,7 @@ class PluginCatalogScreenState extends ConsumerState<PluginCatalogScreen> {
               active.rendererId,
               active.friendlyName,
               fromSettings: true,
+              destination: destination,
               searchResult: result,
             );
       }

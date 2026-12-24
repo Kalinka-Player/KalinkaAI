@@ -41,9 +41,9 @@ String _channels(int n) => switch (n) {
   _ => '',
 };
 
-String _pcm(int hz, int bits, int channels) => _details([
+String _pcm(int hz, int bits, int channels, String format) => _details([
   if (hz > 0) '${_rate(hz, 1000)} kHz',
-  if (bits > 0) '$bits-bit',
+  if (bits > 0) bitDepthLabel(bits, format),
   _channels(channels),
 ]);
 
@@ -89,7 +89,7 @@ List<SignalStage> signalStages(
   }
   final audio = state.audioInfo;
   final out = audio?.output;
-  final codec = audioFormatLabel(state.mimeType, audioCodec: state.audioCodec);
+  final (:codec, :quality) = originalFormat(state);
   final dsd = audio?.sampleFormat == 'DSD';
   final outputFormat = out?.sampleFormat ?? '';
   final native = outputFormat.startsWith('DSD_');
@@ -100,15 +100,31 @@ List<SignalStage> signalStages(
   final level = software && volume.maxVolume > 0
       ? '${volume.currentVolume} / ${volume.maxVolume}'
       : '';
+  // What the output gets: from the transcoder, whose steps end by encoding it.
+  final sent = state.transcoded;
+  final decodedRate = audio?.sampleRate ?? 0;
+  // A browser playing a file itself does not state what it decodes.
+  final unstated =
+      audio != null && decodedRate == 0 && !codec.startsWith('DSD');
+  final sentRate =
+      sent?.sampleRate ?? (unstated ? originalRate(state) : decodedRate);
+  final sentPcm = sent != null || unstated || _isPcm(audio?.sampleFormat ?? '');
+  final ownSteps = sent == null
+      ? steps
+      : steps?.skip(steps.lastIndexWhere((s) => s.kind == 'encode') + 1);
   // A step of any other kind may resample, and the renderer then says so.
   final stepsMayResample =
-      steps != null &&
-      steps.any((step) => !_rateKeepingSteps.contains(step.kind));
+      ownSteps?.any((step) => !_rateKeepingSteps.contains(step.kind)) ?? false;
   final decoded = audio == null
       ? ''
       : dsd
       ? _details([_dsdRate(audio.sampleRate), _channels(audio.channels)])
-      : _pcm(audio.sampleRate, audio.bitsPerSample, audio.channels);
+      : _pcm(
+          audio.sampleRate,
+          audio.bitsPerSample,
+          audio.channels,
+          audio.sampleFormat,
+        );
   final access = switch (out?.access) {
     DeviceAccess.exclusive => 'Exclusive access',
     DeviceAccess.shared => 'Shared access',
@@ -117,11 +133,11 @@ List<SignalStage> signalStages(
   final destination = _details([
     ?renderer,
     if (out != null && !native && !dop)
-      _pcm(out.sampleRate, out.bitsPerSample, out.channels),
+      _pcm(out.sampleRate, out.bitsPerSample, out.channels, outputFormat),
     access,
     if (bitPerfect) 'Bit-perfect',
   ]);
-  final origin = _details([?source, codec]);
+  final origin = _details([?source, streamAttribution(null, codec, quality)]);
   return [
     if (origin.isNotEmpty)
       (
@@ -198,23 +214,26 @@ List<SignalStage> signalStages(
       (
         kind: 'dsd_to_pcm',
         label: 'DSD to PCM',
-        detail: _pcm(out.sampleRate, out.bitsPerSample, out.channels),
+        detail: _pcm(
+          out.sampleRate,
+          out.bitsPerSample,
+          out.channels,
+          outputFormat,
+        ),
         icon: Icons.tune,
         bitPerfect: false,
       ),
     if (!stepsMayResample &&
-        audio != null &&
-        _isPcm(audio.sampleFormat) &&
+        sentPcm &&
         out != null &&
         pcmOutput &&
-        audio.sampleRate > 0 &&
+        sentRate > 0 &&
         out.sampleRate > 0 &&
-        audio.sampleRate != out.sampleRate)
+        sentRate != out.sampleRate)
       (
         kind: 'sample_rate_change',
         label: 'Sample rate change',
-        detail:
-            '${_rate(audio.sampleRate, 1000)} → ${_rate(out.sampleRate, 1000)} kHz',
+        detail: '${_rate(sentRate, 1000)} → ${_rate(out.sampleRate, 1000)} kHz',
         icon: Icons.tune,
         bitPerfect: false,
       ),

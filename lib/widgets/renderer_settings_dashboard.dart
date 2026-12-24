@@ -42,6 +42,7 @@ class RendererSettingsDashboard extends ConsumerStatefulWidget {
   final Set<String> roomEqFields;
   final RendererDashboardSections sections;
   final ValueChanged<String> onSection;
+  final VoidCallback onConversion;
   final ValueChanged<RoomEqSection?> onRoomEq;
   final ValueChanged<String> onExpertField;
   final Widget? expertLink;
@@ -55,6 +56,7 @@ class RendererSettingsDashboard extends ConsumerStatefulWidget {
     required this.rendererId,
     required this.rendererName,
     required this.onSection,
+    required this.onConversion,
     required this.roomEqFields,
     required this.sections,
     required this.firPath,
@@ -66,11 +68,6 @@ class RendererSettingsDashboard extends ConsumerStatefulWidget {
     this.error,
   });
 
-  String? optionLabel(String path) => state.options[path]
-      ?.where((o) => o.value == state.values[path]?.toString())
-      .firstOrNull
-      ?.label;
-
   @override
   ConsumerState<RendererSettingsDashboard> createState() =>
       _RendererSettingsDashboardState();
@@ -80,7 +77,6 @@ class _RendererSettingsDashboardState
     extends ConsumerState<RendererSettingsDashboard> {
   final _targets = <String, GlobalKey<SettingsJumpTargetState>>{};
 
-  static const _transcoderSection = 'core.transcoder';
   static const _dsdConversionStages = {'dsd_to_pcm', 'dsd_gain'};
 
   static const _stageFields = <String, List<String>>{
@@ -161,8 +157,8 @@ class _RendererSettingsDashboardState
         );
       }
       if (_dsdConversionStages.contains(kind) &&
-          state.values['$_transcoderSection.mode'] == 'enabled') {
-        return () => widget.onSection(_transcoderSection);
+          state.values['core.transcoder.mode'] == 'enabled') {
+        return widget.onConversion;
       }
       final section = switch (kind) {
         'peq'
@@ -201,18 +197,19 @@ class _RendererSettingsDashboardState
       if (subwoofer.isNotEmpty)
         const SpeakerRoutingLink(key: ValueKey(RendererConfigField.speakerMap)),
     ];
-    return _DashboardLayout(
+    return OutputSettingsLayout(
+      scrollKey: const PageStorageKey('renderer-index'),
       renderer: info,
       configuredOutput:
-          widget.optionLabel('output.device') ??
-          widget.optionLabel('output.driver'),
+          widget.state.optionLabel('output.device') ??
+          widget.state.optionLabel('output.driver'),
       shortcutFor: shortcutFor,
       error: widget.error,
       identity: RendererSettingsPicker(
         info: info,
         name: widget.rendererName,
         device: info?.audioBackend.isNotEmpty == true
-            ? widget.optionLabel('output.device')
+            ? widget.state.optionLabel('output.device')
             : null,
         onRename: nameField == null
             ? null
@@ -228,9 +225,9 @@ class _RendererSettingsDashboardState
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           if (audioRows.isNotEmpty)
-            _Group(title: 'Device & speakers', rows: audioRows),
+            SettingsGroup(title: 'Device & speakers', rows: audioRows),
           if (roomEqFields.isNotEmpty || processing.isNotEmpty)
-            _Group(
+            SettingsGroup(
               title: 'Sound processing',
               rows: [
                 ...processing.map(field),
@@ -254,7 +251,7 @@ class _RendererSettingsDashboardState
                           _ => 'Parametric EQ',
                         },
                       if (!direct && hasFir)
-                        switch (widget.optionLabel(firPath)) {
+                        switch (widget.state.optionLabel(firPath)) {
                           final name? => 'FIR · $name',
                           null => 'FIR convolution',
                         },
@@ -264,16 +261,16 @@ class _RendererSettingsDashboardState
               ],
             ),
           if (available['dsd'] case final dsd? when dsd.isNotEmpty)
-            _Group(title: 'DSD', rows: dsd.map(field).toList()),
+            SettingsGroup(title: 'DSD', rows: dsd.map(field).toList()),
           if (volume.isNotEmpty)
-            _Group(title: 'Volume', rows: volume.map(field).toList()),
+            SettingsGroup(title: 'Volume', rows: volume.map(field).toList()),
           if (connected.isNotEmpty)
-            _Group(
+            SettingsGroup(
               title: 'Connected device',
               rows: connected.map(field).toList(),
             ),
           if (extra.isNotEmpty)
-            _Group(
+            SettingsGroup(
               title: 'Renderer settings',
               rows: [
                 for (final s in extra)
@@ -287,7 +284,7 @@ class _RendererSettingsDashboardState
                   ),
               ],
             ),
-          _Group(
+          SettingsGroup(
             title: 'Tools',
             rows: [
               SettingsRow(
@@ -470,43 +467,53 @@ class RendererSettingsPicker extends ConsumerWidget {
 
 const _headingPadding = EdgeInsets.only(top: 20, bottom: 12);
 
-class _Group extends StatelessWidget {
-  final String title;
+/// A titled card of rows in an [OutputSettingsLayout].
+class SettingsGroup extends StatelessWidget {
+  final String? title;
   final List<Widget> rows;
-  const _Group({required this.title, required this.rows});
+  const SettingsGroup({super.key, this.title, required this.rows});
 
   @override
   Widget build(BuildContext context) => Column(
     crossAxisAlignment: CrossAxisAlignment.stretch,
     children: [
-      Padding(
-        padding: _headingPadding,
-        child: Semantics(
-          header: true,
-          child: SettingsSearchAnchor.heading(
-            title,
-            child: Text(title, style: KalinkaTextStyles.settingsHeading),
+      if (title case final title?)
+        Padding(
+          padding: _headingPadding,
+          child: Semantics(
+            header: true,
+            child: SettingsSearchAnchor.heading(
+              title,
+              child: Text(title, style: KalinkaTextStyles.settingsHeading),
+            ),
           ),
-        ),
-      ),
+        )
+      else
+        SizedBox(height: _headingPadding.top),
       SettingsCard(gutter: 0, children: rows),
     ],
   );
 }
 
-class _DashboardLayout extends ConsumerWidget {
+/// An output's settings with its signal path, beside them where there is room.
+class OutputSettingsLayout extends ConsumerWidget {
+  /// Keeps the scroll position.
+  final PageStorageKey<String> scrollKey;
   final RendererInfo? renderer;
   final String? configuredOutput;
   final Widget? error;
   final VoidCallback? Function(String kind) shortcutFor;
-  final Widget identity, settings;
+  final Widget? identity;
+  final Widget settings;
 
-  const _DashboardLayout({
+  const OutputSettingsLayout({
+    super.key,
+    required this.scrollKey,
     required this.renderer,
     required this.configuredOutput,
     required this.shortcutFor,
-    required this.error,
-    required this.identity,
+    this.error,
+    this.identity,
     required this.settings,
   });
 
@@ -624,20 +631,21 @@ class _DashboardLayout extends ConsumerWidget {
             ? null
             : SliverToBoxAdapter(child: _OutputColumns(children: columns));
         return CustomScrollView(
-          key: const PageStorageKey('renderer-index'),
+          key: scrollKey,
           slivers: [
             SliverToBoxAdapter(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
                   ?error,
-                  Padding(
-                    padding: EdgeInsets.only(
-                      top: 4,
-                      right: showRail ? rail + gap : 0,
+                  if (identity != null)
+                    Padding(
+                      padding: EdgeInsets.only(
+                        top: 4,
+                        right: showRail ? rail + gap : 0,
+                      ),
+                      child: identity,
                     ),
-                    child: identity,
-                  ),
                   if (stages.isNotEmpty && !showRail)
                     Padding(
                       padding: EdgeInsets.fromLTRB(inset, 4, inset, 0),

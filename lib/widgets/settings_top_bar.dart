@@ -431,8 +431,9 @@ class _WorkspaceBar extends StatelessWidget {
                         padding: inset,
                         child: _PendingRoom.summary(context, pending),
                       ),
-                    if (nav.current == SettingsDestination.output &&
-                        nav.activeSubpage != null &&
+                    if ((nav.current == SettingsDestination.conversion ||
+                            nav.current == SettingsDestination.output &&
+                                nav.activeSubpage != null) &&
                         nav.rendererId != null &&
                         renderer != null)
                       Padding(

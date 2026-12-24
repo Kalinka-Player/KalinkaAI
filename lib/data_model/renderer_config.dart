@@ -215,6 +215,9 @@ class RendererConfigField {
   final RendererFieldWidget widget;
   final ActiveWhen? activeWhen;
 
+  /// Starts a group of settings under this title.
+  final String? heading;
+
   const RendererConfigField({
     required this.path,
     required this.title,
@@ -234,6 +237,7 @@ class RendererConfigField {
     this.unit = '',
     this.widget = RendererFieldWidget.unspecified,
     this.activeWhen,
+    this.heading,
   });
 
   factory RendererConfigField.fromJson(Map<String, dynamic> j) =>
@@ -261,6 +265,7 @@ class RendererConfigField {
         unit: (j['unit'] ?? '') as String,
         widget: RendererFieldWidget.fromName(j['widget'] as String?),
         activeWhen: ActiveWhen.fromJson(j['active_when']),
+        heading: j['heading'] as String?,
       );
 }
 

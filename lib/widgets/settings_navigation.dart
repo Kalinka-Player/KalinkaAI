@@ -8,7 +8,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../data_model/settings_destination.dart';
 import '../providers/box_control_provider.dart';
 import '../providers/plugin_issues_provider.dart';
+import '../providers/renderer_preview_provider.dart';
 import '../providers/renderer_provider.dart';
+import '../providers/renderer_settings_provider.dart';
 import '../providers/server_info_provider.dart';
 import '../providers/settings_provider.dart';
 import '../providers/settings_updates_provider.dart';
@@ -79,6 +81,22 @@ class SettingsWorkspace extends ConsumerWidget {
   final bool rendererOnly;
   final String? rendererName;
 
+  /// Whether the server converts tracks for the output these settings show.
+  bool _converts(WidgetRef ref) {
+    final id = rendererId ?? ref.watch(configurableRendererProvider);
+    if (id == null) return false;
+    final preview = rendererPreviewProvider(id);
+    if (rendererId != null) {
+      final editor = ref.watch(rendererSettingsProvider(id));
+      if (editor.loaded) return editor.conversion != null;
+      // Settings underneath may have read it already.
+      if (!ref.read(preview.exists)) {
+        return current == SettingsDestination.conversion;
+      }
+    }
+    return ref.watch(preview).value?.conversion != null;
+  }
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final update = rendererOnly
@@ -91,6 +109,7 @@ class SettingsWorkspace extends ConsumerWidget {
         ? null
         : ref.watch(configurationSectionsProvider);
     bool available(SettingsDestination item) {
+      if (item == SettingsDestination.conversion) return _converts(ref);
       if (sections == null) return item == SettingsDestination.output;
       return switch (item) {
         SettingsDestination.queue => sections.queue.isNotEmpty,
@@ -166,7 +185,7 @@ class SettingsNavigation extends InheritedWidget {
   bool shortLayout(BuildContext context) =>
       wide && MediaQuery.sizeOf(context).height <= 620;
 
-  // Standalone output settings have just Audio output and its subpages.
+  // Standalone output settings have only the output's own destinations.
   bool get hasServerSettings => entries.contains(SettingsDestination.server);
   SettingsSubpage? get activeSubpage =>
       subpages.where((page) => page.active).firstOrNull;

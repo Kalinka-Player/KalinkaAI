@@ -8,7 +8,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
-import 'package:kalinka/data_model/settings_destination.dart';
 import 'package:kalinka/data_model/data_model.dart'
     show
         RendererInfo,
@@ -30,6 +29,8 @@ import 'package:kalinka/providers/source_modules_provider.dart';
 import 'support/focus.dart';
 
 import 'package:kalinka/widgets/kalinka_back_button.dart';
+import 'package:kalinka/widgets/settings_renderer.dart'
+    show SchemaFieldRenderer;
 import 'package:kalinka/widgets/settings_controls/settings_action_row.dart';
 import 'package:kalinka/widgets/settings_controls/settings_jump_target.dart';
 
@@ -41,6 +42,7 @@ import 'package:kalinka/providers/connection_state_provider.dart';
 import 'package:kalinka/providers/demo_mode.dart';
 import 'package:kalinka/providers/kalinka_player_api_provider.dart';
 import 'package:kalinka/providers/renderer_provider.dart';
+import 'package:kalinka/providers/renderer_preview_provider.dart';
 import 'package:kalinka/providers/renderer_settings_provider.dart';
 import 'package:kalinka/screens/renderer_settings_screen.dart';
 import 'package:kalinka/theme/app_theme.dart';
@@ -502,6 +504,23 @@ void main() {
       expect(state.expertFields, hasLength(7), reason: 'both tiers, flat');
       expect(state.values['output.volume_mode'], 'auto');
       expect(state.hasPendingChanges, isFalse);
+    });
+
+    test('saving has a preview of the output read again', () async {
+      final api = _FakeApi();
+      final container = makeContainer(api);
+      final preview = rendererPreviewProvider(rendererId);
+      container.listen(preview, (_, _) {});
+      await container.read(preview.future);
+      final notifier = container.read(
+        rendererSettingsProvider(rendererId).notifier,
+      );
+      await notifier.load();
+      expect(api.loadCalls, 2);
+      notifier.stage('output.volume_mode', 'software');
+      await notifier.save();
+      await container.read(preview.future);
+      expect(api.loadCalls, 4);
     });
 
     test('staging back to the stored value unstages', () async {
@@ -1376,67 +1395,131 @@ void main() {
       await tester.pumpAndSettle();
     }
 
-    testWidgets('the transcoder comes right before All output settings', (
-      tester,
-    ) async {
-      await tester.binding.setSurfaceSize(const Size(1200, 800));
-      addTearDown(() => tester.binding.setSurfaceSize(null));
-      final config = jsonDecode(_configPayload);
+    Map<String, dynamic> convertingConfig(String mode) {
+      final config = jsonDecode(_configPayload) as Map<String, dynamic>;
       (config['sections'] as List).add({
         'path': 'core.transcoder',
-        'title': 'Transcoder',
+        'title': 'Audio conversion',
         'fields': [
           {
             'path': 'core.transcoder.mode',
-            'title': 'Transcoder',
+            'title': 'Convert tracks',
             'type': 'enum',
-            'value': 'automatic',
+            'value': mode,
             'options': [
-              {'value': 'automatic', 'label': 'Automatic'},
+              {'value': mode, 'label': mode},
+            ],
+          },
+          {
+            'path': 'core.transcoder.dsd_filter',
+            'title': 'DSD to PCM filter',
+            'heading': 'DSD',
+            'type': 'enum',
+            'value': 'auto',
+            'options': [
+              {'value': 'auto', 'label': '30 or 50 kHz'},
             ],
           },
         ],
       });
+      return config;
+    }
+
+    testWidgets('audio conversion is a page of its own beside Audio output', (
+      tester,
+    ) async {
+      await tester.binding.setSurfaceSize(const Size(1200, 1600));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      final config = convertingConfig('enabled');
       await tester.pumpWidget(wrap(_FakeApi(payload: jsonEncode(config))));
       await tester.pumpAndSettle();
+      Finder entry(String name) => find.byKey(ValueKey('settings-nav-$name'));
 
-      final pages = tester
-          .widgetList(
-            find.byWidgetPredicate(
-              (w) => switch (w.key) {
-                ValueKey<String>(:final value) => value.startsWith(
-                  'settings-nav-',
-                ),
-                _ => false,
-              },
-            ),
-          )
-          .map((w) => (w.key! as ValueKey<String>).value)
-          .toList();
-      final transcoder = pages.indexOf('settings-nav-renderer-core.transcoder');
-      expect(transcoder, isNonNegative);
-      expect(pages[transcoder + 1], 'settings-nav-${outputExpertPage.id}');
+      expect(
+        tester.getTopLeft(entry('conversion')).dx,
+        tester.getTopLeft(entry('output')).dx,
+      );
+      expect(entry('renderer-core.transcoder'), findsNothing);
+      expect(
+        find.descendant(
+          of: find.byType(RendererSettingsDashboard),
+          matching: find.text('Audio conversion'),
+        ),
+        findsNothing,
+      );
+      await tester.tap(entry('output-expert'));
+      await tester.pumpAndSettle();
+      expect(find.text('DSD to PCM filter'), findsNothing);
+
+      await tester.tap(entry('conversion'));
+      await tester.pumpAndSettle();
+      final bar = find.byType(SettingsTopBar);
+      expect(tester.widget<SettingsTopBar>(bar).title, 'Audio conversion');
+      expect(
+        find.descendant(of: bar, matching: find.text('Living Room')),
+        findsOneWidget,
+      );
+      expect(entry('output-expert'), findsNothing);
+      expect(
+        tester.getTopLeft(find.text('DSD')).dy,
+        inExclusiveRange(
+          tester.getTopLeft(find.text('Convert tracks')).dy,
+          tester.getTopLeft(find.text('DSD to PCM filter')).dy,
+        ),
+      );
+    });
+
+    for (final width in [1000.0, 1300.0, 1700.0]) {
+      testWidgets('both pages share their columns, at $width', (tester) async {
+        await tester.binding.setSurfaceSize(Size(width, 1600));
+        addTearDown(() => tester.binding.setSurfaceSize(null));
+        final config = convertingConfig('enabled');
+        await tester.pumpWidget(wrap(_FakeApi(payload: jsonEncode(config))));
+        await tester.pumpAndSettle();
+        Rect row() => tester.getRect(find.byType(SchemaFieldRenderer).first);
+        final output = row();
+        await tester.tap(find.byKey(const ValueKey('settings-nav-conversion')));
+        await tester.pumpAndSettle();
+        expect(row().left, output.left);
+        expect(row().width, output.width);
+      });
+    }
+
+    testWidgets('a server that does not convert has no such page', (
+      tester,
+    ) async {
+      await tester.binding.setSurfaceSize(const Size(1200, 800));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      await tester.pumpWidget(wrap(_FakeApi()));
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const ValueKey('settings-nav-conversion')),
+        findsNothing,
+      );
+    });
+
+    testWidgets('on a phone, Back leads from conversion to Audio output', (
+      tester,
+    ) async {
+      await tester.binding.setSurfaceSize(const Size(390, 844));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      final config = convertingConfig('enabled');
+      await tester.pumpWidget(wrap(_FakeApi(payload: jsonEncode(config))));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('settings-sections')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('settings-nav-conversion')));
+      await tester.pumpAndSettle();
+      expect(find.text('Convert tracks'), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('settings-back')));
+      await tester.pumpAndSettle();
+      expect(find.byType(RendererSettingsDashboard), findsOneWidget);
     });
 
     testWidgets('a DSD step the transcoder did opens its page', (tester) async {
       await tester.binding.setSurfaceSize(const Size(1200, 800));
       addTearDown(() => tester.binding.setSurfaceSize(null));
-      final config = jsonDecode(_configPayload);
-      (config['sections'] as List).add({
-        'path': 'core.transcoder',
-        'title': 'Transcoder',
-        'fields': [
-          {
-            'path': 'core.transcoder.mode',
-            'title': 'Transcoder',
-            'type': 'enum',
-            'value': 'enabled',
-            'options': [
-              {'value': 'enabled', 'label': 'Enabled'},
-            ],
-          },
-        ],
-      });
+      final config = convertingConfig('enabled');
       final track = homeTrack('kalinka:localfiles:track:1');
       final queue = SettableQueue(
         PlayQueueState(
@@ -1475,7 +1558,10 @@ void main() {
 
       tester.widget<PlaybackChainDiagram>(diagram).shortcutFor('dsd_to_pcm')!();
       await tester.pumpAndSettle();
-      expect(find.widgetWithText(SettingsTopBar, 'Transcoder'), findsOneWidget);
+      expect(
+        find.widgetWithText(SettingsTopBar, 'Audio conversion'),
+        findsOneWidget,
+      );
     });
 
     testWidgets('all output settings stay under Audio output', (tester) async {

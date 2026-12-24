@@ -117,17 +117,103 @@ String streamAttribution(String? source, String mime, String quality) {
   return [source ?? '', format].where((p) => p.isNotEmpty).join(' · ');
 }
 
-/// Resolution of a stream — `24-bit • 96 kHz` — or empty when unknown.
-String audioQualityLabel(AudioInfo? audioInfo) {
-  if (audioInfo == null) return '';
-  final parts = <String>[];
-  if (audioInfo.bitsPerSample > 0) {
-    parts.add('${audioInfo.bitsPerSample}-bit');
+/// A stream's format in two parts: `FLAC` and `24-bit • 96 kHz`, `DSD64` and
+/// `2.8 MHz`, `MP3` and `44.1 kHz`. Both are empty where nothing is known.
+typedef StreamFormat = ({String codec, String quality});
+
+/// What the output is sent for the playing track, transcoded or not.
+StreamFormat playingFormat(PlaybackState state) {
+  if (state.transcoded case final sent?) {
+    return _streamFormat(
+      audioFormatLabel(sent.mimeType, audioCodec: sent.audioCodec),
+      sent.sampleRate,
+      sent.bitsPerSample,
+    );
   }
-  final sampleRate = audioInfo.sampleRate;
-  if (sampleRate > 0) parts.add('${_kilohertz(sampleRate)} kHz');
-  return parts.join(' • ');
+  if (!_isLoaded(state)) return _streamFormat('', 0, 0);
+  final codec = audioFormatLabel(state.mimeType, audioCodec: state.audioCodec);
+  // A browser playing a file itself does not know its figures.
+  final track = _listedAs(codec, state.currentTrack);
+  return _streamFormat(
+    codec.isNotEmpty ? codec : trackCodecLabel(track),
+    _known(state.audioInfo?.sampleRate) ?? track?.sampleRate,
+    _known(state.audioInfo?.bitsPerSample) ?? track?.bitsPerSample,
+  );
 }
+
+/// What the playing track is kept in, before anything is done to it.
+StreamFormat originalFormat(PlaybackState state) {
+  if (!_isLoaded(state)) return _streamFormat('', 0, 0);
+  final (:codec, :hz, :depth) = _kept(state);
+  return _streamFormat(codec, hz, depth);
+}
+
+/// The sample rate the playing track is kept at; zero when unknown.
+int originalRate(PlaybackState state) => _kept(state).hz ?? 0;
+
+/// What the source leaves out is taken from the stream.
+({String codec, int? hz, int? depth}) _kept(PlaybackState state) {
+  final opened = audioFormatLabel(state.mimeType, audioCodec: state.audioCodec);
+  final track = state.currentTrack;
+  final audio = state.audioInfo;
+  final kept = trackCodecLabel(track);
+  if (_plainCodecs.contains(opened)) {
+    final listed = _listedAs(opened, track);
+    return (
+      codec: opened,
+      hz: _known(audio?.sampleRate) ?? listed?.sampleRate,
+      depth: _known(audio?.bitsPerSample) ?? listed?.bitsPerSample,
+    );
+  }
+  return (
+    codec: kept.isNotEmpty ? kept : opened,
+    hz: track?.sampleRate ?? audio?.sampleRate,
+    depth: track?.bitsPerSample ?? audio?.bitsPerSample,
+  );
+}
+
+/// [track], unless its listing is of another codec than was [opened]: it can
+/// predate a change of streaming quality.
+Track? _listedAs(String opened, Track? track) =>
+    !_plainCodecs.contains(opened) || opened == trackCodecLabel(track)
+    ? track
+    : null;
+
+/// Labels that name a codec, not just a container one may be in.
+const _plainCodecs = {'FLAC', 'MP3', 'AAC', 'OPUS'};
+
+/// The codec [track]'s source keeps it in, or empty.
+String trackCodecLabel(Track? track) =>
+    audioFormatLabel(track?.mimeType, audioCodec: track?.audioCodec);
+
+bool _isLoaded(PlaybackState state) =>
+    state.mimeType != null ||
+    state.audioCodec != null ||
+    _known(state.audioInfo?.sampleRate) != null;
+
+/// [figure], unless it is the zero that stands for an unknown one.
+int? _known(int? figure) => figure == 0 ? null : figure;
+
+StreamFormat _streamFormat(String codec, int? hz, int? depth) {
+  final rate = hz ?? 0;
+  final bits = _depth(codec, depth);
+  final dsd = bits == 1 || _dsdCodecs.contains(codec);
+  return (
+    codec: dsd ? _dsdLabel(rate) : codec,
+    quality: [
+      if (bits > 0 && !dsd) '$bits-bit',
+      if (rate > 0) sampleRateLabel(rate),
+    ].join(' • '),
+  );
+}
+
+/// DSD goes by its multiple of the CD's rate.
+String _dsdLabel(int rate) =>
+    rate > 0 && rate % 44100 == 0 ? 'DSD${rate ~/ 44100}' : 'DSD';
+
+/// A sample's depth, `24-bit` or `32-bit float`.
+String bitDepthLabel(int bits, String sampleFormat) =>
+    '$bits-bit${sampleFormat.contains('FLOAT') ? ' float' : ''}';
 
 /// A rate in kHz as it is written: `96`, `44.1`.
 String _kilohertz(int hz) =>
@@ -207,7 +293,7 @@ const _losslessCodecs = {'FLAC', 'ALAC', 'WAV', 'AIFF', 'PCM', 'APE', 'WV'};
 TrackFormatMark? trackFormatMark(Track? track) {
   final detail = trackFormatLabel(track);
   if (track == null || detail.isEmpty) return null;
-  final codec = audioFormatLabel(track.mimeType, audioCodec: track.audioCodec);
+  final codec = trackCodecLabel(track);
   final rate = track.sampleRate ?? 0;
   final bits = _depth(codec, track.bitsPerSample);
   final (label, grade) = _grade(codec, bits, rate);
@@ -250,13 +336,10 @@ int _depth(String codec, int? bits) =>
 
 String _trackFormat(Track? track, {required bool spoken}) {
   if (track == null) return '';
-  final codec = audioFormatLabel(track.mimeType, audioCodec: track.audioCodec);
+  final codec = trackCodecLabel(track);
   final rate = track.sampleRate ?? 0;
   final bits = _depth(codec, track.bitsPerSample);
-  // One bit a sample is DSD, which goes by its multiple of the CD's rate.
-  if (bits == 1 || _dsdCodecs.contains(codec)) {
-    return rate > 0 && rate % 44100 == 0 ? 'DSD${rate ~/ 44100}' : 'DSD';
-  }
+  if (bits == 1 || _dsdCodecs.contains(codec)) return _dsdLabel(rate);
   // Figures with no format to name and no grade to give are no word for a
   // row: a rate alone, or a CD's depth with no rate, says nothing to show.
   if (_grade(codec, bits, rate).$1.isEmpty) return '';

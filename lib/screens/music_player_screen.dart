@@ -1088,6 +1088,7 @@ class _MusicPlayerScreenState extends ConsumerState<MusicPlayerScreen>
       // [_pluginsKey], while switching targets rebuilds rather than reusing
       // the previous renderer's page and its staged edits.
       key: RendererSettingsScreen.keyFor(route),
+      initial: route.destination,
       initialSearch: route.searchResult,
       onNavigate: (dest, {result}) =>
           _openPlugins(slide: false, initial: dest, result: result),
