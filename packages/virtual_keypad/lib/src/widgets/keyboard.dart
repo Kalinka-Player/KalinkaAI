@@ -1355,6 +1355,7 @@ class _VirtualKeypadState extends State<VirtualKeypad> {
           checkPlatformCompatibility: widget.checkEmojiPlatformCompatibility,
           emojiTextStyle: _effectiveEmojiTextStyle,
           locale: _emojiLocale,
+          emojiSet: emoji_picker.getEmojiSetFromAllLocales,
           customSearchIcon: Icon(
             Icons.search,
             size: theme.keyTextSize * 0.85,
