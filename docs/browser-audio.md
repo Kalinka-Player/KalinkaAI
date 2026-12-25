@@ -62,9 +62,14 @@ the time the event reaches the UI. There is no crossfade or silence detection.
 Removing or replacing a queued source cancels its scheduled nodes. A seek
 discards both sets of buffers and starts again at the requested position.
 
-The file worker reads 512 KiB windows. Each track buffers up to eight decoded
-blocks, including blocks already scheduled. A late queue entry, slow decode
-or network stall can still cause an interruption. Any encoder padding left
+The file worker reads 512 KiB pieces and keeps about 30 seconds of the
+undecoded file ahead of the decoder, at most 32 MiB. It sizes this from the
+file's average rate, or from the rate so far for a stream of unknown length. A
+queued track starts reading ahead once the playing one has its 30 seconds. A
+failed read-ahead is tried again while the pieces already held play, except in
+a response that cannot be read in ranges. Each track also buffers up to eight
+decoded blocks, including blocks already scheduled. A late queue entry, slow
+decode or longer network stall can still cause an interruption. Any encoder padding left
 by a decoder will be audible.
 
 ## Testing and rebuilding
@@ -81,7 +86,8 @@ python3 test/web_deb_test.py
 
 The smoke test serves generated WAV files to Chromium on loopback, two of them
 as streams of unknown length. It checks every sample, four contiguous tracks,
-the total frame count and live stream routing. The optional KalinkaPlayer path adds a FLAC file with an unspecified sample count and seven codec
+the total frame count and live stream routing. It also refuses
+every request for one file and checks that playback goes on for 25 seconds. The optional KalinkaPlayer path adds a FLAC file with an unspecified sample count and seven codec
 fixtures from the native renderer tests and checks the server's left, right
 and stereo speaker tests across host name and IP address origins. Set `CHROME_EXECUTABLE` if Chromium
 is outside PATH.
