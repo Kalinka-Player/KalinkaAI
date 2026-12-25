@@ -8,7 +8,9 @@ import 'server_address.dart';
 
 /// Where the server last seen at [host]:[port] is recorded, so it is still
 /// known while that server is down.
-String serverIdAtKey(String host, int port) => 'Kalinka.serverIdAt.$host:$port';
+String serverIdAtKey(String host, int port) => '$_serverIdAtPrefix$host:$port';
+
+const _serverIdAtPrefix = 'Kalinka.serverIdAt.';
 
 /// An address a server was reached or announced at, and when.
 class SavedEndpoint {
@@ -150,6 +152,19 @@ class ServerEndpointStore {
     return endpointsOf(serverId).any((e) => e.address == address)
         ? serverId
         : null;
+  }
+
+  /// Drops [serverId]'s addresses and the record of it at each, so nothing
+  /// is followed to it or kept for it any more.
+  void forget(String serverId) {
+    if (_chosen?.serverId == serverId) _chosen = null;
+    _prefs.remove(keyOf(serverId)).ignore();
+    for (final key in _prefs.getKeys()) {
+      if (key.startsWith(_serverIdAtPrefix) &&
+          _prefs.getString(key) == serverId) {
+        _prefs.remove(key).ignore();
+      }
+    }
   }
 
   /// Takes [address] off every server's addresses but [toServer]'s.

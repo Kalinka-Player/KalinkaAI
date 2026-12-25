@@ -39,10 +39,8 @@ class ConnectionSettings {
 
   ServerAddress get address => (scheme: scheme, host: host, port: port);
 
-  /// The address as the user would type it: `host:port` on a local network,
-  /// the bare host for a server on the default HTTPS port.
-  String get displayAddress =>
-      scheme == 'http' ? '$host:$port' : baseUrl.authority;
+  /// The address as the user would type it.
+  String get displayAddress => displayServerAddress(address);
 
   ConnectionSettings copyWith({
     String? name,

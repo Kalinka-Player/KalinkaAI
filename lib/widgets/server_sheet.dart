@@ -80,7 +80,7 @@ class ServerSheetContent extends ConsumerWidget {
               focusable: true,
               autofocus: autofocus && !hasSettings,
               label: 'Connect to different server',
-              sublabel: 'Scan network for other instances',
+              sublabel: 'Your servers and new ones on this network',
               trailing: const SheetChevron(),
               onTap: () {
                 Navigator.pop(context, ServerSheetAction.openDiscovery);

@@ -297,6 +297,25 @@ void _moveFolderPaths(
   prefs.setString(ServerStorageKey.folderPaths, jsonEncode(paths)).ignore();
 }
 
+/// Removes everything kept for the server at [key]: its pins, catalog
+/// filters, Wi-Fi region and the folders its pages were left on.
+void forgetServerState(SharedPreferences prefs, ServerStorageKey key) {
+  prefs.remove(key.pinnedCatalogs).ignore();
+  prefs.remove(key.catalogFilters).ignore();
+  prefs.remove(key.wifiCountry).ignore();
+  final json = prefs.getString(ServerStorageKey.folderPaths);
+  final prefix = key.folderPath('');
+  if (json == null || !json.contains('"$prefix')) return;
+  final paths = _decodedMap(json);
+  if (paths == null) return;
+  paths.removeWhere((page, _) => page.startsWith(prefix));
+  if (paths.isEmpty) {
+    prefs.remove(ServerStorageKey.folderPaths).ignore();
+  } else {
+    prefs.setString(ServerStorageKey.folderPaths, jsonEncode(paths)).ignore();
+  }
+}
+
 /// The connected server's [ServerStorageKey]. While connected, only this
 /// connection's answer gives one, as another server may have taken the
 /// address. While away, the last server confirmed at the address keeps its

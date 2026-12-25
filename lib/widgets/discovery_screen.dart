@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:material_ui/material_ui.dart';
 
@@ -7,20 +9,29 @@ import '../providers/provisioning_controller.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../providers/connection_settings_provider.dart';
+import '../providers/connection_state_provider.dart';
 import '../providers/demo_mode.dart';
+import '../providers/discovery_probe.dart' show unreachableLatencyMs;
 import '../providers/discovery_provider.dart';
+import '../providers/discovery_types.dart' show DiscoveryNotifier;
+import '../providers/saved_servers.dart';
 import '../providers/server_address.dart';
 import '../providers/server_connect.dart';
 import '../theme/app_theme.dart';
 import 'kalinka_button.dart';
+import 'kalinka_dialog.dart';
 import 'onboarding/onboarding_step_scaffold.dart' show kSetupColumnMaxWidth;
+import 'onboarding/setup_discovery.dart';
+import 'server_rows.dart';
 import 'sonar_animation.dart';
 import 'keyboard/app_keyboard_navigation.dart';
 import 'keyboard/keyboard_activation.dart';
 
-/// Full-screen discovery overlay for finding and connecting to Kalinka servers.
+/// Full-screen overlay for finding and connecting to Kalinka servers.
 ///
-/// Used on first launch (no cancel) and when switching servers (with cancel).
+/// Switching servers lists the servers this app has used at once, and those
+/// announced on the network as they are; first-run setup, with nothing saved
+/// yet, scans first.
 class DiscoveryScreen extends ConsumerStatefulWidget {
   /// Close callback for overlay mode. Null only when embedded in the setup
   /// wizard, where [onConnected] takes over and there is no cancel path.
@@ -37,6 +48,10 @@ class DiscoveryScreen extends ConsumerStatefulWidget {
   /// screen — for embedded use (setup wizard step).
   final VoidCallback? onConnected;
 
+  /// Scans the network before listing what it found, instead of listing the
+  /// servers this app has used.
+  final bool scanFirst;
+
   const DiscoveryScreen({
     super.key,
     this.onClose,
@@ -44,6 +59,7 @@ class DiscoveryScreen extends ConsumerStatefulWidget {
     this.currentServerHost,
     this.persistConnection = true,
     this.onConnected,
+    this.scanFirst = false,
   });
 
   @override
@@ -63,6 +79,17 @@ class _DiscoveryScreenState extends ConsumerState<DiscoveryScreen>
   final _hostController = TextEditingController();
   final _portController = TextEditingController(text: '8000');
 
+  late final DiscoveryNotifier _discovery;
+
+  /// Whether each saved server answered at its saved address, by
+  /// [SavedServer.storageKey]; null while it is being asked.
+  final _answered = <String, bool?>{};
+  final _probeTimers = <Timer>{};
+
+  /// Whether this is the page of saved and announced servers. The web build
+  /// cannot browse, so it keeps the scan.
+  bool get _listsServers => !widget.scanFirst && !kIsWeb;
+
   @override
   void initState() {
     super.initState();
@@ -72,9 +99,11 @@ class _DiscoveryScreenState extends ConsumerState<DiscoveryScreen>
       duration: const Duration(milliseconds: 280),
     )..forward();
 
-    // Start scanning
+    _discovery = ref.read(discoveryProvider.notifier);
+    if (_listsServers) _probeSaved();
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      ref.read(discoveryProvider.notifier).startScan();
+      if (!mounted) return;
+      widget.scanFirst ? _discovery.startScan() : _discovery.browse();
     });
   }
 
@@ -83,7 +112,51 @@ class _DiscoveryScreenState extends ConsumerState<DiscoveryScreen>
     _fadeController.dispose();
     _hostController.dispose();
     _portController.dispose();
+    for (final timer in _probeTimers) {
+      timer.cancel();
+    }
+    // The browse runs only while the page is open. Providers cannot change
+    // while the tree unmounts.
+    if (!widget.scanFirst) Future.microtask(_discovery.stopScan);
     super.dispose();
+  }
+
+  /// Asks each saved server but the one in use whether it is at its saved
+  /// address, giving up after [savedServerProbeTimeout].
+  void _probeSaved() {
+    for (final timer in _probeTimers) {
+      timer.cancel();
+    }
+    _probeTimers.clear();
+    _answered.clear();
+    final probe = ref.read(savedServerProbeProvider);
+    final listing = listServers(
+      saved: ref.read(savedServersProvider),
+      found: const [],
+      current: ref.read(connectionAsSavedProvider),
+    );
+    for (final row in listing.yours) {
+      if (row.current) continue;
+      final server = row.saved;
+      final key = server.storageKey.scope;
+      _answered[key] = null;
+      late final Timer timer;
+      void settle(bool answers) {
+        timer.cancel();
+        // Settled already, or asked again since.
+        if (!_probeTimers.remove(timer) || !mounted) return;
+        setState(() => _answered[key] = answers);
+      }
+
+      timer = Timer(savedServerProbeTimeout, () => settle(false));
+      _probeTimers.add(timer);
+      probe(server.address).then(
+        // Another server may have the address now; one too old to say which
+        // it is can only be told by the address.
+        (id) => settle(server.serverId == null || id == server.serverId),
+        onError: (Object _) => settle(false),
+      );
+    }
   }
 
   Future<void> _connectToServer(
@@ -156,16 +229,22 @@ class _DiscoveryScreenState extends ConsumerState<DiscoveryScreen>
   }
 
   void _rescan() {
+    if (!widget.scanFirst) {
+      if (_listsServers) setState(_probeSaved);
+      _discovery.browse();
+      return;
+    }
     // The new list may come back in a different order — let the
     // auto-select in _buildServerList re-pick.
     setState(() => _selectedIndex = null);
-    ref.read(discoveryProvider.notifier).rescan();
+    _discovery.rescan();
   }
 
   @override
   Widget build(BuildContext context) {
     final discoveryState = ref.watch(discoveryProvider);
-    final showGradient = _isConnecting || discoveryState.isScanning;
+    final showGradient =
+        _isConnecting || (widget.scanFirst && discoveryState.isScanning);
 
     final content = FadeTransition(
       opacity: _fadeController,
@@ -195,6 +274,8 @@ class _DiscoveryScreenState extends ConsumerState<DiscoveryScreen>
                   Expanded(
                     child: _isConnecting
                         ? _buildConnectingOverlay()
+                        : _listsServers
+                        ? _buildServersPage(discoveryState)
                         : discoveryState.isScanning
                         ? _buildScanningState()
                         : discoveryState.servers.isEmpty
@@ -437,6 +518,203 @@ class _DiscoveryScreenState extends ConsumerState<DiscoveryScreen>
     );
   }
 
+  Widget _buildServersPage(DiscoveryState discovery) {
+    final listing = listServers(
+      saved: ref.watch(savedServersProvider),
+      found: discovery.servers,
+      current: ref.watch(connectionAsSavedProvider),
+    );
+    final connected =
+        ref.watch(connectionStateProvider) == ConnectionStatus.connected;
+    return SingleChildScrollView(
+      padding: const EdgeInsets.fromLTRB(20, 24, 20, 24),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text(
+            'Choose a server',
+            style: KalinkaTextStyles.expandedTitle.copyWith(
+              fontSize: KalinkaTypography.baseSize + 12,
+              color: KalinkaColors.frost,
+            ),
+          ),
+          if (listing.yours.isNotEmpty) ...[
+            const SizedBox(height: 24),
+            Text('YOUR SERVERS', style: KalinkaTextStyles.sectionHeaderMuted),
+            const SizedBox(height: 12),
+            ServerCard(
+              rows: [
+                for (final row in listing.yours)
+                  _buildSavedRow(row, connected: connected),
+              ],
+            ),
+          ],
+          const SizedBox(height: 12),
+          SetupDiscoveryHeader(
+            title: 'NEW ON THIS NETWORK',
+            activityLabel: 'Looking for servers',
+            searching: discovery.isScanning,
+            onScan: _rescan,
+          ),
+          if (listing.fresh.isEmpty)
+            Text(
+              discovery.isScanning
+                  ? 'Servers on this network appear here as they announce '
+                        'themselves.'
+                  : 'No other servers found on this network.',
+              style: KalinkaTextStyles.trayRowSublabel.copyWith(
+                fontSize: KalinkaTypography.baseSize + 2,
+                height: 1.5,
+              ),
+            )
+          else
+            ServerCard(
+              rows: [
+                for (final server in listing.fresh) _buildFoundRow(server),
+              ],
+            ),
+          const SizedBox(height: 28),
+          Text('ADD BY ADDRESS', style: KalinkaTextStyles.sectionHeaderMuted),
+          const SizedBox(height: 12),
+          _buildManualEntryFields(),
+          const SizedBox(height: 24),
+          Center(
+            child: _HoverLink(
+              label: 'Try demo server',
+              style: _footerLinkStyle,
+              onTap: _tryDemo,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildSavedRow(ListedServer row, {required bool connected}) {
+    final server = row.saved;
+    if (row.current) {
+      return ServerRow(
+        key: ValueKey(server.storageKey.scope),
+        name: server.name,
+        details: [
+          ServerReachLine(
+            address: displayServerAddress(server.address),
+            reach: connected ? ServerReach.online : ServerReach.offline,
+            onlineLabel: 'Connected',
+          ),
+        ],
+        trailing: const CurrentServerPill(),
+      );
+    }
+    final address = _savedTarget(row);
+    return ServerRow(
+      key: ValueKey(server.storageKey.scope),
+      name: server.name,
+      details: [
+        ServerReachLine(
+          address: displayServerAddress(address),
+          reach: _reach(row),
+        ),
+      ],
+      onTap: () => _connectToServer(
+        server.name,
+        address.host,
+        address.port,
+        scheme: address.scheme,
+        found: row.announced,
+      ),
+      confirmForget: () => _confirmForget(server),
+      onForget: () => ref.read(savedServersProvider.notifier).forget(server),
+    );
+  }
+
+  Widget _buildFoundRow(DiscoveredServer server) {
+    final version = server.version;
+    return ServerRow(
+      key: ValueKey(
+        'found:${server.serverId ?? '${server.host}:${server.port}'}',
+      ),
+      name: server.name,
+      details: [
+        ServerRow.detail(
+          '${server.host} · '
+          '${server.latencyMs > 0 ? '${server.latencyMs}ms' : 'Latency Unknown'}',
+        ),
+        ServerRow.detail(
+          version != null && version.isNotEmpty
+              ? 'v$version'
+              : 'Version unknown',
+          color: KalinkaColors.textMuted,
+        ),
+      ],
+      trailing: ServerSignalBars(server.signalStrength),
+      onTap: () => _connectToServer(
+        server.name,
+        server.host,
+        server.port,
+        found: server,
+      ),
+    );
+  }
+
+  /// Whether the probe of its saved address or this network's announcement
+  /// heard from the server.
+  ServerReach _reach(ListedServer row) {
+    final announced = row.announced;
+    final answered = _answered[row.saved.storageKey.scope];
+    if (answered == true ||
+        (announced != null && announced.latencyMs < unreachableLatencyMs)) {
+      return ServerReach.online;
+    }
+    return _answered.containsKey(row.saved.storageKey.scope) && answered == null
+        ? ServerReach.checking
+        : ServerReach.offline;
+  }
+
+  /// Its saved address, unless that has not answered and the server is
+  /// announced at another, as after a new lease. A server behind TLS keeps
+  /// the address it was given.
+  ServerAddress _savedTarget(ListedServer row) {
+    final saved = row.saved.address;
+    final announced = row.announced;
+    if (announced == null ||
+        saved.scheme != 'http' ||
+        _answered[row.saved.storageKey.scope] == true ||
+        announced.latencyMs >= unreachableLatencyMs) {
+      return saved;
+    }
+    return (scheme: 'http', host: announced.host, port: announced.port);
+  }
+
+  Future<bool> _confirmForget(SavedServer server) async {
+    final forget = await showKalinkaDialog<bool>(
+      context: context,
+      builder: (dialog) => KalinkaDialog(
+        side: KalinkaDialogSide.full,
+        icon: Icons.delete_outline_rounded,
+        iconColor: KalinkaColors.actionDelete,
+        title: 'Forget ${server.name}?',
+        message:
+            'Its pins and what else this app keeps for it go with it. The '
+            'server itself is not changed.',
+        actions: [
+          KalinkaButton(
+            label: 'Cancel',
+            variant: KalinkaButtonVariant.neutral,
+            fullWidth: true,
+            onTap: () => Navigator.pop(dialog, false),
+          ),
+          KalinkaButton(
+            label: 'Forget',
+            fullWidth: true,
+            onTap: () => Navigator.pop(dialog, true),
+          ),
+        ],
+      ),
+    );
+    return forget == true;
+  }
+
   /// Any of the server's endpoints may be the connected address — grouping
   /// lists a multi-homed Core under its fastest one, not necessarily ours.
   bool _isCurrent(DiscoveredServer server) {
@@ -657,29 +935,10 @@ class _DiscoveryScreenState extends ConsumerState<DiscoveryScreen>
                     ),
                   ),
                   const SizedBox(width: 8),
-                  // Current pill or signal bars
                   if (isCurrent)
-                    Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 8,
-                        vertical: 3,
-                      ),
-                      decoration: BoxDecoration(
-                        color: KalinkaColors.surfaceElevated,
-                        borderRadius: BorderRadius.circular(6),
-                        border: Border.all(color: KalinkaColors.borderDefault),
-                      ),
-                      child: Text(
-                        'CURRENT',
-                        style: KalinkaTextStyles.tagPill.copyWith(
-                          color: KalinkaColors.textMuted,
-                          fontSize: KalinkaTypography.baseSize,
-                          letterSpacing: 0.8,
-                        ),
-                      ),
-                    )
+                    const CurrentServerPill()
                   else
-                    _buildSignalBars(server.signalStrength),
+                    ServerSignalBars(server.signalStrength),
                 ],
               ),
             ),
@@ -705,28 +964,6 @@ class _DiscoveryScreenState extends ConsumerState<DiscoveryScreen>
           ],
         ),
       ),
-    );
-  }
-
-  Widget _buildSignalBars(int strength) {
-    return Row(
-      mainAxisSize: MainAxisSize.min,
-      crossAxisAlignment: CrossAxisAlignment.end,
-      children: List.generate(4, (i) {
-        final heights = [5.0, 8.0, 11.0, 14.0];
-        final isActive = i < strength;
-        return Container(
-          width: 3,
-          height: heights[i],
-          margin: const EdgeInsets.only(left: 2),
-          decoration: BoxDecoration(
-            color: isActive
-                ? KalinkaColors.textSecondary
-                : KalinkaColors.textMuted,
-            borderRadius: BorderRadius.circular(1.5),
-          ),
-        );
-      }),
     );
   }
 
