@@ -80,6 +80,7 @@ ModuleInfo favoritesSource(String name, {bool favorites = true}) => ModuleInfo(
 /// it is drawn.
 Future<void> loadAppFonts() async {
   for (final (family, file) in [
+    ('KalinkaIcons', 'KalinkaIcons.ttf'),
     ('IBM Plex Sans', 'IBMPlexSans-Regular.ttf'),
     ('IBM Plex Mono', 'IBMPlexMono-Regular.ttf'),
     ('Playfair Display', 'PlayfairDisplay-Regular.ttf'),

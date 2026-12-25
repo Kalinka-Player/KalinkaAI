@@ -9,6 +9,8 @@ import 'package:kalinka/providers/settings_provider.dart';
 import 'package:kalinka/providers/demo_mode.dart';
 import 'package:kalinka/providers/kalinka_player_api_provider.dart';
 import 'package:kalinka/providers/source_modules_provider.dart';
+import 'package:kalinka/providers/server_info_provider.dart';
+import 'package:kalinka/providers/storage_devices_provider.dart';
 import 'package:kalinka/providers/storage_volumes_provider.dart';
 import 'package:kalinka/widgets/search/drive_folder_actions.dart';
 import 'package:kalinka/widgets/search_cards/action_pill_button.dart';
@@ -95,6 +97,7 @@ Future<void> _pump(
   StorageLocation? location, {
   double width = 600,
   _Api? api,
+  StorageDevice? device,
 }) async {
   await tester.pumpWidget(
     ProviderScope(
@@ -105,6 +108,10 @@ Future<void> _pump(
               const ConnectionSettings(name: 'box', host: 'box', port: 8000),
         ),
         storageVolumesProvider.overrideWith(_Volumes.new),
+        storageDevicesSupportedProvider.overrideWithValue(device != null),
+        smbSupportedProvider.overrideWithValue(false),
+        if (device != null)
+          mountedDeviceProvider(device.id).overrideWithValue(device),
         driveLocationProvider.overrideWith((ref, id) async => location),
         demoModeProvider.overrideWithValue(false),
         sourceDisplayInfoProvider.overrideWithValue(const {}),
@@ -196,12 +203,14 @@ void main() {
     await tester.pump(const Duration(seconds: 3));
   });
   testWidgets(
-    'adding a share explains when sign-in is saved and never offers eject',
+    'an SMB subfolder explains the saved sign-in and cannot unmount the share',
     (tester) async {
       await _pump(
         tester,
         StorageLocation(
           path: '/media/kalinka/share/Jazz',
+          volumeId: 'share',
+          subpath: 'Jazz',
           smb: true,
           library: _library(),
         ),
@@ -281,6 +290,58 @@ void main() {
       findsOneWidget,
     );
   });
+
+  for (final width in [600.0, 60.0]) {
+    testWidgets('a mounted share offers Unmount at its root at $width', (
+      tester,
+    ) async {
+      await _pump(
+        tester,
+        StorageLocation(
+          volumeId: 'share',
+          path: '/media/kalinka/share',
+          smb: true,
+          library: _library(),
+        ),
+        width: width,
+        device: const StorageDevice(
+          id: 'share',
+          medium: StorageMedium.network,
+          label: 'Music',
+          state: VolumeState.mounted,
+          canUnmount: true,
+        ),
+      );
+      if (width == 60) {
+        await tester.tap(find.byKey(const ValueKey('drive-more')));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Unmount Music'));
+      } else {
+        await tester.tap(find.byTooltip('Unmount Music'));
+      }
+      await tester.pumpAndSettle();
+      expect(find.text('Unmount “Music”?'), findsOneWidget);
+      expect(find.textContaining('unplugged'), findsNothing);
+    });
+  }
+
+  testWidgets(
+    'device permissions take precedence over the old removable flag',
+    (tester) async {
+      await _pump(
+        tester,
+        const StorageLocation(volumeId: '3A1F', path: '/mnt/usb'),
+        device: const StorageDevice(
+          id: '3A1F',
+          medium: StorageMedium.usb,
+          label: 'MyMusic',
+          state: VolumeState.mounted,
+          bySystem: true,
+        ),
+      );
+      expect(find.byKey(const ValueKey('drive-eject')), findsNothing);
+    },
+  );
 
   testWidgets('the top of a removable drive can be ejected', (tester) async {
     await _pump(

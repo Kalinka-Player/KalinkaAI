@@ -20,6 +20,7 @@ import '../../providers/indexer_status_provider.dart';
 import '../../providers/listing_presentation_provider.dart' show ListingLayout;
 import '../../providers/pinned_catalogs_provider.dart';
 import '../../providers/search_session_provider.dart';
+import '../../providers/server_info_provider.dart';
 import '../../providers/source_modules_provider.dart';
 import '../../providers/selection_state_provider.dart';
 import '../../providers/shell_nav_provider.dart';
@@ -253,6 +254,7 @@ class SearchSessionViewState extends ConsumerState<SearchSessionView>
   bool _catalogSearchInBar = false;
   bool _compactPane = false;
   double _paneWidth = 0;
+  bool _networkBrowsing = false;
   final _folderActionKeys = <int, GlobalKey>{};
 
   bool _compactCatalogHeader(SearchSessionState visit) {
@@ -829,6 +831,8 @@ class SearchSessionViewState extends ConsumerState<SearchSessionView>
   @override
   Widget build(BuildContext context) {
     final session = ref.watch(searchSessionProvider);
+    _networkBrowsing =
+        session.catalogPage.isDrivesRoot && ref.watch(smbSupportedProvider);
     final albumPage =
         session.activeView == FindMusicView.catalogs &&
         session.catalogPage.isAlbum;
@@ -1209,6 +1213,7 @@ class SearchSessionViewState extends ConsumerState<SearchSessionView>
         visit,
         _paneWidth - MediaQuery.paddingOf(context).horizontal,
       ),
+      folderActions: _hasFolderActions(visit),
       folderInline: _folderActionsInline(context, visit),
       folderFitsBar: migrating && _folderActionsFitBar(context, visit),
       folderPlace: migrating ? _folderActionsPlace(visit) : null,
@@ -1439,6 +1444,7 @@ class SearchSessionViewState extends ConsumerState<SearchSessionView>
   bool _hasFolderActions(SearchSessionState session) =>
       session.activeView == FindMusicView.catalogs &&
       session.catalogPage.folderLayout &&
+      !(_networkBrowsing && session.shownListing.isDrivesRoot) &&
       FolderPageActions.anyFor(session.catalogPage, session.shownListing);
 
   // Searchable folders start their controls beside the expanded identity.

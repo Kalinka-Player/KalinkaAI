@@ -497,7 +497,7 @@ void main() {
     final streamer = headingTop('On this streamer');
     final usb = headingTop('USB');
     final saved = headingTop('Saved network shares');
-    final found = headingTop('Found on your network');
+    final found = headingTop('Available on your network');
     expect(streamer < _top(tester, find.text('Samsung 980')), isTrue);
     expect(_top(tester, find.text('Samsung 980')) < usb, isTrue);
     expect(usb < _top(tester, find.text('SanDisk Ultra')), isTrue);
@@ -513,7 +513,7 @@ void main() {
     expect(find.text('212 GB free'), findsOneWidget);
     expect(find.byKey(const ValueKey('no-mount-helper')), findsNothing);
     expect(_statusOf(tester, 'internal'), isNull);
-    expect(_statusOf(tester, 'aaaa-bbbb'), 'Mounted by the system');
+    expect(_statusOf(tester, 'aaaa-bbbb'), 'System mounted');
     expect(_statusOf(tester, _spare), isNull);
     expect(_statusOf(tester, _stick), 'Mounted');
     expect(_statusOf(tester, 'AB12-CD34'), 'Not connected');
@@ -689,7 +689,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(
       _top(tester, find.text('video')) <
-          _top(tester, find.text('Found on your network')),
+          _top(tester, find.text('Available on your network')),
       isTrue,
     );
     expect(_statusOf(tester, _video), 'Mounting…');

@@ -208,6 +208,23 @@ class _Api extends HomeApi {
   }
 }
 
+class _ShareBrowserApi extends _Api {
+  _ShareBrowserApi() : super(count: 0);
+
+  @override
+  Future<Map<String, dynamic>> getServerVersion() async => {
+    'storage': {'smb': true, 'devices': true},
+  };
+
+  @override
+  Future<SmbDiscovery> smbHosts() async =>
+      (hosts: const <String, String>{}, connected: const <String>{});
+
+  @override
+  Future<StorageDeviceList> listStorageDevices() async =>
+      const StorageDeviceList();
+}
+
 class _DriveApi extends _Api {
   _DriveApi() : super(tracks: true);
 
@@ -1653,6 +1670,30 @@ void main() {
       },
     );
   }
+
+  testWidgets(
+    'the Drives list on a phone reserves no toolbar for folder actions',
+    (tester) async {
+      await _pump(
+        tester,
+        _ShareBrowserApi(),
+        size: const Size(390, 844),
+        page: CatalogPage.category(
+          id: 'kalinka:drives:catalog:root',
+          title: 'Drives & shares',
+          provider: 'Drives & shares',
+          folderLayout: true,
+          onStorage: true,
+        ),
+      );
+      expect(find.text('Available on your network'), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey('folder-toolbar-second-row')),
+        findsNothing,
+      );
+      expect(find.byType(FolderPageActions), findsNothing);
+    },
+  );
 
   for (final (width, scale, filtered) in [
     (820.0, 1.0, false),

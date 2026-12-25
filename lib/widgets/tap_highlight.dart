@@ -54,7 +54,14 @@ class HoverHighlight extends StatefulWidget {
   final Widget child;
   final bool enabled;
 
-  const HoverHighlight({super.key, required this.child, this.enabled = true});
+  final DecorationPosition position;
+
+  const HoverHighlight({
+    super.key,
+    required this.child,
+    this.enabled = true,
+    this.position = DecorationPosition.foreground,
+  });
 
   @override
   State<HoverHighlight> createState() => _HoverHighlightState();
@@ -107,6 +114,17 @@ class _HoverHighlightState extends State<HoverHighlight> {
   Widget build(BuildContext context) {
     final live = widget.enabled;
     final lit = live && (_hovered || _focused || _pressed);
+    final highlight = Positioned.fill(
+      child: IgnorePointer(
+        child: ColoredBox(
+          color: !lit
+              ? Colors.transparent
+              : _pressed
+              ? _kPressed
+              : _kHovered,
+        ),
+      ),
+    );
     return Focus(
       canRequestFocus: false,
       skipTraversal: true,
@@ -123,18 +141,9 @@ class _HoverHighlightState extends State<HoverHighlight> {
           child: Stack(
             clipBehavior: Clip.none,
             children: [
+              if (widget.position == DecorationPosition.background) highlight,
               widget.child,
-              Positioned.fill(
-                child: IgnorePointer(
-                  child: ColoredBox(
-                    color: !lit
-                        ? Colors.transparent
-                        : _pressed
-                        ? _kPressed
-                        : _kHovered,
-                  ),
-                ),
-              ),
+              if (widget.position == DecorationPosition.foreground) highlight,
             ],
           ),
         ),

@@ -7,6 +7,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../data_model/browse_filters.dart';
 import '../data_model/data_model.dart';
 import '../data_model/search_results.dart';
+import '../data_model/storage.dart' show driveVolumeId;
 import 'box_control_provider.dart';
 import 'catalog_cards_provider.dart';
 import 'catalog_sources_provider.dart';
@@ -325,6 +326,7 @@ class CatalogPage {
   };
 
   bool get isRoot => id == null;
+  bool get isDrivesRoot => onStorage && id == 'kalinka:drives:catalog:root';
 
   /// The same page under another name, its item renamed with it so its menu
   /// and actions say the new one.
@@ -1163,11 +1165,11 @@ class SearchSessionNotifier extends Notifier<SearchSessionState> {
   /// A mounted folder can stay open when another volume leaves.
   void closeStorageSources([Set<String>? removed]) {
     bool affected(SearchSessionState visit) {
-      const prefix = 'kalinka:drives:catalog:volume.';
-      if (removed != null && visit.folderPath.isNotEmpty) {
-        final root = visit.folderPath.first.id;
-        if (root != null && root.startsWith(prefix)) {
-          return removed.contains(root.substring(prefix.length));
+      if (removed != null) {
+        if (visit.folderPath.isEmpty) {
+          if (visit.catalogPage.isDrivesRoot) return false;
+        } else if (driveVolumeId(visit.folderPath.first.id) case final id?) {
+          return removed.contains(id);
         }
       }
       return visit.catalogPage.onStorage ||

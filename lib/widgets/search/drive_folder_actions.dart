@@ -4,7 +4,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../data_model/storage.dart';
 import '../../providers/kalinka_player_api_provider.dart';
 import '../../providers/restart_provider.dart';
-import '../../providers/search_session_provider.dart';
+import '../../providers/server_info_provider.dart';
+import '../../providers/storage_devices_provider.dart';
 import '../../providers/settings_provider.dart';
 import '../../providers/source_modules_provider.dart';
 import '../../providers/storage_volumes_provider.dart';
@@ -18,6 +19,7 @@ import '../search_cards/action_pill_button.dart';
 import '../settings_controls/settings_row.dart';
 import '../settings_controls/settings_toggle.dart';
 import '../source_badge.dart';
+import '../storage_disconnect.dart';
 
 /// Where a Drives page is on storage, asked again as the volumes change.
 /// Null for a page that is not a folder of a volume, and on an older server.
@@ -32,7 +34,7 @@ final driveLocationProvider = FutureProvider.autoDispose
     });
 
 /// A Drives folder's own actions beside Play all: add it to the library or
-/// take it out again, and eject at the top of a removable drive. Pills where
+/// take it out again, and disconnect a mounted volume at its root. Pills where
 /// the row has room for them, else one More pill that offers them in a sheet.
 class DriveFolderActions extends ConsumerWidget {
   final String entityId;
@@ -48,16 +50,16 @@ class DriveFolderActions extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final location = ref.watch(driveLocationProvider(entityId)).value;
     if (location == null) return const SizedBox.shrink();
-    final volumes = ref.watch(storageVolumesProvider).value ?? const [];
-    StorageVolume? volume;
-    for (final v in volumes) {
-      if (v.id == location.volumeId) volume = v;
-    }
     final library = location.library;
-    final eject = location.subpath.isEmpty && (volume?.isRemovable ?? false)
-        ? volume
+    final id = location.volumeId;
+    final device = id != null && location.subpath.isEmpty
+        ? _mounted(ref, id)
         : null;
-    if (library == null && eject == null) return const SizedBox.shrink();
+    final disconnect = device?.canDisconnect == true ? device : null;
+    if (library == null && disconnect == null) return const SizedBox.shrink();
+    final busy =
+        disconnect != null &&
+        ref.watch(disconnectingProvider.select((ids) => ids.contains(id)));
     final libraryIcon =
         ref.watch(sourceDisplayInfoProvider)[library?.module]?.icon ??
         Icons.library_music_outlined;
@@ -66,7 +68,7 @@ class DriveFolderActions extends ConsumerWidget {
         final widths = [
           if (library != null)
             ActionPillButton.widthOf(context, _libraryLabel(library)),
-          if (eject != null) kKalinkaPillTarget,
+          if (disconnect != null) kKalinkaPillTarget,
         ];
         final needed =
             widths.fold(0.0, (sum, w) => sum + w) + 8 * (widths.length - 1);
@@ -76,7 +78,14 @@ class DriveFolderActions extends ConsumerWidget {
                 spacing: 8,
                 children: [
                   if (library != null) _libraryPill(context, ref, library),
-                  if (eject != null) _ejectPill(context, ref, eject),
+                  if (disconnect != null)
+                    disconnectIcon(
+                      context,
+                      ref,
+                      disconnect,
+                      busy: busy,
+                      key: const ValueKey('drive-eject'),
+                    ),
                 ],
               )
             : ActionPillButton(
@@ -84,8 +93,14 @@ class DriveFolderActions extends ConsumerWidget {
                 icon: Icons.more_horiz_rounded,
                 circular: true,
                 semanticsLabel: 'More for $title',
-                onTap: () =>
-                    _showMenu(context, ref, library, eject, libraryIcon),
+                onTap: () => _showMenu(
+                  context,
+                  ref,
+                  library,
+                  disconnect,
+                  libraryIcon,
+                  busy,
+                ),
               );
         return Align(alignment: Alignment.centerLeft, child: actions);
       },
@@ -124,28 +139,36 @@ class DriveFolderActions extends ConsumerWidget {
     );
   }
 
-  Widget _ejectPill(
-    BuildContext context,
-    WidgetRef ref,
-    StorageVolume volume,
-  ) => Tooltip(
-    message: 'Eject ${volume.label}',
-    child: ActionPillButton(
-      key: const ValueKey('drive-eject'),
-      icon: Icons.eject_rounded,
-      circular: true,
-      semanticsLabel: 'Eject ${volume.label}',
-      onTap: () => _eject(context, ref, volume),
-    ),
-  );
+  StorageDevice? _mounted(WidgetRef ref, String id) {
+    if (ref.watch(storageDevicesSupportedProvider) ||
+        ref.watch(smbSupportedProvider)) {
+      return ref.watch(mountedDeviceProvider(id));
+    }
+    // API 0.21 only identifies automatically mounted removable drives.
+    for (final volume
+        in ref.watch(storageVolumesProvider).value ?? const <StorageVolume>[]) {
+      if (volume.id == id && volume.isMounted && volume.isRemovable) {
+        return StorageDevice(
+          id: id,
+          label: volume.label,
+          medium: StorageMedium.usb,
+          state: volume.state,
+          canEject: true,
+        );
+      }
+    }
+    return null;
+  }
 
   Future<void> _showMenu(
     BuildContext context,
     WidgetRef ref,
     LocationLibrary? library,
-    StorageVolume? eject,
+    StorageDevice? device,
     IconData libraryIcon,
+    bool busy,
   ) async {
+    final api = ref.read(kalinkaProxyProvider);
     final chosen = await showKalinkaBottomSheet<_DriveAction>(
       context: context,
       contentBuilder: (sheet) => Column(
@@ -153,7 +176,11 @@ class DriveFolderActions extends ConsumerWidget {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           SheetHeader(
-            title: eject != null ? 'DRIVE' : 'FOLDER',
+            title: device == null
+                ? 'FOLDER'
+                : device.medium == StorageMedium.network
+                ? 'SHARE'
+                : 'DRIVE',
             summary: title,
           ),
           if (library != null)
@@ -175,29 +202,37 @@ class DriveFolderActions extends ConsumerWidget {
                   ? () => Navigator.pop(sheet, _DriveAction.library)
                   : null,
             ),
-          if (library != null && eject != null) const SheetDivider(),
-          if (eject != null)
+          if (library != null && device != null) const SheetDivider(),
+          if (device != null)
             SheetRow(
               key: const ValueKey('drive-menu-eject'),
               icon: Icons.eject_rounded,
               iconSize: SheetRow.menuIconSize,
               iconBackground: KalinkaColors.surfaceElevated,
               iconColor: KalinkaColors.textSecondary,
-              label: 'Eject ${eject.label}',
-              sublabel: 'So it can be unplugged',
-              onTap: () => Navigator.pop(sheet, _DriveAction.eject),
+              label: '${device.disconnectLabel} ${device.label}',
+              sublabel: device.canEject
+                  ? 'So it can be unplugged'
+                  : device.summary,
+              onTap: busy
+                  ? null
+                  : () => Navigator.pop(sheet, _DriveAction.disconnect),
             ),
           const SizedBox(height: 8),
         ],
       ),
     );
     // Acted on from the page: the sheet's own context goes with the sheet.
-    if (chosen == null || !context.mounted) return;
+    if (chosen == null ||
+        !context.mounted ||
+        api != ref.read(kalinkaProxyProvider)) {
+      return;
+    }
     switch (chosen) {
       case _DriveAction.library:
         await _change(context, ref, library!);
-      case _DriveAction.eject:
-        await _eject(context, ref, eject!);
+      case _DriveAction.disconnect:
+        await disconnectStorageDevice(context, ref, device!);
     }
   }
 
@@ -263,24 +298,6 @@ class DriveFolderActions extends ConsumerWidget {
               : 'Removed from ${library.title}',
         );
       }
-    } catch (e) {
-      toast.show('$e'.replaceFirst('Exception: ', ''), isError: true);
-    }
-  }
-
-  Future<void> _eject(
-    BuildContext context,
-    WidgetRef ref,
-    StorageVolume volume,
-  ) async {
-    if (await refusedAsDemo(context, ref)) return;
-    if (!context.mounted) return;
-    final toast = ref.read(toastProvider.notifier);
-    final session = ref.read(searchSessionProvider.notifier);
-    try {
-      await ref.read(kalinkaProxyProvider).ejectVolume(volume.id);
-      session.closeStorageSources({volume.id});
-      toast.show('${volume.label} can be unplugged');
     } catch (e) {
       toast.show('$e'.replaceFirst('Exception: ', ''), isError: true);
     }
@@ -389,4 +406,4 @@ class _RemountChoiceState extends State<_RemountChoice> {
   );
 }
 
-enum _DriveAction { library, eject }
+enum _DriveAction { library, disconnect }

@@ -6,6 +6,7 @@ import '../data_model/presentation_schema.dart';
 import '../data_model/renderer_config.dart';
 import '../data_model/settings_destination.dart';
 import '../data_model/settings_index.dart';
+import '../data_model/storage.dart' show availableSharesHeading;
 import 'address_change_provider.dart';
 import 'app_update_provider.dart';
 import 'box_control_provider.dart';
@@ -303,7 +304,7 @@ void _streamer(
         'On this streamer',
         'USB',
         'Saved network shares',
-        'Found on your network',
+        availableSharesHeading,
       ]) {
         index.add(drives, title, anchor: title);
       }
@@ -311,7 +312,7 @@ void _streamer(
         drives,
         'Add network share',
         aliases: 'SMB NFS NAS mount',
-        anchor: 'Found on your network',
+        anchor: availableSharesHeading,
       );
     }
   }

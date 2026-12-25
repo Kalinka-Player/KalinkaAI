@@ -15,11 +15,14 @@ import 'package:kalinka/data_model/storage.dart';
 import 'package:kalinka/providers/app_state_provider.dart';
 import 'package:kalinka/providers/connection_settings_provider.dart';
 import 'package:kalinka/providers/connection_state_provider.dart';
+import 'package:kalinka/providers/demo_mode.dart';
 import 'package:kalinka/providers/kalinka_player_api_provider.dart';
 import 'package:kalinka/providers/search_session_provider.dart';
 import 'package:kalinka/providers/selection_state_provider.dart';
 import 'package:kalinka/providers/source_modules_provider.dart';
 import 'package:kalinka/providers/storage_volumes_provider.dart';
+import 'package:kalinka/providers/wire_event_provider.dart'
+    show playQueueEventBusProvider;
 import 'package:kalinka/theme/app_theme.dart';
 import 'package:kalinka/widgets/breadcrumb_crumb.dart';
 import 'package:kalinka/widgets/browse_filters/active_filter_chips.dart';
@@ -29,6 +32,7 @@ import 'package:kalinka/widgets/loading_shimmer.dart';
 import 'package:kalinka/widgets/procedural_album_art.dart';
 import 'package:kalinka/widgets/search/browse_visit_scope.dart';
 import 'package:kalinka/widgets/search/catalog_page_view.dart';
+import 'package:kalinka/widgets/search/folder_page_actions.dart';
 import 'package:kalinka/widgets/search/folder_trail.dart';
 import 'package:kalinka/widgets/search/track_group_actions.dart';
 import 'package:kalinka/widgets/search_cards/row_columns.dart';
@@ -277,23 +281,61 @@ StorageVolume _drive(String id) => StorageVolume(
 
 const _drivesRoot = 'kalinka:drives:catalog:root';
 
-BrowseItem _driveFolder(String name, {String? icon}) => BrowseItem(
-  icon: icon,
-  id: 'kalinka:drives:catalog:folder.$name',
-  name: name,
-  canBrowse: true,
-  canAdd: true,
-  catalog: Catalog(
-    id: 'kalinka:drives:catalog:folder.$name',
-    title: name,
-    previewConfig: Preview(type: PreviewType.folder),
-    live: true,
-    onStorage: true,
-  ),
+BrowseItem _driveFolder(String name, {String? icon, String? volume}) {
+  final entity = volume == null ? 'folder.$name' : 'volume.$volume';
+  return BrowseItem(
+    icon: icon,
+    id: 'kalinka:drives:catalog:$entity',
+    name: name,
+    canBrowse: true,
+    canAdd: true,
+    catalog: Catalog(
+      id: 'kalinka:drives:catalog:$entity',
+      title: name,
+      previewConfig: Preview(type: PreviewType.folder),
+      live: true,
+      onStorage: true,
+    ),
+  );
+}
+
+const _usb = StorageDevice(
+  id: 'usb',
+  label: 'SanDisk',
+  medium: StorageMedium.usb,
+  summary: 'USB drive · 64 GB',
+  state: VolumeState.mounted,
+  canEject: true,
+);
+
+StorageDevice _share(String host) => StorageDevice(
+  id: 'smb-$host',
+  label: 'Saved',
+  summary: 'SMB · $host.local',
+  medium: StorageMedium.network,
+  state: VolumeState.mounted,
+  canUnmount: true,
 );
 
 class _ShareApi extends _FolderApi {
-  _ShareApi(List<BrowseItem> roots) : super({_drivesRoot: roots});
+  _ShareApi.mounted(List<StorageDevice> devices)
+    : this([
+        for (final d in devices)
+          _driveFolder(d.label, icon: d.medium.iconName, volume: d.id),
+      ], mounted: devices);
+
+  _ShareApi(List<BrowseItem> roots, {this.mounted = const []})
+    : super({_drivesRoot: roots});
+
+  final List<StorageDevice> mounted;
+  final ejected = <String>[];
+  final unmounted = <String>[];
+
+  @override
+  Future<void> ejectVolume(String id) async => ejected.add(id);
+
+  @override
+  Future<void> unmountStorageDevice(String id) async => unmounted.add(id);
 
   final attempts = <(SmbLogin, String)>[];
   final requested = <SmbLogin>[];
@@ -310,9 +352,10 @@ class _ShareApi extends _FolderApi {
   @override
   Future<StorageDeviceList> listStorageDevices() async => pendingScans-- > 0
       ? const StorageDeviceList(scanning: true)
-      : const StorageDeviceList(
+      : StorageDeviceList(
           devices: [
-            StorageDevice(
+            ...mounted,
+            const StorageDevice(
               id: 'nfs-test',
               label: 'Recordings',
               medium: StorageMedium.network,
@@ -362,6 +405,7 @@ void _openDrives(ProviderContainer container) => container
     .openCatalog(
       id: _drivesRoot,
       title: 'Drives & shares',
+      provider: 'Drives & shares',
       folderLayout: true,
       live: true,
       onStorage: true,
@@ -389,6 +433,8 @@ Future<ProviderContainer> _pumpDrives(
       serverAnswering('box-1'),
       playerStateProvider.overrideWithValue(PlaybackState.empty),
       storageVolumesProvider.overrideWith(_Drives.new),
+      demoModeProvider.overrideWithValue(false),
+      playQueueEventBusProvider.overrideWith((_) => const Stream.empty()),
     ],
   );
   addTearDown(container.dispose);
@@ -724,14 +770,28 @@ void main() {
       tester.view.devicePixelRatio = 1;
       addTearDown(tester.view.reset);
       final capture = GlobalKey();
-      final api = _ShareApi([
-        _driveFolder('SanDisk', icon: 'usb_drive'),
-        _driveFolder('Saved', icon: 'network_share'),
-      ]);
+      final api = _ShareApi.mounted([_usb, _share('studio')]);
       final container = await _pumpDrives(tester, api, capture: capture);
-      expect(_heading('DRIVES'), findsOneWidget);
-      expect(_heading('NETWORK SHARES'), findsOneWidget);
+      expect(find.text('Drives & shares'), findsOneWidget);
+      expect(find.byType(FolderPageActions), findsNothing);
+      expect(find.text('Drives'), findsOneWidget);
+      expect(find.text('Network shares'), findsOneWidget);
+      expect(find.text('Available on your network'), findsOneWidget);
       expect(find.text('Saved'), findsOneWidget);
+      expect(find.text('Mounted'), findsNWidgets(2));
+      expect(find.byTooltip('Eject SanDisk'), findsOneWidget);
+      expect(find.byTooltip('Unmount Saved'), findsOneWidget);
+      expect(
+        tester.getCenter(find.text('Network shares')).dy,
+        lessThan(tester.getCenter(find.text('Saved')).dy),
+      );
+      final found = tester.getCenter(find.text('Available on your network')).dy;
+      expect(
+        tester.getCenter(find.byTooltip('Refresh network shares')).dy,
+        closeTo(found, 1),
+      );
+      expect(tester.getCenter(find.text('Saved')).dy, lessThan(found));
+      expect(tester.getCenter(find.text('Public')).dy, greaterThan(found));
       expect(find.text('Public'), findsOneWidget);
       expect(api.requested.single.username, isNull);
       await captureForReview(tester, capture, 'shares');
@@ -765,7 +825,213 @@ void main() {
       expect(login.password, 'test-value');
       expect(path, 'Music');
       expect(container.read(searchSessionProvider).shownListing.title, 'Music');
-      expect(_heading('NETWORK SHARES'), findsNothing);
+      expect(find.text('Available on your network'), findsNothing);
+    },
+  );
+
+  for (final device in [_usb, _share('studio')]) {
+    testWidgets('chevrons follow eject and open ${device.label}', (
+      tester,
+    ) async {
+      final api = _ShareApi.mounted([device]);
+      final container = await _pumpDrives(tester, api);
+      final eject = find.byIcon(Icons.eject_rounded);
+      final chevron = find.descendant(
+        of: find.byType(SearchFolderRow),
+        matching: find.byIcon(Icons.chevron_right),
+      );
+      expect(
+        tester.getRect(eject).right,
+        lessThan(tester.getRect(chevron).left),
+      );
+      expect(tester.getCenter(eject).dy, tester.getCenter(chevron).dy);
+      await tester.tap(chevron);
+      await tester.pumpAndSettle();
+      expect(
+        container.read(searchSessionProvider).shownListing.id,
+        endsWith('volume.${device.id}'),
+      );
+      expect(api.ejected, isEmpty);
+      expect(api.unmounted, isEmpty);
+    });
+  }
+
+  testWidgets(
+    'mounted shares highlight the entire tile through the eject action',
+    (tester) async {
+      if (Platform.environment.containsKey('KALINKA_REVIEW_DIR')) {
+        await tester.runAsync(loadAppFonts);
+      }
+      tester.view.physicalSize = const Size(1024, 600);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      final capture = GlobalKey();
+      final api = _ShareApi.mounted([_usb, _share('studio'), _share('lounge')]);
+      final container = await _pumpDrives(tester, api, capture: capture);
+      final lounge = find.byKey(const ValueKey('disconnect-smb-lounge'));
+      final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+      await mouse.addPointer(location: Offset.zero);
+      addTearDown(mouse.removePointer);
+      final label = find.text('SMB · lounge.local');
+      await mouse.moveTo(tester.getCenter(label));
+      await tester.pump();
+      final tile = find.ancestor(
+        of: label,
+        matching: find.byType(SearchFolderRow),
+      );
+      final highlight = find.descendant(
+        of: tile,
+        matching: find.byWidgetPredicate(
+          (widget) =>
+              widget is ColoredBox && widget.color == const Color(0x0DFFFFFF),
+        ),
+      );
+      final bounds = tester.getRect(tile);
+      expect(tester.getRect(highlight), bounds);
+      expect(bounds.contains(tester.getCenter(lounge)), isTrue);
+      await captureForReview(tester, capture, 'shares-kiosk');
+      await mouse.moveTo(tester.getCenter(lounge));
+      await tester.pump();
+      expect(tester.getRect(highlight), bounds);
+      await mouse.moveTo(Offset.zero);
+      await tester.pump();
+      expect(highlight, findsNothing);
+      final focus = Focus.of(tester.element(label));
+      focus.requestFocus();
+      await tester.pumpAndSettle();
+      expect(tester.getRect(highlight), bounds);
+      expect(focus.hasPrimaryFocus, isTrue);
+      container
+          .read(selectionStateProvider.notifier)
+          .toggleContainer(tester.widget<SearchFolderRow>(tile).item.id);
+      await tester.pumpAndSettle();
+      expect(lounge, findsNothing);
+      expect(focus.hasPrimaryFocus, isTrue);
+    },
+  );
+
+  testWidgets(
+    'disconnect controls act on the chosen volume and leave the listing open',
+    (tester) async {
+      tester.view.physicalSize = const Size(1024, 600);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      final api = _ShareApi.mounted([_usb, _share('studio'), _share('lounge')]);
+      final container = await _pumpDrives(tester, api);
+      expect(find.text('Saved'), findsNWidgets(2));
+      expect(find.text('Unmount'), findsNothing);
+      expect(find.text('Eject'), findsNothing);
+      expect(find.byIcon(Icons.eject_rounded), findsNWidgets(3));
+      expect(find.byTooltip('Unmount Saved'), findsNWidgets(2));
+      final lounge = find.byKey(const ValueKey('disconnect-smb-lounge'));
+      await tester.tap(lounge, kind: PointerDeviceKind.mouse);
+      await tester.pumpAndSettle();
+      expect(
+        find.textContaining('My Library keeps its own access'),
+        findsOneWidget,
+      );
+      expect(find.textContaining('SMB · lounge.local'), findsNWidgets(2));
+      await tester.tap(find.text('Cancel'));
+      await tester.pumpAndSettle();
+      expect(api.unmounted, isEmpty);
+      await tester.tap(lounge);
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('confirm-unmount')));
+      await tester.pumpAndSettle();
+      expect(api.unmounted, ['smb-lounge']);
+      expect(api.ejected, isEmpty);
+      expect(
+        container.read(searchSessionProvider).shownListing.id,
+        _drivesRoot,
+      );
+      final eject = find.descendant(
+        of: find.byTooltip('Eject SanDisk'),
+        matching: find.byIcon(Icons.eject_rounded),
+      );
+      Focus.of(tester.element(eject)).requestFocus();
+      await tester.pump();
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.pumpAndSettle();
+      expect(api.ejected, ['usb']);
+      expect(
+        container.read(searchSessionProvider).shownListing.id,
+        _drivesRoot,
+      );
+      await tester.tap(find.text('SMB · studio.local'));
+      await tester.pumpAndSettle();
+      expect(
+        container.read(searchSessionProvider).shownListing.id,
+        endsWith('volume.smb-studio'),
+      );
+      await tester.pump(const Duration(seconds: 3));
+    },
+  );
+
+  testWidgets(
+    'system USB stays browsable and selection hides disconnect controls',
+    (tester) async {
+      final api = _ShareApi.mounted([
+        const StorageDevice(
+          id: 'external',
+          label: 'MyMusic',
+          medium: StorageMedium.usb,
+          state: VolumeState.mounted,
+          bySystem: true,
+        ),
+        _share('studio'),
+      ]);
+      final container = await _pumpDrives(tester, api);
+      expect(find.text('System mounted'), findsOneWidget);
+      expect(find.byTooltip('Eject MyMusic'), findsNothing);
+      expect(find.byIcon(Icons.eject_rounded), findsOneWidget);
+      final hold = await tester.startGesture(
+        tester.getCenter(find.text('MyMusic')),
+      );
+      await tester.pump(const Duration(milliseconds: 1200));
+      await hold.up();
+      await tester.pumpAndSettle();
+      expect(container.read(selectionStateProvider).isActive, isTrue);
+      expect(find.byIcon(Icons.eject_rounded), findsNothing);
+      expect(api.ejected, isEmpty);
+    },
+  );
+
+  testWidgets(
+    'a connected NFS share can be unmounted with larger text on a narrow display',
+    (tester) async {
+      if (Platform.environment.containsKey('KALINKA_REVIEW_DIR')) {
+        await tester.runAsync(loadAppFonts);
+      }
+      tester.view.physicalSize = const Size(345, 840);
+      tester.view.devicePixelRatio = 1;
+      tester.platformDispatcher.textScaleFactorTestValue = 1.5;
+      addTearDown(tester.view.reset);
+      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+      final capture = GlobalKey();
+      final api = _ShareApi.mounted([
+        const StorageDevice(
+          id: 'nfs-archive',
+          label: 'Archive',
+          summary: 'NFS · archive.local',
+          medium: StorageMedium.network,
+          state: VolumeState.mounted,
+          nfs: NfsTarget(host: 'archive.local', export: '/music'),
+          canUnmount: true,
+        ),
+      ]);
+      await _pumpDrives(tester, api, capture: capture);
+      expect(find.text('Drives'), findsNothing);
+      expect(find.text('Archive'), findsOneWidget);
+      expect(find.text('Network shares'), findsOneWidget);
+      await captureForReview(tester, capture, 'shares-large');
+      await tester.tap(find.byTooltip('Unmount Archive'));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('temporary NFS mount'), findsOneWidget);
+      await tester.ensureVisible(find.byKey(const ValueKey('confirm-unmount')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('confirm-unmount')));
+      await tester.pumpAndSettle();
+      expect(api.unmounted, ['nfs-archive']);
     },
   );
 
@@ -809,7 +1075,7 @@ void main() {
       await tester.tap(find.byTooltip('Refresh network shares'));
       await tester.pumpAndSettle();
       expect(api.rescans, 1);
-      await tester.tap(find.byKey(const ValueKey('connect-smb')));
+      await tester.tap(find.text('Connect manually'));
       await tester.pumpAndSettle();
       await tester.tap(find.text('NFS'));
       await tester.pumpAndSettle();
@@ -885,7 +1151,7 @@ void main() {
   ) async {
     final api = _ShareApi([]);
     final container = await _pumpDrives(tester, api);
-    expect(_heading('NETWORK SHARES'), findsOneWidget);
+    expect(find.text('Available on your network'), findsOneWidget);
     await tester.tap(find.text('Public'), kind: PointerDeviceKind.mouse);
     await tester.pumpAndSettle();
     expect(api.attempts, isEmpty);
