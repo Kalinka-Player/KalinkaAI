@@ -139,6 +139,8 @@ class StorageLocation {
   final String label;
   final String path;
   final LocationLibrary? library;
+  final bool smb;
+  final bool? mountAtStart;
 
   const StorageLocation({
     this.volumeId,
@@ -146,10 +148,14 @@ class StorageLocation {
     this.label = '',
     required this.path,
     this.library,
+    this.smb = false,
+    this.mountAtStart,
   });
 
   factory StorageLocation.fromJson(Map<String, dynamic> json) =>
       StorageLocation(
+        smb: json['smb'] == true,
+        mountAtStart: json['mount_at_start'] as bool?,
         volumeId: json['volume_id'] as String?,
         subpath: json['subpath'] as String? ?? '',
         label: json['label'] as String? ?? '',
@@ -329,9 +335,13 @@ class StorageDevice {
     this.canDismiss = false,
   });
 
-  /// A share the search found that is not saved yet.
-  bool get isFoundShare =>
+  bool get _unsavedShare =>
       medium == StorageMedium.network && !saved && !bySystem;
+
+  /// A share opened for browsing, without a startup record.
+  bool get isTemporaryShare => _unsavedShare && state == VolumeState.mounted;
+
+  bool get isFoundShare => _unsavedShare && state != VolumeState.mounted;
 
   factory StorageDevice.fromJson(Map<String, dynamic> json) => StorageDevice(
     id: json['id'] as String,
@@ -464,3 +474,29 @@ class ShareProbe {
     ],
   );
 }
+
+/// One request to a specific SMB server. Kept only while the dialog is open.
+class SmbLogin {
+  final String host;
+  final int port;
+  final String? username;
+  final String? password;
+
+  const SmbLogin(this.host, {this.port = 445, this.username, this.password});
+
+  Map<String, dynamic> request({String? path}) => {
+    'host': host,
+    'port': port,
+    'mode': username == null ? 'guest' : 'account',
+    if (username != null) ...{'username': username, 'password': password ?? ''},
+    'path': ?path,
+  };
+}
+
+/// A safe message to show after a failed SMB request.
+class SmbFailure implements Exception {
+  final String message;
+  const SmbFailure(this.message);
+}
+
+typedef SmbDiscovery = ({Map<String, String> hosts, Set<String> connected});

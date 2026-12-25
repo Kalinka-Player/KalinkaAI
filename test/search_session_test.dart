@@ -876,6 +876,41 @@ void main() {
       expect(state().destination, BrowseDestination.source('qobuz'));
     });
 
+    test('ejecting a USB drive leaves a mounted share open', () {
+      final container = makeContainer(_FakeApi());
+      final notifier = container.read(searchSessionProvider.notifier);
+      BrowseItem drive(String suffix) {
+        final id = 'kalinka:drives:catalog:$suffix';
+        return BrowseItem(
+          id: id,
+          name: 'Music',
+          canBrowse: true,
+          canAdd: true,
+          catalog: Catalog(
+            id: id,
+            title: 'Music',
+            onStorage: true,
+            previewConfig: Preview(type: PreviewType.folder),
+          ),
+        );
+      }
+
+      notifier.openSource((
+        module: ModuleInfo(
+          name: 'drives',
+          title: 'Drives & shares',
+          enabled: true,
+          state: ModuleState.ready,
+        ),
+        root: drive('root'),
+      ));
+      notifier.openFolder(drive('volume.smb-123'));
+      notifier.closeStorageSources({'usb'});
+      expect(container.read(searchSessionProvider).shownListing.title, 'Music');
+      notifier.closeStorageSources({'smb-123'});
+      expect(container.read(searchSessionProvider).atHome, isTrue);
+    });
+
     test('opening a page already in the history goes back to it', () {
       final container = makeContainer(_FakeApi());
       final notifier = container.read(searchSessionProvider.notifier);

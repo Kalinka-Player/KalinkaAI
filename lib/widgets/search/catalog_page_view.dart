@@ -22,6 +22,7 @@ import '../../providers/listing_presentation_provider.dart';
 import '../../providers/search_session_provider.dart';
 import '../../providers/playback_time_provider.dart' show appLifecycleProvider;
 import '../../providers/source_modules_provider.dart';
+import '../../providers/server_info_provider.dart';
 import '../../providers/storage_volumes_provider.dart';
 import '../../providers/url_resolver.dart';
 import '../../theme/app_theme.dart';
@@ -61,6 +62,7 @@ import 'collections_section.dart';
 import 'container_page_actions.dart';
 import 'folder_page_actions.dart';
 import 'library_rescan_control.dart';
+import 'network_shares.dart';
 import '../keyboard/app_keyboard_navigation.dart';
 
 /// Where each folder was left, so that walking back into it finds the same
@@ -460,6 +462,10 @@ class _CatalogPageViewState extends ConsumerState<CatalogPageView> {
 
     if (page.isArtist) return _buildArtist(page, visit);
     final listing = page.folderLayout ? visit.shownListing : page;
+    final drives =
+        listing.onStorage &&
+        listing.id == 'kalinka:drives:catalog:root' &&
+        ref.watch(smbSupportedProvider);
     // A catalog made of shelves shows them until a kind is chosen; choosing
     // one narrows the catalog to that kind's flat listing, which is the same
     // listing its shelf was previewing.
@@ -857,6 +863,8 @@ class _CatalogPageViewState extends ConsumerState<CatalogPageView> {
         rowsDependOn: isAlbum
             ? null
             : (loaded) => (
+                drives,
+                drives && shown,
                 trackIdsMemo.source(loaded),
                 trackIdsMemo.details(loaded),
                 trackIdsMemo.artists(loaded),
@@ -1035,6 +1043,30 @@ class _CatalogPageViewState extends ConsumerState<CatalogPageView> {
                   // else they are the catalogs they are.
                   inFolder: page.folderLayout,
                 );
+          if (drives) {
+            final network = item.icon == 'network_share';
+            final first =
+                index == 0 ||
+                (network && loaded[index - 1].icon != 'network_share');
+            return Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 16),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  if (first)
+                    _folderHeading(
+                      index,
+                      ShelfHeading(
+                        title: network ? 'NETWORK SHARES' : 'DRIVES',
+                      ),
+                    ),
+                  row,
+                  if (index == _total - 1 && shown)
+                    NetworkShares(showHeading: !network),
+                ],
+              ),
+            );
+          }
           final heading = isAlbum
               ? _discHeading(index, loaded, trackIdsMemo.multiDisc(loaded))
               : page.folderLayout
@@ -1092,7 +1124,12 @@ class _CatalogPageViewState extends ConsumerState<CatalogPageView> {
         itemPlaceholder: holdsPlaces
             ? (place) => grid ? gridPlace : waiting(place, 1, still: true)
             : null,
-        emptyBuilder: (context) => _emptyState(page, filter, onReset: setQuery),
+        emptyBuilder: (context) => drives && shown
+            ? const Padding(
+                padding: EdgeInsets.symmetric(horizontal: 16),
+                child: NetworkShares(showHeading: true),
+              )
+            : _emptyState(page, filter, onReset: setQuery),
         // The error state replaces only the rows, never the header — a filter
         // that failed has to stay reachable to be undone.
         errorBuilder: (context, _) => topInset > 0 || sliverHeader != null

@@ -18,6 +18,8 @@ class _FakeApi implements KalinkaPlayerProxy {
 
   List<ConfigIssue> issues;
   Object? saveError;
+  Object? readError;
+  List<String> secrets = [];
   Object? validateError;
   Map<String, List<Map<String, dynamic>>> options = const {};
   Map<String, dynamic> values = const {'base_config.server.port': 8000};
@@ -56,7 +58,13 @@ class _FakeApi implements KalinkaPlayerProxy {
   @override
   Future<Map<String, dynamic>> getSettings() async {
     settingsReads++;
-    return {'schema_version': 'v1', 'values': values, 'enum_options': options};
+    if (readError != null) throw readError!;
+    return {
+      'schema_version': 'v1',
+      'values': values,
+      'enum_options': options,
+      'secrets_set': secrets,
+    };
   }
 
   @override
@@ -139,6 +147,84 @@ void main() {
       expect(api.savedChanges, hasLength(1));
     },
   );
+
+  group('library changes in Drives', () {
+    const path = 'input_modules.localfiles.music_sources';
+    const password = '$path.smb.authentication.password';
+    const local = {'id': 'local', 'kind': 'local'};
+    const edited = {...local, 'label': 'New name'};
+    const share = {'id': 'smb', 'kind': 'smb'};
+    const draft = {'id': 'new', 'kind': 'local'};
+    const schema = PresentationSchema(
+      schemaVersion: 'v1',
+      pages: [
+        PageSpec(
+          id: 'music',
+          title: 'Music',
+          sections: [
+            SectionSpec(
+              id: 'library',
+              title: 'My Library',
+              collections: [CollectionSpec(path: path, title: 'Music sources')],
+            ),
+          ],
+        ),
+      ],
+    );
+
+    for (final adding in [true, false]) {
+      test(
+        'a live ${adding ? "addition" : "removal"} survives Apply with drafts',
+        () async {
+          final api = _FakeApi()
+            ..schema = schema
+            ..values = {
+              path: [local, if (!adding) share],
+            };
+          final container = _container(api);
+          final notifier = await _loaded(container);
+          notifier.stageChange(path, [edited, if (!adding) share, draft]);
+          notifier.stageChange('base_config.server.port', 8081);
+          api.values = {
+            path: [local, if (adding) share],
+          };
+          api.secrets = [if (adding) password];
+          await notifier.libraryChanged(restarting: false);
+          final settings = container.read(settingsProvider);
+          expect(settings.values[path], api.values[path]);
+          expect(settings.secretsSet.contains(password), adding);
+          await notifier.applyChanges();
+          expect(api.savedChanges.single, {
+            path: [edited, draft, if (adding) share],
+            'base_config.server.port': 8081,
+          });
+        },
+      );
+    }
+
+    test(
+      'failed refresh blocks a stale save and retries before Apply',
+      () async {
+        final api = _FakeApi()
+          ..schema = schema
+          ..values = {
+            path: [local],
+          };
+        final notifier = await _loaded(_container(api));
+        api.readError = StateError('offline');
+        await notifier.libraryChanged(restarting: false);
+        notifier.stageChange(path, [edited]);
+        await expectLater(notifier.applyChanges(), throwsStateError);
+        expect(api.saves, 0);
+        api.readError = null;
+        api.values = {
+          path: [local, share],
+        };
+        await notifier.applyChanges();
+        expect(api.savedChanges.single[path], [edited, share]);
+      },
+    );
+  });
 
   group('asking while the user types', () {
     test('a keystroke does not put a request on the wire', () async {

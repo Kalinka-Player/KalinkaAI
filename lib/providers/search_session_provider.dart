@@ -1154,19 +1154,33 @@ class SearchSessionNotifier extends Notifier<SearchSessionState> {
     );
   }
 
-  /// Closes every source with pages on the server's storage: a volume went
-  /// away, and what they list may have gone with it.
-  void closeStorageSources() {
-    bool onStorage(SearchSessionState visit) =>
-        visit.catalogPage.onStorage ||
-        visit.previousVisits.any((v) => v.catalogPage.onStorage);
+  /// Ignore a late mount answer after navigating away or switching streamers.
+  bool stillVisiting(int visitId, KalinkaPlayerProxy api) =>
+      !_disposed &&
+      state.visitId == visitId &&
+      ref.read(kalinkaProxyProvider) == api;
+
+  /// A mounted folder can stay open when another volume leaves.
+  void closeStorageSources([Set<String>? removed]) {
+    bool affected(SearchSessionState visit) {
+      const prefix = 'kalinka:drives:catalog:volume.';
+      if (removed != null && visit.folderPath.isNotEmpty) {
+        final root = visit.folderPath.first.id;
+        if (root != null && root.startsWith(prefix)) {
+          return removed.contains(root.substring(prefix.length));
+        }
+      }
+      return visit.catalogPage.onStorage ||
+          visit.previousVisits.any((v) => v.catalogPage.onStorage);
+    }
+
     final names = {
       for (final MapEntry(:key, :value) in {
         state.destination: state,
         ...state.parked,
       }.entries)
         if (BrowseDestination.sourceOf(key) case final name?
-            when onStorage(value))
+            when affected(value))
           name,
     };
     names.forEach(closeSource);

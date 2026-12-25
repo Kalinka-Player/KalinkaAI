@@ -165,6 +165,8 @@ class ServerSettingsBinding implements SettingsBinding {
 
 class SettingsNotifier extends Notifier<SettingsState> {
   Timer? _validationTimer;
+  int _loadGeneration = 0;
+  bool _libraryChanged = false;
   // Bumped on every check so a slow answer cannot land on top of a newer one.
   int _validationGeneration = 0;
 
@@ -179,12 +181,48 @@ class SettingsNotifier extends Notifier<SettingsState> {
     // Another server's settings, staged or loaded, say nothing about this one.
     ref.watch(connectionSettingsProvider.select((s) => s.serverChoice));
     _refreshingOptions = null;
+    _libraryChanged = false;
     ref.onDispose(() => _validationTimer?.cancel());
     return const SettingsState();
   }
 
+  /// A storage action changed a collection outside the Settings editor.
+  Future<void> libraryChanged({required bool restarting}) async {
+    _libraryChanged = true;
+    _loadGeneration++;
+    if (!restarting) await loadConfig(preserveStagedChanges: true);
+  }
+
+  Map<String, dynamic> _updatedDrafts(Map<String, dynamic> values) {
+    final staged = {...state.stagedChanges};
+    for (final path in state.stagedChanges.keys) {
+      if (state.schema?.collection(path) == null ||
+          jsonEquals(state.values[path], values[path])) {
+        continue;
+      }
+      final old = {for (final row in entriesOf(state.values[path])) row['id']};
+      final fresh = entriesOf(values[path]);
+      final current = {for (final row in fresh) row['id']};
+      final draft = entriesOf(staged[path]);
+      final edited = {for (final row in draft) row['id']};
+      final merged = [
+        for (final row in draft)
+          if (!old.contains(row['id']) || current.contains(row['id'])) row,
+        for (final row in fresh)
+          if (!old.contains(row['id']) && !edited.contains(row['id'])) row,
+      ];
+      if (jsonEquals(merged, fresh)) {
+        staged.remove(path);
+      } else {
+        staged[path] = merged;
+      }
+    }
+    return staged;
+  }
+
   Future<void> loadConfig({bool preserveStagedChanges = false}) async {
     final server = _server();
+    final generation = ++_loadGeneration;
     state = state.copyWith(isLoading: true, error: null);
     try {
       final api = ref.read(kalinkaProxyProvider);
@@ -193,7 +231,7 @@ class SettingsNotifier extends Notifier<SettingsState> {
         api.getSettingsSchema(),
         api.getSettings(),
       ]);
-      if (_stale(server)) return;
+      if (_stale(server) || generation != _loadGeneration) return;
       final schema = results[0] as PresentationSchema;
       final envelope = (results[1] as Map).cast<String, dynamic>();
       final values = (envelope['values'] as Map? ?? {}).cast<String, dynamic>();
@@ -204,6 +242,14 @@ class SettingsNotifier extends Notifier<SettingsState> {
       // fields the server resolves live (shares it found, drives plugged
       // in); absent fields fall back to the schema's static enum_values.
       final enumOptions = _optionsFromEnvelope(envelope);
+      final staged = !preserveStagedChanges
+          ? <String, dynamic>{}
+          : _libraryChanged
+          ? _updatedDrafts(values)
+          : state.stagedChanges;
+      final revalidate = _libraryChanged && staged.isNotEmpty;
+      _libraryChanged = false;
+      _validationGeneration++;
 
       state = state.copyWith(
         schema: schema,
@@ -214,13 +260,14 @@ class SettingsNotifier extends Notifier<SettingsState> {
         values: values,
         secretsSet: secretsSet,
         enumOptions: enumOptions,
-        stagedChanges: preserveStagedChanges ? state.stagedChanges : {},
+        stagedChanges: staged,
         issues: {},
         isLoading: false,
       );
+      if (revalidate) _scheduleValidation();
       await _refreshServerName(values);
     } catch (e) {
-      if (_stale(server)) return;
+      if (_stale(server) || generation != _loadGeneration) return;
       state = state.copyWith(isLoading: false, error: e.toString());
     }
   }
@@ -457,6 +504,13 @@ class SettingsNotifier extends Notifier<SettingsState> {
     bool deferImmediate = false,
     bool onlyImmediate = false,
   }) async {
+    if (_libraryChanged) {
+      final server = _server();
+      await loadConfig(preserveStagedChanges: true);
+      if (_stale(server) || _libraryChanged) {
+        throw StateError('Refresh My Library before saving settings.');
+      }
+    }
     final version = state.schemaVersion;
     if (version == null || state.stagedChanges.isEmpty) return;
     // Only what is sent here is saved; an edit staged during the round trip

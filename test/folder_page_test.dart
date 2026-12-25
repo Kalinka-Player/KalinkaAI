@@ -1,5 +1,8 @@
 import 'dart:async';
 import 'dart:io';
+import 'dart:ui' show PointerDeviceKind;
+
+import 'package:flutter/services.dart';
 
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -274,7 +277,8 @@ StorageVolume _drive(String id) => StorageVolume(
 
 const _drivesRoot = 'kalinka:drives:catalog:root';
 
-BrowseItem _driveFolder(String name) => BrowseItem(
+BrowseItem _driveFolder(String name, {String? icon}) => BrowseItem(
+  icon: icon,
   id: 'kalinka:drives:catalog:folder.$name',
   name: name,
   canBrowse: true,
@@ -288,11 +292,76 @@ BrowseItem _driveFolder(String name) => BrowseItem(
   ),
 );
 
+class _ShareApi extends _FolderApi {
+  _ShareApi(List<BrowseItem> roots) : super({_drivesRoot: roots});
+
+  final attempts = <(SmbLogin, String)>[];
+  final requested = <SmbLogin>[];
+  final nfs = <NfsTarget>[];
+  Completer<void>? connecting;
+  int rescans = 0;
+  int pendingScans = 0;
+
+  @override
+  Future<void> rescanShares() async {
+    rescans++;
+  }
+
+  @override
+  Future<StorageDeviceList> listStorageDevices() async => pendingScans-- > 0
+      ? const StorageDeviceList(scanning: true)
+      : const StorageDeviceList(
+          devices: [
+            StorageDevice(
+              id: 'nfs-test',
+              label: 'Recordings',
+              medium: StorageMedium.network,
+              nfs: NfsTarget(host: 'recorder', export: '/recordings'),
+              canMount: true,
+            ),
+          ],
+        );
+
+  @override
+  Future<BrowseItem> openNfs(NfsTarget target) async {
+    nfs.add(target);
+    await connecting?.future;
+    return _driveFolder('Recordings', icon: 'network_share');
+  }
+
+  @override
+  Future<Map<String, dynamic>> getServerVersion() async => {
+    'storage': {'smb': true},
+  };
+
+  @override
+  Future<SmbDiscovery> smbHosts() async => (
+    hosts: {'192.0.2.5': 'Stereo NAS'},
+    connected: {'smb://192.0.2.5/Saved'},
+  );
+
+  @override
+  Future<List<String>> smbShares(SmbLogin login) async {
+    requested.add(login);
+    return ['Saved', 'Music', 'Public'];
+  }
+
+  @override
+  Future<BrowseItem> connectSmb(SmbLogin login, String path) async {
+    attempts.add((login, path));
+    await connecting?.future;
+    if (path == 'Music' && login.password != 'test-value') {
+      throw const SmbFailure('Access denied');
+    }
+    return _driveFolder(path, icon: 'network_share');
+  }
+}
+
 void _openDrives(ProviderContainer container) => container
     .read(searchSessionProvider.notifier)
     .openCatalog(
       id: _drivesRoot,
-      title: 'Drives',
+      title: 'Drives & shares',
       folderLayout: true,
       live: true,
       onStorage: true,
@@ -309,6 +378,7 @@ Future<ProviderContainer> _pumpDrives(
   WidgetTester tester,
   _FolderApi api, {
   bool kept = false,
+  GlobalKey? capture,
 }) async {
   final container = ProviderContainer(
     overrides: [
@@ -328,6 +398,10 @@ Future<ProviderContainer> _pumpDrives(
     UncontrolledProviderScope(
       container: container,
       child: MaterialApp(
+        theme: capture == null ? null : AppTheme.dark(),
+        builder: capture == null
+            ? null
+            : (_, child) => RepaintBoundary(key: capture, child: child),
         home: Scaffold(
           body: kept
               ? BrowseVisitScope(
@@ -639,6 +713,254 @@ void main() {
       );
     },
   );
+
+  testWidgets(
+    'Drives separates USB and saved shares from available SMB shares',
+    (tester) async {
+      if (Platform.environment.containsKey('KALINKA_REVIEW_DIR')) {
+        await tester.runAsync(loadAppFonts);
+      }
+      tester.view.physicalSize = const Size(390, 820);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      final capture = GlobalKey();
+      final api = _ShareApi([
+        _driveFolder('SanDisk', icon: 'usb_drive'),
+        _driveFolder('Saved', icon: 'network_share'),
+      ]);
+      final container = await _pumpDrives(tester, api, capture: capture);
+      expect(_heading('DRIVES'), findsOneWidget);
+      expect(_heading('NETWORK SHARES'), findsOneWidget);
+      expect(find.text('Saved'), findsOneWidget);
+      expect(find.text('Public'), findsOneWidget);
+      expect(api.requested.single.username, isNull);
+      await captureForReview(tester, capture, 'shares');
+      await tester.tap(find.text('Music'));
+      await tester.pumpAndSettle();
+      expect(find.text('Account'), findsOneWidget);
+      expect(api.attempts, isEmpty);
+      await tester.tap(find.text('Account'));
+      await tester.pumpAndSettle();
+      await tester.enterText(
+        find.byKey(const ValueKey('smb-user')),
+        'listener',
+      );
+      final password = find.byKey(const ValueKey('smb-password'));
+      await tester.enterText(password, 'test-value');
+      expect(
+        tester
+            .widget<TextField>(
+              find.descendant(of: password, matching: find.byType(TextField)),
+            )
+            .obscureText,
+        isTrue,
+      );
+      await tester.pumpAndSettle();
+      await captureForReview(tester, capture, 'share-login');
+      await tester.tap(find.byKey(const ValueKey('smb-go')));
+      await tester.pumpAndSettle();
+      final (login, path) = api.attempts.last;
+      expect(login.host, '192.0.2.5');
+      expect(login.username, 'listener');
+      expect(login.password, 'test-value');
+      expect(path, 'Music');
+      expect(container.read(searchSessionProvider).shownListing.title, 'Music');
+      expect(_heading('NETWORK SHARES'), findsNothing);
+    },
+  );
+
+  testWidgets('NFS exports open without an SMB sign-in', (tester) async {
+    final api = _ShareApi([]);
+    final container = await _pumpDrives(tester, api);
+    await tester.tap(find.text('Recordings'));
+    await tester.pumpAndSettle();
+    expect(api.nfs.single.address, 'recorder:/recordings');
+    expect(api.attempts, isEmpty);
+    expect(
+      container.read(searchSessionProvider).shownListing.title,
+      'Recordings',
+    );
+  });
+
+  testWidgets('a volume notification can arrive before the mount answer', (
+    tester,
+  ) async {
+    final api = _ShareApi([])..connecting = Completer();
+    final container = await _pumpDrives(tester, api);
+    await tester.tap(find.text('Recordings'));
+    await tester.pumpAndSettle();
+    (container.read(storageVolumesProvider.notifier) as _Drives).swap(
+      'Recordings',
+    );
+    await tester.pumpAndSettle();
+    api.connecting!.complete();
+    await tester.pumpAndSettle();
+    expect(
+      container.read(searchSessionProvider).shownListing.title,
+      'Recordings',
+    );
+  });
+
+  testWidgets(
+    'refresh asks the streamer to scan and an NFS export can be typed',
+    (tester) async {
+      final api = _ShareApi([]);
+      final container = await _pumpDrives(tester, api);
+      await tester.tap(find.byTooltip('Refresh network shares'));
+      await tester.pumpAndSettle();
+      expect(api.rescans, 1);
+      await tester.tap(find.byKey(const ValueKey('connect-smb')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('NFS'));
+      await tester.pumpAndSettle();
+      expect(find.text('Account'), findsNothing);
+      await tester.enterText(
+        find.byKey(const ValueKey('smb-host')),
+        'nas.local',
+      );
+      await tester.enterText(find.byKey(const ValueKey('smb-path')), '/albums');
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('smb-go')));
+      await tester.pumpAndSettle();
+      expect(api.nfs.single.address, 'nas.local:/albums');
+      expect(
+        container.read(searchSessionProvider).shownListing.title,
+        'Recordings',
+      );
+    },
+  );
+
+  testWidgets('a slow scan can find an export after the first nine seconds', (
+    tester,
+  ) async {
+    final api = _ShareApi([])..pendingScans = 4;
+    await _pumpDrives(tester, api);
+    for (var i = 0; i < 4; i++) {
+      expect(find.text('Recordings'), findsNothing);
+      await tester.pump(const Duration(seconds: 3));
+      await tester.pumpAndSettle();
+    }
+    expect(find.text('Recordings'), findsOneWidget);
+  });
+
+  testWidgets('a scan that never ends offers another refresh', (tester) async {
+    final api = _ShareApi([])..pendingScans = 30;
+    await _pumpDrives(tester, api);
+    for (var i = 0; i < 10; i++) {
+      await tester.pump(const Duration(seconds: 3));
+      await tester.pumpAndSettle();
+    }
+    expect(find.textContaining('taking longer'), findsOneWidget);
+    api.pendingScans = 0;
+    await tester.tap(find.byTooltip('Refresh network shares'));
+    await tester.pumpAndSettle();
+    expect(find.text('Recordings'), findsOneWidget);
+    expect(find.textContaining('taking longer'), findsNothing);
+  });
+
+  testWidgets('an authenticated mount cannot be dismissed while pending', (
+    tester,
+  ) async {
+    final api = _ShareApi([])..connecting = Completer();
+    final container = await _pumpDrives(tester, api);
+    await tester.tap(find.text('Public'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('smb-go')));
+    await tester.pumpAndSettle();
+    expect(api.attempts, hasLength(1));
+    await tester.tap(find.text('Cancel'), kind: PointerDeviceKind.mouse);
+    await tester.tapAt(const Offset(5, 5));
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    expect(find.text('Connecting…'), findsOneWidget);
+    api.connecting!.complete();
+    await tester.pumpAndSettle();
+    expect(find.text('Connecting…'), findsNothing);
+    expect(container.read(searchSessionProvider).shownListing.title, 'Public');
+  });
+
+  testWidgets('a guest opens a discovered share without a drive', (
+    tester,
+  ) async {
+    final api = _ShareApi([]);
+    final container = await _pumpDrives(tester, api);
+    expect(_heading('NETWORK SHARES'), findsOneWidget);
+    await tester.tap(find.text('Public'), kind: PointerDeviceKind.mouse);
+    await tester.pumpAndSettle();
+    expect(api.attempts, isEmpty);
+    await tester.tap(find.byKey(const ValueKey('smb-go')));
+    await tester.pumpAndSettle();
+    expect(container.read(searchSessionProvider).shownListing.title, 'Public');
+    final (login, path) = api.attempts.single;
+    expect(login.request(path: path), {
+      'host': '192.0.2.5',
+      'port': 445,
+      'mode': 'guest',
+      'path': 'Public',
+    });
+  });
+
+  testWidgets('an unlisted server can list shares, retry and switch to guest', (
+    tester,
+  ) async {
+    final api = _ShareApi([]);
+    final container = await _pumpDrives(tester, api);
+    await tester.tap(find.byKey(const ValueKey('connect-smb')));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byKey(const ValueKey('smb-host')), 'nas:1445');
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('List shares'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('List shares'));
+    await tester.pumpAndSettle();
+    expect(api.requested.last.port, 1445);
+    expect(api.requested.last.host, 'nas');
+    await tester.ensureVisible(find.text('Music').last);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Music').last);
+    await tester.pumpAndSettle();
+    expect(find.text('Access denied'), findsOneWidget);
+    await tester.ensureVisible(find.text('Account'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Account'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byKey(const ValueKey('smb-user')), 'listener');
+    await tester.enterText(
+      find.byKey(const ValueKey('smb-password')),
+      'unused',
+    );
+    await tester.tap(find.text('Guest'));
+    await tester.pumpAndSettle();
+    await tester.enterText(
+      find.byKey(const ValueKey('smb-path')),
+      'Public/Jazz',
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('smb-go')));
+    await tester.pumpAndSettle();
+    expect(api.attempts.last.$1.password, isNull);
+    expect(
+      container.read(searchSessionProvider).shownListing.title,
+      'Public/Jazz',
+    );
+  });
+
+  testWidgets('Escape leaves text editing before dismissing the SMB dialog', (
+    tester,
+  ) async {
+    final api = _ShareApi([]);
+    await _pumpDrives(tester, api);
+    await tester.tap(find.byKey(const ValueKey('connect-smb')));
+    await tester.pumpAndSettle();
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('smb-host')), findsOneWidget);
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('smb-host')), findsNothing);
+    expect(api.attempts, isEmpty);
+  });
 
   testWidgets('a drive keeps folder rows while another page is on its way', (
     tester,

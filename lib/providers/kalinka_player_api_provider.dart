@@ -243,6 +243,18 @@ abstract class KalinkaPlayerProxy {
   /// Where a Drives page is on storage, and what a library makes of it.
   Future<StorageLocation> storageLocation(String entityId);
 
+  /// Servers and folders already accessible on the streamer.
+  Future<SmbDiscovery> smbHosts();
+
+  /// Disk shares visible to this guest or account.
+  Future<List<String>> smbShares(SmbLogin login);
+
+  /// Verify the login and return a browsable folder without indexing it.
+  Future<BrowseItem> connectSmb(SmbLogin login, String path);
+
+  /// Open an NFS export without changing startup settings.
+  Future<BrowseItem> openNfs(NfsTarget target);
+
   /// The folders in [path] on the server, or the places folders can be in
   /// when it is null.
   Future<ServerFolderList> listServerFolders({
@@ -252,7 +264,7 @@ abstract class KalinkaPlayerProxy {
   });
 
   /// Adds a Drives folder to the library that answered for it.
-  Future<AdoptResult> adoptStorage(String entityId);
+  Future<AdoptResult> adoptStorage(String entityId, {bool? mountAtStart});
 
   /// Takes a Drives folder that is a library source out of that library.
   Future<AdoptResult> releaseStorage(String entityId);
@@ -1253,6 +1265,68 @@ class KalinkaPlayerProxyImpl implements KalinkaPlayerProxy {
   }
 
   @override
+  Future<SmbDiscovery> smbHosts() async {
+    final response = await client.get('/server/storage/smb');
+    return (
+      hosts: Map<String, String>.from(response.data['hosts']),
+      connected: Set<String>.from(response.data['connected']),
+    );
+  }
+
+  Future<Map<String, dynamic>> _smbRequest(
+    SmbLogin login, {
+    String? path,
+  }) async {
+    try {
+      final response = await client.post(
+        '/server/storage/smb/${path == null ? 'list' : 'connect'}',
+        data: login.request(path: path),
+        options: Options(followRedirects: false),
+      );
+      return Map<String, dynamic>.from(response.data);
+    } on DioException catch (e) {
+      throw SmbFailure(switch (e.response?.statusCode) {
+        403 => 'Access denied. Check your sign-in or enter a share name.',
+        409 => 'Disconnect this share in Settings before signing in again.',
+        422 => 'Check the server, share and sign-in details.',
+        _ when path == null =>
+          'Cannot list shares. Enter the share name directly.',
+        _ => 'Cannot open the share. Check the server and folder.',
+      });
+    }
+  }
+
+  @override
+  Future<List<String>> smbShares(SmbLogin login) async {
+    final answer = await _smbRequest(login);
+    return List<String>.from(answer['shares']);
+  }
+
+  @override
+  Future<BrowseItem> connectSmb(SmbLogin login, String path) async =>
+      BrowseItem.fromJson(await _smbRequest(login, path: path));
+
+  @override
+  Future<BrowseItem> openNfs(NfsTarget target) async {
+    try {
+      final response = await client.post(
+        '/server/storage/shares/open',
+        data: {
+          'host': target.host,
+          'export': target.export,
+          if (target.version != null) 'version': target.version,
+        },
+      );
+      return BrowseItem.fromJson(Map<String, dynamic>.from(response.data));
+    } on DioException catch (e) {
+      throw Exception(
+        _detail(e) ??
+            'Cannot open this NFS share. Check the export and permissions.',
+      );
+    }
+  }
+
+  @override
   Future<StorageLocation> storageLocation(String entityId) async {
     try {
       final response = await client.get(
@@ -1285,11 +1359,17 @@ class KalinkaPlayerProxyImpl implements KalinkaPlayerProxy {
   }
 
   @override
-  Future<AdoptResult> adoptStorage(String entityId) async {
+  Future<AdoptResult> adoptStorage(
+    String entityId, {
+    bool? mountAtStart,
+  }) async {
     try {
       final response = await client.post(
         '/server/storage/adopt',
-        data: jsonEncode({'entity_id': entityId}),
+        data: jsonEncode({
+          'entity_id': entityId,
+          'mount_at_start': ?mountAtStart,
+        }),
       );
       return AdoptResult.fromJson(Map<String, dynamic>.from(response.data));
     } on DioException catch (e) {

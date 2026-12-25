@@ -2,12 +2,68 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import 'package:kalinka/data_model/presentation_schema.dart';
 import 'package:kalinka/data_model/storage.dart';
+import 'package:kalinka/providers/connection_settings_provider.dart';
+import 'package:kalinka/providers/settings_provider.dart';
 import 'package:kalinka/providers/demo_mode.dart';
+import 'package:kalinka/providers/kalinka_player_api_provider.dart';
 import 'package:kalinka/providers/source_modules_provider.dart';
 import 'package:kalinka/providers/storage_volumes_provider.dart';
 import 'package:kalinka/widgets/search/drive_folder_actions.dart';
 import 'package:kalinka/widgets/search_cards/action_pill_button.dart';
+
+const _sources = 'input_modules.localfiles.music_sources';
+
+class _Api implements KalinkaPlayerProxy {
+  bool saved = false;
+  Map<String, dynamic>? changes;
+
+  @override
+  Future<PresentationSchema> getSettingsSchema() async =>
+      const PresentationSchema(schemaVersion: 'v1', pages: []);
+
+  @override
+  Future<Map<String, dynamic>> getSettings() async => {
+    'values': {
+      _sources: [
+        {'id': 'disk'},
+        if (saved) {'id': 'smb'},
+      ],
+    },
+    'secrets_set': [if (saved) '$_sources.smb.authentication.password'],
+  };
+
+  @override
+  Future<Set<String>?> saveSettings({
+    required String schemaVersion,
+    required Map<String, dynamic> changes,
+  }) async {
+    this.changes = changes;
+    return null;
+  }
+
+  @override
+  Future<AdoptResult> releaseStorage(String entityId) async {
+    saved = false;
+    return const AdoptResult(module: 'localfiles', restartRequired: false);
+  }
+
+  final adoptions = <bool?>[];
+
+  @override
+  Future<AdoptResult> adoptStorage(
+    String entityId, {
+    bool? mountAtStart,
+  }) async {
+    saved = true;
+    adoptions.add(mountAtStart);
+    return const AdoptResult(module: 'localfiles', restartRequired: false);
+  }
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
 
 const _stick = StorageVolume(
   id: '3A1F',
@@ -38,10 +94,16 @@ Future<void> _pump(
   WidgetTester tester,
   StorageLocation? location, {
   double width = 600,
+  _Api? api,
 }) async {
   await tester.pumpWidget(
     ProviderScope(
       overrides: [
+        kalinkaProxyProvider.overrideWithValue(api ?? _Api()),
+        connectionSettingsProvider.overrideWithBuild(
+          (ref, notifier) =>
+              const ConnectionSettings(name: 'box', host: 'box', port: 8000),
+        ),
         storageVolumesProvider.overrideWith(_Volumes.new),
         driveLocationProvider.overrideWith((ref, id) async => location),
         demoModeProvider.overrideWithValue(false),
@@ -67,6 +129,91 @@ Future<void> _pump(
 }
 
 void main() {
+  for (final adding in [true, false]) {
+    testWidgets(
+      'editing a disk after ${adding ? "adding" : "removing"} a share keeps the library change',
+      (tester) async {
+        final api = _Api()..saved = !adding;
+        await _pump(
+          tester,
+          StorageLocation(
+            path: '/media/kalinka/share/Jazz',
+            smb: true,
+            library: _library(holds: !adding, removable: !adding),
+          ),
+          api: api,
+        );
+        final container = ProviderScope.containerOf(
+          tester.element(find.byType(DriveFolderActions)),
+          listen: false,
+        );
+        final settings = container.read(settingsProvider.notifier);
+        await settings.loadConfig();
+        await tester.tap(find.byKey(const ValueKey('drive-library')));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text(adding ? 'Add to library' : 'Remove').last);
+        await tester.pumpAndSettle();
+        final state = container.read(settingsProvider);
+        expect(
+          state.secretsSet.contains('$_sources.smb.authentication.password'),
+          adding,
+        );
+        final sources = [...state.values[_sources] as List];
+        sources.first = {'id': 'disk', 'label': 'Edited'};
+        settings.stageChange(_sources, sources);
+        await settings.applyChanges();
+        expect(api.changes![_sources], [
+          {'id': 'disk', 'label': 'Edited'},
+          if (adding) {'id': 'smb'},
+        ]);
+        await tester.pump(const Duration(seconds: 3));
+      },
+    );
+  }
+
+  testWidgets('NFS adoption lets the listener keep the startup mount off', (
+    tester,
+  ) async {
+    final api = _Api();
+    await _pump(
+      tester,
+      StorageLocation(
+        path: '/media/kalinka/nfs-a',
+        mountAtStart: true,
+        library: _library(),
+      ),
+      api: api,
+    );
+    await tester.tap(find.byKey(const ValueKey('drive-library')));
+    await tester.pumpAndSettle();
+    expect(find.text('Mount after restart'), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('nfs-remount')));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('manually'), findsOneWidget);
+    await tester.tap(find.text('Add to library').last);
+    await tester.pumpAndSettle();
+    expect(api.adoptions, [false]);
+    await tester.pump(const Duration(seconds: 3));
+  });
+  testWidgets(
+    'adding a share explains when sign-in is saved and never offers eject',
+    (tester) async {
+      await _pump(
+        tester,
+        StorageLocation(
+          path: '/media/kalinka/share/Jazz',
+          smb: true,
+          library: _library(),
+        ),
+      );
+      expect(find.byKey(const ValueKey('drive-eject')), findsNothing);
+      await tester.tap(find.byKey(const ValueKey('drive-library')));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('encrypted on the streamer'), findsOneWidget);
+      expect(find.textContaining('unplugged'), findsNothing);
+    },
+  );
+
   testWidgets('a folder the library lacks offers to be added', (tester) async {
     await _pump(
       tester,
