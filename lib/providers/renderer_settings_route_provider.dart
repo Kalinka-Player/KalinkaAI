@@ -6,9 +6,6 @@ import '../data_model/settings_destination.dart';
 class RendererSettingsRoute {
   final String rendererId;
   final bool fromSettings;
-
-  /// Audio output, or Audio conversion.
-  final SettingsDestination destination;
   final SettingsSearchResult? searchResult;
 
   /// Friendly name, carried so the panel can title itself before its first
@@ -18,7 +15,6 @@ class RendererSettingsRoute {
   const RendererSettingsRoute({
     required this.rendererId,
     this.fromSettings = false,
-    this.destination = SettingsDestination.output,
     this.searchResult,
     required this.rendererName,
   });
@@ -42,13 +38,11 @@ class RendererSettingsRouteNotifier extends Notifier<RendererSettingsRoute?> {
     String rendererId,
     String rendererName, {
     bool fromSettings = false,
-    SettingsDestination destination = SettingsDestination.output,
     SettingsSearchResult? searchResult,
   }) {
     state = RendererSettingsRoute(
       rendererId: rendererId,
       fromSettings: fromSettings,
-      destination: destination,
       searchResult: searchResult,
       rendererName: rendererName,
     );

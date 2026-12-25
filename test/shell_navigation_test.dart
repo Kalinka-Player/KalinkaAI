@@ -65,6 +65,12 @@ import 'package:kalinka/widgets/mini_player.dart';
 import 'package:kalinka/widgets/keyboard/app_keyboard_navigation.dart';
 import 'package:kalinka/widgets/keyboard/on_screen_keyboard_host.dart';
 import 'package:kalinka/widgets/now_playing_content.dart';
+import 'package:kalinka/providers/kalinka_player_api_provider.dart'
+    show RendererConfigException;
+import 'package:kalinka/providers/toast_provider.dart';
+import 'package:kalinka/widgets/renderer_upgrade_dialog.dart';
+import 'package:kalinka/widgets/kalinka_button.dart';
+import 'package:kalinka/widgets/output_settings_dropdown.dart';
 import 'package:kalinka/widgets/renderer_switcher.dart';
 import 'package:kalinka/widgets/search/search_composer.dart';
 import 'package:kalinka/widgets/search/search_session_view.dart';
@@ -190,28 +196,30 @@ class _RendererApi extends _Api {
       });
 }
 
-class _ConvertingApi extends _RendererApi {
+/// Outputs of which only a connected, compatible one answers for its settings.
+class _OutputsApi extends _RendererApi {
+  _OutputsApi(this.outputs);
+
+  final List<RendererInfo> outputs;
+  final upgraded = <String>[];
+
   @override
-  Future<RendererConfigSnapshot> getRendererConfig(String rendererId) async =>
-      RendererConfigSnapshot.fromJson({
-        'sections': [
-          {
-            'path': 'core.transcoder',
-            'title': 'Audio conversion',
-            'fields': [
-              {
-                'path': 'core.transcoder.mode',
-                'title': 'Convert tracks',
-                'type': 'enum',
-                'value': 'automatic',
-                'options': [
-                  {'value': 'automatic', 'label': 'Automatic'},
-                ],
-              },
-            ],
-          },
-        ],
-      });
+  Future<List<RendererInfo>> listRenderers() async => outputs;
+
+  @override
+  Future<RendererConfigSnapshot> getRendererConfig(String rendererId) async {
+    final asked = outputs.singleWhere((r) => r.rendererId == rendererId);
+    if (!asked.isConnected || !asked.compatible) {
+      throw RendererConfigException('${asked.friendlyName} did not answer');
+    }
+    return super.getRendererConfig(rendererId);
+  }
+
+  @override
+  Future<String> upgradeRenderer(String rendererId) async {
+    upgraded.add(rendererId);
+    return '';
+  }
 }
 
 class _SearchRendererApi extends _RendererApi {
@@ -1827,38 +1835,6 @@ void main() {
     );
   }
 
-  for (final size in const [Size(390, 844), Size(1440, 900)]) {
-    testWidgets(
-      'Settings opens audio conversion directly, and Back returns, at ${size.width}',
-      (tester) async {
-        final container = await _pump(
-          tester,
-          api: _ConvertingApi(),
-          size: size,
-        );
-        container.read(settingsOverviewRequestProvider.notifier).open();
-        await tester.pumpAndSettle();
-        await tester.tap(find.text('Audio conversion').hitTestable().first);
-        await tester.pumpAndSettle();
-        final page = find.byType(RendererSettingsScreen);
-        expect(
-          find.descendant(of: page, matching: find.text('Convert tracks')),
-          findsOneWidget,
-        );
-        await tester.tap(
-          find
-              .descendant(
-                of: page,
-                matching: find.byKey(const ValueKey('settings-back')),
-              )
-              .hitTestable(),
-        );
-        await tester.pumpAndSettle();
-        expect(page, findsNothing);
-      },
-    );
-  }
-
   testWidgets(
     'settings clear playback before the platform IME and return after dismissal',
     (tester) async {
@@ -2057,7 +2033,7 @@ void main() {
   }
 
   for (final size in [const Size(390, 844), const Size(1440, 900)]) {
-    testWidgets('Only Audio output switches renderers at $size', (
+    testWidgets('Only Audio output picks the output to edit at $size', (
       tester,
     ) async {
       final key = GlobalKey();
@@ -2089,8 +2065,9 @@ void main() {
       expect(indicator, findsNothing);
       await tester.tap(picker);
       await tester.pumpAndSettle();
-      expect(find.byType(RendererPickerContent), findsOneWidget);
-      Navigator.of(tester.element(find.byType(RendererPickerContent))).pop();
+      final outputs = find.byType(OutputSettingsList);
+      expect(outputs, findsOneWidget);
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
       await tester.pumpAndSettle();
 
       if (captures != null) {
@@ -2113,7 +2090,7 @@ void main() {
         findsOneWidget,
       );
       expect(
-        find.descendant(of: indicator, matching: find.text('Connected')),
+        find.descendant(of: indicator, matching: find.text('Active')),
         findsOneWidget,
       );
       expect(
@@ -2128,7 +2105,7 @@ void main() {
         find.descendant(of: indicator, matching: find.text('Living Room')),
       );
       await tester.pumpAndSettle();
-      expect(find.byType(RendererPickerContent), findsNothing);
+      expect(find.byType(OutputSettingsList), findsNothing);
       expect(find.text('Channel mapping').hitTestable(), findsOneWidget);
       await capture(tester, key, 'speaker-indicator-${size.width.toInt()}');
     });
@@ -2282,6 +2259,117 @@ void main() {
       expect(find.text('Download server logs').hitTestable(), findsOneWidget);
     },
   );
+
+  group('Audio output opens', () {
+    const kitchen = RendererInfo(
+      rendererId: 'kitchen',
+      friendlyName: 'Kitchen',
+      status: 'connected',
+    );
+    RendererInfo living({
+      String status = 'offline',
+      bool compatible = true,
+      bool active = true,
+    }) => RendererInfo(
+      rendererId: 'living',
+      friendlyName: 'Living Room',
+      status: status,
+      compatible: compatible,
+      updateAvailable: !compatible,
+      active: active,
+    );
+    Future<(ProviderContainer, _OutputsApi)> open(
+      WidgetTester tester,
+      List<RendererInfo> outputs,
+    ) async {
+      final api = _OutputsApi(outputs);
+      final container = await _pump(
+        tester,
+        api: api,
+        extra: [
+          queueFeaturesProvider.overrideWith((_) async => QueueFeatures.none),
+          storageVolumesProvider.overrideWithBuild((_, _) async => const []),
+          rendererIdentityProvider.overrideWith(
+            (_) async => const RendererIdentity(
+              rendererId: 'this-device',
+              instanceId: 'test',
+              friendlyName: 'Test',
+              softwareVersion: 'test',
+              os: 'linux',
+            ),
+          ),
+        ],
+      );
+      await tester.tap(_nav('configuration'));
+      await tester.pumpAndSettle();
+      final audio = find.byKey(const ValueKey('settings-tile-output'));
+      await tester.ensureVisible(audio);
+      await tester.pumpAndSettle();
+      await tester.tap(audio);
+      await tester.pumpAndSettle();
+      return (container, api);
+    }
+
+    String? edited(ProviderContainer container) =>
+        container.read(rendererSettingsRouteProvider)?.rendererId;
+
+    testWidgets('the active output even while it is away', (tester) async {
+      final (container, _) = await open(tester, [kitchen, living()]);
+      expect(edited(container), 'living');
+      expect(find.text('Disconnected'), findsOneWidget);
+      expect(find.text('Living Room did not answer'), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('settings-renderer-picker')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.widgetWithText(MenuItemButton, 'Kitchen'));
+      await tester.pumpAndSettle();
+      expect(edited(container), 'kitchen');
+      expect(find.text('Inactive'), findsOneWidget);
+      expect(find.textContaining('did not answer'), findsNothing);
+      expect(
+        find.textContaining('Search settings for Kitchen'),
+        findsOneWidget,
+      );
+    });
+
+    testWidgets('an output that needs an upgrade, to upgrade it', (
+      tester,
+    ) async {
+      final (container, api) = await open(tester, [
+        living(status: 'connected', compatible: false),
+      ]);
+      expect(edited(container), 'living');
+      expect(find.text('Needs an upgrade'), findsOneWidget);
+      await tester.tap(find.widgetWithText(KalinkaButton, 'Upgrade'));
+      await tester.pumpAndSettle();
+      await tester.tap(
+        find.descendant(
+          of: find.byType(RendererUpgradeDialog),
+          matching: find.widgetWithText(KalinkaButton, 'Upgrade'),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(api.upgraded, ['living']);
+      await tester.pump(const Duration(seconds: 10));
+    });
+
+    testWidgets('one that answers when none is active', (tester) async {
+      final (container, _) = await open(tester, [
+        living(active: false),
+        kitchen,
+      ]);
+      expect(edited(container), 'kitchen');
+    });
+
+    testWidgets('nothing when there is none, and says so', (tester) async {
+      final (container, _) = await open(tester, []);
+      expect(edited(container), isNull);
+      expect(
+        container.read(toastProvider).single.message,
+        'No output is connected to your server.',
+      );
+      await tester.pump(const Duration(seconds: 10));
+    });
+  });
 
   testWidgets(
     'Overview opens Audio output and keeps access to the other settings',

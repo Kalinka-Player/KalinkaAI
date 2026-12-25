@@ -24,7 +24,10 @@ import 'package:kalinka/providers/wire_event_provider.dart';
 import 'package:kalinka/renderer/renderer_identity.dart';
 import 'package:kalinka/screens/renderer_settings_screen.dart';
 import 'package:kalinka/theme/app_theme.dart';
+import 'package:kalinka/widgets/output_settings_dropdown.dart';
+import 'package:kalinka/widgets/renderer_status.dart';
 import 'package:kalinka/widgets/renderer_switcher.dart';
+import 'package:kalinka/widgets/settings_navigation.dart' show SettingsPane;
 import 'package:kalinka/widgets/slide_in_panel.dart';
 import 'package:kalinka/widgets/volume_control_slider.dart';
 
@@ -1167,6 +1170,51 @@ void main() {
     expect(api.selected, isEmpty, reason: 'playback must not be sent there');
   });
 
+  test('settings name the app\'s own renderer as the chip does', () async {
+    final api = _FakeApi();
+    api.renderers = [
+      for (final (id, name) in [
+        ('r-self', 'Chrome on Linux'),
+        ('r-other', 'Firefox on Windows'),
+      ])
+        RendererInfo.fromJson({
+          'renderer_id': id,
+          'friendly_name': name,
+          'kind': 'web',
+          'status': 'connected',
+          'platform': const {'os': 'web'},
+        }),
+    ];
+    final container = ProviderContainer(
+      overrides: [
+        ...overrides(api),
+        rendererIdentityProvider.overrideWith(
+          (ref) async => const RendererIdentity(
+            rendererId: 'r-self',
+            instanceId: 'i-self',
+            friendlyName: 'Chrome on Linux',
+            softwareVersion: '0.0.0',
+            os: 'web',
+          ),
+        ),
+      ],
+    );
+    addTearDown(container.dispose);
+    final names = [
+      for (final id in ['r-self', 'r-other', 'r-gone'])
+        container.listen(rendererNameProvider(id), (_, _) {}),
+    ];
+    await container.read(rendererListProvider.notifier).refresh();
+    await container.read(rendererIdentityProvider.future);
+    await container.pump();
+
+    expect(names.map((name) => name.read()), [
+      'This browser',
+      'Firefox on Windows',
+      null,
+    ]);
+  });
+
   testWidgets('the app\'s own renderer is named "This browser"', (
     tester,
   ) async {
@@ -1409,14 +1457,19 @@ void main() {
 
     expect(api.selected, isEmpty, reason: 'configuring is not switching');
     expect(find.byType(RendererSettingsScreen), findsOneWidget);
-    expect(find.text('Living Room'), findsOneWidget);
+    expect(
+      find.descendant(
+        of: find.byKey(const ValueKey('settings-renderer-picker')),
+        matching: find.text('Living Room'),
+      ),
+      findsOneWidget,
+    );
     expect(api.configuredRenderer, 'r-living');
   });
 
-  testWidgets(
-    'the renderer picker inside Audio output changes both playback and settings',
-    (tester) async {
-      final api = _FakeApi();
+  group('the output list inside Audio output', () {
+    Future<_FakeApi> openList(WidgetTester tester, [_FakeApi? fake]) async {
+      final api = fake ?? _FakeApi();
       await tester.pumpWidget(wrap(api));
       await tester.pumpAndSettle();
       await tester.tap(find.byIcon(Icons.speaker_group_outlined));
@@ -1425,13 +1478,89 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.byKey(const ValueKey('settings-renderer-picker')));
       await tester.pumpAndSettle();
-      await tester.tapAt(tester.getCenter(find.text('Kitchen')));
+      return api;
+    }
+
+    Finder inList(Finder finder) =>
+        find.descendant(of: find.byType(OutputSettingsList), matching: finder);
+    Finder rowOf(String name) =>
+        inList(find.widgetWithText(MenuItemButton, name));
+    String stateOf(WidgetTester tester, String name) => tester
+        .widget<Text>(
+          find
+              .descendant(
+                of: find.descendant(
+                  of: rowOf(name),
+                  matching: find.byType(RendererStatus),
+                ),
+                matching: find.byType(Text),
+              )
+              .first,
+        )
+        .data!;
+
+    testWidgets('names every output and its state, and no volume', (
+      tester,
+    ) async {
+      await openList(tester);
+      expect(stateOf(tester, 'Living Room'), 'Active');
+      expect(stateOf(tester, 'Kitchen'), 'Inactive');
+      expect(stateOf(tester, 'Study'), 'Disconnected');
+      expect(inList(find.byType(NowPlayingVolumeControl)), findsNothing);
+      expect(
+        find.descendant(
+          of: rowOf('Living Room'),
+          matching: find.byIcon(Icons.check_rounded),
+        ),
+        findsOneWidget,
+      );
+      expect(inList(find.byIcon(Icons.check_rounded)), findsOneWidget);
+    });
+
+    testWidgets('opens the settings of another and leaves playback alone', (
+      tester,
+    ) async {
+      final api = await openList(tester);
+      await tester.tap(rowOf('Kitchen'));
+      await tester.pumpAndSettle();
+      expect(api.selected, isEmpty);
+      expect(api.configuredRenderer, 'r-kitchen');
+      final page = find.byType(RendererSettingsScreen);
+      expect(
+        tester.widget<RendererSettingsScreen>(page).rendererId,
+        'r-kitchen',
+      );
+      expect(
+        find.descendant(of: page, matching: find.text('Inactive')),
+        findsOneWidget,
+      );
+    });
+
+    testWidgets('does not open one that cannot be reached', (tester) async {
+      final api = await openList(tester);
+      await tester.tap(rowOf('Study'));
+      await tester.pumpAndSettle();
+      expect(find.byType(OutputSettingsList), findsOneWidget);
+      expect(api.configuredRenderer, 'r-living');
+    });
+
+    testWidgets('follows playback being moved while it is open', (
+      tester,
+    ) async {
+      final api = await openList(tester);
+      await ProviderScope.containerOf(
+        tester.element(find.byType(OutputSettingsList)),
+      ).read(rendererListProvider.notifier).select('r-kitchen');
       await tester.pumpAndSettle();
       expect(api.selected, ['r-kitchen']);
-      expect(api.configuredRenderer, 'r-kitchen');
-      expect(find.byType(RendererSettingsScreen), findsOneWidget);
-    },
-  );
+      expect(stateOf(tester, 'Kitchen'), 'Active');
+      expect(stateOf(tester, 'Living Room'), 'Inactive');
+      final page = tester.widget<RendererSettingsScreen>(
+        find.byType(RendererSettingsScreen),
+      );
+      expect(page.rendererId, 'r-living', reason: 'its settings stay open');
+    });
+  });
 
   testWidgets('the settings panel is an overlay, not a pushed route', (
     tester,
@@ -1452,7 +1581,7 @@ void main() {
     expect(find.byType(RendererSwitcherButton), findsOneWidget);
   });
 
-  testWidgets('back slides the panel away and clears the route', (
+  testWidgets('settings open, switch and close without a transition', (
     tester,
   ) async {
     await tester.pumpWidget(wrap(_FakeApi()));
@@ -1460,18 +1589,40 @@ void main() {
 
     await tester.tap(find.byIcon(Icons.speaker_group_outlined));
     await tester.pumpAndSettle();
+    // Where the page is on the first frame that shows it.
+    Future<Offset> firstShown(String rendererId) async {
+      final page = find.byWidgetPredicate(
+        (w) => w is RendererSettingsScreen && w.rendererId == rendererId,
+      );
+      for (var i = 0; page.evaluate().isEmpty && i < 100; i++) {
+        await tester.pump(const Duration(milliseconds: 10));
+      }
+      return tester.getTopLeft(
+        find.descendant(of: page, matching: find.byType(SettingsPane)),
+      );
+    }
+
     await tester.tap(_gearOf('Living Room'));
+    final opened = await firstShown('r-living');
+    // Named at once, and never without settings before they were asked for.
+    final picker = find.byKey(const ValueKey('settings-renderer-picker'));
+    final named = tester.getRect(picker);
+    expect(find.textContaining('No settings'), findsNothing);
+    await tester.pumpAndSettle();
+    expect(tester.getTopLeft(picker), named.topLeft);
+    expect(tester.getTopLeft(find.byType(SettingsPane)), opened);
+
+    await tester.tap(picker);
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(MenuItemButton, 'Kitchen'));
+    expect(await firstShown('r-kitchen'), opened);
     await tester.pumpAndSettle();
     expect(find.byType(RendererSettingsScreen), findsOneWidget);
 
     await tester.tap(find.byTooltip('Back'));
-    // Mid-slide the panel is still there; only the host removes it, and only
-    // once the animation has run.
-    await tester.pump();
-    await tester.pump(kSlideInPanelDuration ~/ 2);
-    expect(find.byType(RendererSettingsScreen), findsOneWidget);
-
-    await tester.pumpAndSettle();
+    for (var i = 0; i < 3; i++) {
+      await tester.pump();
+    }
     expect(find.byType(RendererSettingsScreen), findsNothing);
     expect(find.byType(RendererSwitcherButton), findsOneWidget);
   });

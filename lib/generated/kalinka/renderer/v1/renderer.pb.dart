@@ -1842,6 +1842,7 @@ class Capabilities extends $pb.GeneratedMessage {
     OutputDevice? outputDevice,
     $core.Iterable<$core.int>? outputRatesHz,
     $core.Iterable<$core.int>? acceptedRatesHz,
+    DsdOutput? dsdOutput,
   }) {
     final result = create();
     if (dsd != null) result.dsd = dsd;
@@ -1853,6 +1854,7 @@ class Capabilities extends $pb.GeneratedMessage {
     if (outputDevice != null) result.outputDevice = outputDevice;
     if (outputRatesHz != null) result.outputRatesHz.addAll(outputRatesHz);
     if (acceptedRatesHz != null) result.acceptedRatesHz.addAll(acceptedRatesHz);
+    if (dsdOutput != null) result.dsdOutput = dsdOutput;
     return result;
   }
 
@@ -1884,6 +1886,8 @@ class Capabilities extends $pb.GeneratedMessage {
         8, _omitFieldNames ? '' : 'outputRatesHz', $pb.PbFieldType.KU3)
     ..p<$core.int>(
         9, _omitFieldNames ? '' : 'acceptedRatesHz', $pb.PbFieldType.KU3)
+    ..aOM<DsdOutput>(10, _omitFieldNames ? '' : 'dsdOutput',
+        subBuilder: DsdOutput.create)
     ..hasRequiredFields = false;
 
   @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
@@ -1986,6 +1990,68 @@ class Capabilities extends $pb.GeneratedMessage {
   /// PCM rates taken, resampled on the way out or not. Empty when unknown.
   @$pb.TagNumber(9)
   $pb.PbList<$core.int> get acceptedRatesHz => $_getList(8);
+
+  /// Absent from a renderer that predates it.
+  @$pb.TagNumber(10)
+  DsdOutput get dsdOutput => $_getN(9);
+  @$pb.TagNumber(10)
+  set dsdOutput(DsdOutput value) => $_setField(10, value);
+  @$pb.TagNumber(10)
+  $core.bool hasDsdOutput() => $_has(9);
+  @$pb.TagNumber(10)
+  void clearDsdOutput() => $_clearField(10);
+  @$pb.TagNumber(10)
+  DsdOutput ensureDsdOutput() => $_ensure(9);
+}
+
+/// The DSD that reaches the sound card as DSD, native or DoP, as the output and
+/// its volume are set now. Other DSD is converted to PCM or refused.
+class DsdOutput extends $pb.GeneratedMessage {
+  factory DsdOutput({
+    $core.Iterable<$core.int>? ratesHz,
+  }) {
+    final result = create();
+    if (ratesHz != null) result.ratesHz.addAll(ratesHz);
+    return result;
+  }
+
+  DsdOutput._();
+
+  factory DsdOutput.fromBuffer($core.List<$core.int> data,
+          [$pb.ExtensionRegistry registry = $pb.ExtensionRegistry.EMPTY]) =>
+      create()..mergeFromBuffer(data, registry);
+  factory DsdOutput.fromJson($core.String json,
+          [$pb.ExtensionRegistry registry = $pb.ExtensionRegistry.EMPTY]) =>
+      create()..mergeFromJson(json, registry);
+
+  static final $pb.BuilderInfo _i = $pb.BuilderInfo(
+      _omitMessageNames ? '' : 'DsdOutput',
+      package:
+          const $pb.PackageName(_omitMessageNames ? '' : 'kalinka.renderer.v1'),
+      createEmptyInstance: create)
+    ..p<$core.int>(1, _omitFieldNames ? '' : 'ratesHz', $pb.PbFieldType.KU3)
+    ..hasRequiredFields = false;
+
+  @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
+  DsdOutput clone() => deepCopy();
+  @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
+  DsdOutput copyWith(void Function(DsdOutput) updates) =>
+      super.copyWith((message) => updates(message as DsdOutput)) as DsdOutput;
+
+  @$core.override
+  $pb.BuilderInfo get info_ => _i;
+
+  @$core.pragma('dart2js:noInline')
+  static DsdOutput create() => DsdOutput._();
+  @$core.override
+  DsdOutput createEmptyInstance() => create();
+  @$core.pragma('dart2js:noInline')
+  static DsdOutput getDefault() =>
+      _defaultInstance ??= $pb.GeneratedMessage.$_defaultFor<DsdOutput>(create);
+  static DsdOutput? _defaultInstance;
+
+  @$pb.TagNumber(1)
+  $pb.PbList<$core.int> get ratesHz => $_getList(0);
 }
 
 /// A sound card, and whether it is there: a USB DAC switched off or unplugged

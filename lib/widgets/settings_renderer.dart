@@ -186,6 +186,7 @@ class SchemaFieldRenderer extends StatelessWidget {
         sublabel: help,
         helpDetails: field.helpDetails,
         isVertical: true,
+        splitColumns: scope.splitEditableRows,
         gutter: gutter,
         contentPadding: contentPadding,
         control: SettingsReadonlyCard(text: (value ?? '').toString()),

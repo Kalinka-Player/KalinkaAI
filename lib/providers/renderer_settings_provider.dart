@@ -5,7 +5,6 @@ import '../data_model/presentation_schema.dart'
 import '../data_model/renderer_config.dart';
 import '../data_model/renderer_config_adapter.dart';
 import 'kalinka_player_api_provider.dart';
-import 'renderer_preview_provider.dart';
 import 'settings_binding.dart';
 
 /// One renderer's settings page: what the renderer reported, plus the edits
@@ -87,8 +86,8 @@ class RendererSettingsState {
       values.containsKey('dsp.preamp') ||
       values.containsKey('dsp.preamp_db');
 
-  /// What the server converts for this output, a destination of its own; null
-  /// from a server that does not convert.
+  /// What the server converts for this output; null from a server that does
+  /// not convert.
   SectionSpec? get conversion =>
       sections.where((s) => s.id == _conversionId).firstOrNull;
 
@@ -271,7 +270,6 @@ class RendererSettingsNotifier extends Notifier<RendererSettingsState> {
       return;
     }
     if (!ref.mounted) return;
-    ref.invalidate(rendererPreviewProvider(rendererId));
     await load(keepStaged: immediate != null);
     if (!ref.mounted) return;
     state = state.copyWith(

@@ -13,6 +13,7 @@ import '../renderer/renderer_connection.dart';
 import '../renderer/renderer_engine.dart';
 import '../renderer/renderer_identity.dart';
 import '../renderer/renderer_platform.dart';
+import '../utils/renderer_fault_text.dart' show rendererDisplayName;
 import 'connection_settings_provider.dart';
 import 'connection_state_provider.dart';
 import 'demo_mode.dart';
@@ -45,6 +46,21 @@ final rendererIdentityProvider = FutureProvider<RendererIdentity>((ref) async {
     softwareVersion: info.version,
     os: kIsWeb ? 'web' : defaultTargetPlatform.name.toLowerCase(),
   );
+});
+
+/// What a listed renderer is called on this device; null for one not listed.
+final rendererNameProvider = Provider.autoDispose.family<String?, String>((
+  ref,
+  rendererId,
+) {
+  final renderer = ref.watch(
+    rendererListProvider.select(
+      (s) => s.renderers.where((r) => r.rendererId == rendererId).firstOrNull,
+    ),
+  );
+  if (renderer == null) return null;
+  final ownId = ref.watch(rendererIdentityProvider).value?.rendererId;
+  return rendererDisplayName(renderer, isSelf: rendererId == ownId);
 });
 
 final rendererWebSocketProvider = webSocketProvider('/renderer/ws');
@@ -171,6 +187,7 @@ final rendererHostProvider = Provider<void>((ref) {
     send: channel.sink.add,
     engine: engine,
     identity: identity,
+    formerDsd: readFormerDsdSettings(),
     onWelcomed: reconnect.connected,
     onDisconnected: (kind) {
       switch (kind) {

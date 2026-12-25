@@ -15,6 +15,9 @@ typedef SignalStage = ({
   bool? bitPerfect,
 });
 
+/// Starts the kind of a step the server's audio conversion did.
+const conversionStagePrefix = 'conversion.';
+
 const speakerMappingStage = 'speaker_mapping';
 const speakerCrossoverStage = 'speaker_crossover';
 
@@ -109,9 +112,10 @@ List<SignalStage> signalStages(
   final sentRate =
       sent?.sampleRate ?? (unstated ? originalRate(state) : decodedRate);
   final sentPcm = sent != null || unstated || _isPcm(audio?.sampleFormat ?? '');
-  final ownSteps = sent == null
-      ? steps
-      : steps?.skip(steps.lastIndexWhere((s) => s.kind == 'encode') + 1);
+  final converted = sent == null || steps == null
+      ? 0
+      : steps.lastIndexWhere((s) => s.kind == 'encode') + 1;
+  final ownSteps = steps?.skip(converted);
   // A step of any other kind may resample, and the renderer then says so.
   final stepsMayResample =
       ownSteps?.any((step) => !_rateKeepingSteps.contains(step.kind)) ?? false;
@@ -156,9 +160,10 @@ List<SignalStage> signalStages(
         bitPerfect: null,
       ),
     if (steps != null)
-      for (final step in steps)
+      for (final (i, step) in steps.indexed)
         (
           kind: switch ((step.kind, step.name)) {
+            _ when i < converted => '$conversionStagePrefix${step.kind}',
             ('channels', '2.1 crossover') => speakerCrossoverStage,
             ('channels', 'Channel mapping') => speakerMappingStage,
             _ => step.kind,

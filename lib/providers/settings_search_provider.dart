@@ -11,6 +11,7 @@ import 'app_update_provider.dart';
 import 'box_control_provider.dart';
 import 'box_power_off_timer_provider.dart';
 import 'connection_settings_provider.dart';
+import 'kalinka_player_api_provider.dart';
 import 'kiosk_provider.dart';
 import 'level_feed_provider.dart';
 import 'modules_state_provider.dart';
@@ -18,13 +19,24 @@ import 'network_setup_api.dart';
 import 'plugin_catalog_provider.dart';
 import 'plugin_state.dart';
 import 'renderer_dashboard_sections.dart';
-import 'renderer_preview_provider.dart';
+import 'renderer_provider.dart';
 import 'renderer_settings_provider.dart';
 import 'server_info_provider.dart';
 import 'server_update_provider.dart';
 import 'settings_provider.dart';
 import 'supervisor_api.dart';
 import 'soundcard_provider.dart';
+
+/// Outside Audio output there may be no mounted editor. Read the connected
+/// renderer once while search is open, without loading into an editor or
+/// changing any staged edits.
+final _rendererPreview = FutureProvider.autoDispose
+    .family<RendererSettingsState, String>((ref, id) async {
+      final config = await ref
+          .watch(kalinkaProxyProvider)
+          .getRendererConfig(id);
+      return RendererSettingsState.fromSnapshot(config);
+    }, retry: (_, _) => null);
 
 /// Read capabilities once per search. Starting a Wi-Fi setup controller here
 /// would poll the supervisor and could initiate a scan.
@@ -149,7 +161,6 @@ SettingsIndex settingsIndex(
           SettingsDestination.devices => 'amplifiers receivers',
           SettingsDestination.display => 'screen kiosk full-screen now playing',
           SettingsDestination.output => 'renderer',
-          SettingsDestination.conversion => 'transcoder transcoding resample',
           SettingsDestination.drives => 'mounts USB disk NAS',
           SettingsDestination.power => 'shutdown reboot',
           SettingsDestination.expert => 'advanced server',
@@ -206,7 +217,14 @@ SettingsIndex settingsIndex(
     if (ref.watch(kioskLaunchProvider)) displayRow('On-screen keyboard');
   }
   if (entries.contains(SettingsDestination.output)) {
-    final id = rendererId ?? ref.watch(configurableRendererProvider);
+    final active = rendererId == null
+        ? ref.watch(rendererListProvider.select((s) => s.active))
+        : null;
+    final id =
+        rendererId ??
+        (active != null && active.isConnected && active.compatible
+            ? active.rendererId
+            : null);
     if (id != null) {
       final box = ref.watch(rendererSoundcardBoxProvider(id)).value;
       if (box != null &&
@@ -224,7 +242,7 @@ SettingsIndex settingsIndex(
       index.loading |= state.loading;
       _output(index, state);
     } else if (id != null) {
-      final state = ref.watch(rendererPreviewProvider(id));
+      final state = ref.watch(_rendererPreview(id));
       index.loading |= state.isLoading;
       if (state.value case final value?) _output(index, value);
     }
@@ -411,9 +429,6 @@ void _plugins(SettingsIndex index, WidgetRef ref) {
 void _output(SettingsIndex index, RendererSettingsState state) {
   const output = SettingsDestination.output;
   if (!state.loaded) return;
-  if (state.conversion case final conversion?) {
-    index.schema(SettingsDestination.conversion, fields: conversion.fields);
-  }
   if (state.outputFields.isNotEmpty) {
     index.add(
       output,
@@ -434,9 +449,12 @@ void _output(SettingsIndex index, RendererSettingsState state) {
 
   index.add(
     output,
-    'Current renderer',
-    anchor: 'Current renderer',
-    aliases: groups.nameField == null ? '' : 'rename renderer name',
+    outputToEdit,
+    anchor: outputToEdit,
+    aliases: [
+      'current renderer',
+      if (groups.nameField != null) 'rename name',
+    ].join(' '),
   );
   group(
     'Device & speakers',
@@ -469,10 +487,36 @@ void _output(SettingsIndex index, RendererSettingsState state) {
       );
     }
   }
-  group('Sound processing', groups.processing, visible: state.hasRoomEq);
+  final conversion = state.conversion;
+  group(
+    'Sound processing',
+    groups.processing,
+    visible: state.hasRoomEq || conversion != null,
+  );
+  // Direct output disables the links to both pages. Show where to turn it off
+  // instead of bypassing that guard.
+  if (conversion != null) {
+    final page = audioConversionPage;
+    index.add(
+      output,
+      page.title,
+      aliases: 'transcoder transcoding resample direct output',
+      rendererPage: groups.direct ? null : page.id,
+      anchor: groups.direct ? 'Sound processing' : null,
+    );
+    if (!groups.direct) {
+      for (final field in conversion.fields) {
+        index.add(
+          output,
+          field.label,
+          parents: [page.title],
+          rendererPage: page.id,
+          anchor: field.path,
+        );
+      }
+    }
+  }
   if (state.hasRoomEq) {
-    // Direct output disables the Room EQ link. Show where to turn it off
-    // instead of bypassing that guard.
     if (groups.direct) {
       index.add(
         output,

@@ -41,9 +41,12 @@ support can still receive a single-track WAV from the server.
 
 The browser does not list DSD among what it plays. The server then sends DSD
 tracks through its transcoder as PCM, which takes less traffic than
-the original file. The rate, format, filter and level are the server's: open
-**Settings**, **General** and find **Transcoder**. Without a transcoder on the
-server a DSD track is skipped with the reason.
+the original file. The rate, filter and level are in **Settings**, **Audio
+output**, **Audio conversion**. Without a transcoder on the server a DSD track is
+skipped with the reason.
+
+The browser used to convert DSD itself. Settings chosen then stay in its storage,
+and it reports them read-only so that the server can take them over.
 
 A transcoded stream has no length and cannot be read in ranges. The file worker
 reads it once from its start, and a seek has the server send a new one.

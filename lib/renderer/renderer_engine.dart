@@ -79,6 +79,7 @@ class RendererEngine {
         ),
     ],
     outputRatesHz: [?_backend.mixRateHz],
+    dsdOutput: pb.DsdOutput(),
   );
 
   /// For Hello: the session this renderer is running, if any.

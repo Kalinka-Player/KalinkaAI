@@ -9,6 +9,8 @@ import 'settings_search_anchor.dart';
 import '../data_model/data_model.dart';
 import '../data_model/presentation_schema.dart';
 import '../data_model/renderer_config.dart';
+import '../data_model/settings_destination.dart'
+    show audioConversionPage, outputToEdit;
 import '../providers/app_state_provider.dart';
 import '../providers/bit_perfect_provider.dart';
 import '../providers/renderer_provider.dart';
@@ -21,7 +23,7 @@ import 'kalinka_button.dart';
 import 'kalinka_dialog.dart' show showKalinkaDialog;
 import 'playback_chain_diagram.dart';
 import 'renderer_name_dialog.dart';
-import 'renderer_switcher.dart';
+import 'output_settings_dropdown.dart';
 import 'renderer_status.dart';
 import 'configuration_appearance.dart';
 import 'room_eq/eq_card.dart';
@@ -34,6 +36,15 @@ import 'settings_controls/settings_section.dart';
 import 'settings_renderer.dart';
 import 'speaker_routing.dart';
 
+/// The setting on Audio conversion each of its steps leads to; null leads to
+/// the page as a whole.
+const conversionStageFields = <String, String?>{
+  '${conversionStagePrefix}dsd_to_pcm': 'core.transcoder.dsd_pcm_rate',
+  '${conversionStagePrefix}dsd_gain': 'core.transcoder.dsd_gain_db',
+  '${conversionStagePrefix}resample': 'core.transcoder.sample_rate',
+  '${conversionStagePrefix}encode': null,
+};
+
 /// Groups fields from the selected renderer. A renderer with a different
 /// schema can still expose its own sections through the full section editor.
 class RendererSettingsDashboard extends ConsumerStatefulWidget {
@@ -42,7 +53,9 @@ class RendererSettingsDashboard extends ConsumerStatefulWidget {
   final Set<String> roomEqFields;
   final RendererDashboardSections sections;
   final ValueChanged<String> onSection;
-  final VoidCallback onConversion;
+
+  /// Opens Audio conversion, at one of its settings when given its path.
+  final ValueChanged<String?> onConversion;
   final ValueChanged<RoomEqSection?> onRoomEq;
   final ValueChanged<String> onExpertField;
   final Widget? expertLink;
@@ -77,7 +90,7 @@ class _RendererSettingsDashboardState
     extends ConsumerState<RendererSettingsDashboard> {
   final _targets = <String, GlobalKey<SettingsJumpTargetState>>{};
 
-  static const _dsdConversionStages = {'dsd_to_pcm', 'dsd_gain'};
+  static const _offInDirect = 'Off while Direct output is on';
 
   static const _stageFields = <String, List<String>>{
     'output': ['output.device', 'output.driver'],
@@ -156,9 +169,10 @@ class _RendererSettingsDashboardState
           OpenSpeakerRouting(crossover: kind == speakerCrossoverStage),
         );
       }
-      if (_dsdConversionStages.contains(kind) &&
-          state.values['core.transcoder.mode'] == 'enabled') {
-        return widget.onConversion;
+      if (conversionStageFields.containsKey(kind)) {
+        return state.conversion == null || direct
+            ? null
+            : () => widget.onConversion(conversionStageFields[kind]);
       }
       final section = switch (kind) {
         'peq'
@@ -226,17 +240,33 @@ class _RendererSettingsDashboardState
         children: [
           if (audioRows.isNotEmpty)
             SettingsGroup(title: 'Device & speakers', rows: audioRows),
-          if (roomEqFields.isNotEmpty || processing.isNotEmpty)
+          if (roomEqFields.isNotEmpty ||
+              processing.isNotEmpty ||
+              state.conversion != null)
             SettingsGroup(
               title: 'Sound processing',
               rows: [
                 ...processing.map(field),
+                if (state.conversion != null)
+                  SettingsActionRow(
+                    label: audioConversionPage.title,
+                    leading: Icons.sync_alt_rounded,
+                    sublabel: direct
+                        ? _offInDirect
+                        : [
+                            ?state.optionLabel('core.transcoder.mode'),
+                            if (state.values['core.transcoder.mode'] ==
+                                'enabled')
+                              ?state.optionLabel('core.transcoder.format'),
+                          ].join('  ·  '),
+                    onTap: direct ? null : () => widget.onConversion(null),
+                  ),
                 if (roomEqFields.isNotEmpty)
                   SettingsActionRow(
                     label: 'Room EQ',
                     leading: Icons.equalizer_rounded,
                     sublabel: [
-                      if (direct) 'Off while Direct output is on',
+                      if (direct) _offInDirect,
                       if (!direct && state.values['dsp.bypass'] == true)
                         'DSP bypassed',
                       if (!hasPeq && !hasFir && state.hasHeadroom) 'Headroom',
@@ -358,7 +388,8 @@ class _OutputLimits extends StatelessWidget {
   );
 }
 
-class RendererSettingsPicker extends ConsumerWidget {
+/// Names the output these settings belong to, and leads to another's.
+class RendererSettingsPicker extends StatelessWidget {
   final RendererInfo? info;
   final String name;
   final String? device;
@@ -373,7 +404,7 @@ class RendererSettingsPicker extends ConsumerWidget {
   });
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  Widget build(BuildContext context) {
     final renderer = info;
     final browser = renderer?.kind == 'web';
     final details = [
@@ -391,7 +422,7 @@ class RendererSettingsPicker extends ConsumerWidget {
     );
     final picker = Semantics(
       button: true,
-      label: 'Current renderer',
+      label: outputToEdit,
       child: Row(
         children: [
           if (details.isEmpty)
@@ -437,25 +468,17 @@ class RendererSettingsPicker extends ConsumerWidget {
         horizontal: ConfigurationAppearance.gutter(context) - padding,
       ),
       child: SettingsSearchAnchor(
-        'Current renderer',
+        outputToEdit,
         radius: 11,
-        child: Material(
-          type: MaterialType.transparency,
-          child: InkWell(
-            hoverDuration: Duration.zero,
-            key: const ValueKey('settings-renderer-picker'),
-            borderRadius: BorderRadius.circular(11),
-            onTap: () =>
-                showRendererPicker(context, ref, openSettingsOnSelect: true),
-            child: Padding(
-              padding: const EdgeInsets.all(padding),
-              child: ConstrainedBox(
-                constraints: const BoxConstraints(minHeight: 48),
-                child: SettingsRenameRow(
-                  tooltip: 'Edit renderer name',
-                  onRename: onRename,
-                  child: picker,
-                ),
+        child: OutputSettingsDropdown(
+          child: Padding(
+            padding: const EdgeInsets.all(padding),
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(minHeight: 48),
+              child: SettingsRenameRow(
+                tooltip: 'Edit renderer name',
+                onRename: onRename,
+                child: picker,
               ),
             ),
           ),
@@ -721,6 +744,8 @@ class _OutputColumns extends MultiChildRenderObjectWidget {
   }
 }
 
+/// A rail taller than the viewport first scrolls as far as its nearer end, so
+/// that every step can be reached from anywhere on the page.
 class _RenderOutputColumns extends RenderFlex {
   _RenderOutputColumns(this._viewport, TextDirection direction)
     : super(
@@ -730,6 +755,9 @@ class _RenderOutputColumns extends RenderFlex {
 
   SliverConstraints? _viewport;
   bool _canPin = false;
+
+  /// How much of the rail is above the viewport, and the scroll offset then.
+  double _hidden = 0, _scrolled = 0;
   set viewport(SliverConstraints? value) {
     final previous = _viewport;
     _viewport = value;
@@ -746,14 +774,19 @@ class _RenderOutputColumns extends RenderFlex {
     _canPin = false;
     if (viewport == null || childCount < 2) return;
     final rail = lastChild!;
-    // A path taller than the viewport scrolls normally so its output is reachable.
-    if (rail.size.height > viewport.viewportMainAxisExtent) return;
     _canPin = true;
-    final data = rail.parentData! as FlexParentData;
-    final offset = math.min(
-      viewport.scrollOffset,
-      size.height - rail.size.height,
+    final scroll = viewport.scrollOffset;
+    final excess = math.max(
+      0.0,
+      rail.size.height - viewport.viewportMainAxisExtent,
     );
+    _hidden = (_hidden + scroll - _scrolled).clamp(
+      0.0,
+      math.min(excess, scroll),
+    );
+    _scrolled = scroll;
+    final data = rail.parentData! as FlexParentData;
+    final offset = math.min(scroll - _hidden, size.height - rail.size.height);
     data.offset = Offset(data.offset.dx, offset);
   }
 }

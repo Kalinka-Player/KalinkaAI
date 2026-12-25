@@ -19,6 +19,7 @@ enum RendererDisconnectKind { retryable, terminal }
 class RendererConnection {
   final void Function(List<int> frame) _send;
   final RendererEngine _engine;
+  final Map<String, String> _formerDsd;
   final void Function()? _onWelcomed;
   final void Function(RendererDisconnectKind kind)? _onDisconnected;
   late final StreamSubscription<dynamic> _incomingSub;
@@ -32,11 +33,14 @@ class RendererConnection {
   bool _closed = false;
   bool _disconnectNotified = false;
 
+  /// [formerDsd] holds settings the browser no longer uses, by path, for the
+  /// server to take over.
   RendererConnection({
     required Stream<dynamic> incoming,
     required this._send,
     required RendererEngine engine,
     required RendererIdentity identity,
+    this._formerDsd = const {},
     this._onWelcomed,
     this._onDisconnected,
   }) : _engine = engine {
@@ -119,7 +123,7 @@ class RendererConnection {
     );
   }
 
-  /// The browser has no settings, only the rate it plays at to show.
+  /// Nothing to change here: the rate the browser plays at, and [_formerDsd].
   pb.ConfigSnapshot get _config {
     final rate = _engine.capabilities.outputRatesHz.firstOrNull;
     return pb.ConfigSnapshot(
@@ -138,6 +142,22 @@ class RendererConnection {
                 readOnly: true,
                 importance: pb.ConfigImportance.CONFIG_IMPORTANCE_SIMPLE,
               ),
+            ],
+          ),
+        if (_formerDsd.isNotEmpty)
+          pb.ConfigSection(
+            path: 'dsd',
+            title: 'DSD',
+            fields: [
+              for (final MapEntry(key: path, :value) in _formerDsd.entries)
+                pb.ConfigField(
+                  path: path,
+                  title: path,
+                  type: pb.ConfigFieldType.CONFIG_FIELD_TYPE_STRING,
+                  value: value,
+                  readOnly: true,
+                  importance: pb.ConfigImportance.CONFIG_IMPORTANCE_EXPERT,
+                ),
             ],
           ),
       ],

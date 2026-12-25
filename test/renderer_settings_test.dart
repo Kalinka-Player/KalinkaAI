@@ -17,7 +17,8 @@ import 'package:kalinka/data_model/data_model.dart'
         AudioInfo,
         OutputInfo,
         SignalPath,
-        SignalStep;
+        SignalStep,
+        TranscodedFormat;
 import 'package:kalinka/data_model/presentation_schema.dart';
 import 'package:kalinka/data_model/renderer_config.dart';
 import 'package:kalinka/data_model/renderer_config_adapter.dart';
@@ -42,7 +43,6 @@ import 'package:kalinka/providers/connection_state_provider.dart';
 import 'package:kalinka/providers/demo_mode.dart';
 import 'package:kalinka/providers/kalinka_player_api_provider.dart';
 import 'package:kalinka/providers/renderer_provider.dart';
-import 'package:kalinka/providers/renderer_preview_provider.dart';
 import 'package:kalinka/providers/renderer_settings_provider.dart';
 import 'package:kalinka/screens/renderer_settings_screen.dart';
 import 'package:kalinka/theme/app_theme.dart';
@@ -504,23 +504,6 @@ void main() {
       expect(state.expertFields, hasLength(7), reason: 'both tiers, flat');
       expect(state.values['output.volume_mode'], 'auto');
       expect(state.hasPendingChanges, isFalse);
-    });
-
-    test('saving has a preview of the output read again', () async {
-      final api = _FakeApi();
-      final container = makeContainer(api);
-      final preview = rendererPreviewProvider(rendererId);
-      container.listen(preview, (_, _) {});
-      await container.read(preview.future);
-      final notifier = container.read(
-        rendererSettingsProvider(rendererId).notifier,
-      );
-      await notifier.load();
-      expect(api.loadCalls, 2);
-      notifier.stage('output.volume_mode', 'software');
-      await notifier.save();
-      await container.read(preview.future);
-      expect(api.loadCalls, 4);
     });
 
     test('staging back to the stored value unstages', () async {
@@ -1131,6 +1114,14 @@ void main() {
         'read_only': true,
         'importance': 'simple',
       });
+      fields.add({
+        'path': 'output.fixed_choice',
+        'title': 'Fixed choice',
+        'type': 'enum',
+        'value': 'Disabled',
+        'read_only': true,
+        'importance': 'simple',
+      });
       await tester.pumpWidget(wrap(_FakeApi(payload: jsonEncode(config))));
       await tester.pumpAndSettle();
       final dropdown = find.descendant(
@@ -1157,6 +1148,12 @@ void main() {
         tester.getCenter(audioCard).dx,
         closeTo((1120 + rail.width) / 2, 0.01),
       );
+      final readOnly = find.descendant(
+        of: find.byKey(const ValueKey('output.fixed_choice')),
+        matching: find.byType(SettingsReadonlyCard),
+      );
+      expect(tester.getRect(readOnly).left, closeTo(desktop.left, .01));
+      expect(tester.getRect(readOnly).width, closeTo(desktop.width, .01));
       final deviceRow = find.byKey(const ValueKey('output.device'));
       final label = find
           .ancestor(
@@ -1239,7 +1236,7 @@ void main() {
           ]),
         );
         await tester.pumpAndSettle();
-        expect(find.text('Browser playback'), findsOneWidget);
+        expect(find.text('Inactive'), findsOneWidget);
         expect(find.text('Signal path'), findsNothing);
         for (final name in [
           'Rename',
@@ -1395,8 +1392,22 @@ void main() {
       await tester.pumpAndSettle();
     }
 
-    Map<String, dynamic> convertingConfig(String mode) {
-      final config = jsonDecode(_configPayload) as Map<String, dynamic>;
+    Map<String, dynamic> convertingConfig(
+      String mode, {
+      bool roomEq = false,
+      bool? direct,
+    }) {
+      final config = jsonDecode(
+        roomEq ? _firPayload() : _configPayload,
+      ) as Map<String, dynamic>;
+      if (direct != null) {
+        (config['sections'].first['fields'] as List).add({
+          'path': 'output.direct_mode',
+          'title': 'Direct output',
+          'type': 'bool',
+          'value': '$direct',
+        });
+      }
       (config['sections'] as List).add({
         'path': 'core.transcoder',
         'title': 'Audio conversion',
@@ -1425,33 +1436,38 @@ void main() {
       return config;
     }
 
-    testWidgets('audio conversion is a page of its own beside Audio output', (
+    testWidgets('audio conversion is a page of Audio output above Room EQ', (
       tester,
     ) async {
       await tester.binding.setSurfaceSize(const Size(1200, 1600));
       addTearDown(() => tester.binding.setSurfaceSize(null));
-      final config = convertingConfig('enabled');
+      final config = convertingConfig('enabled', roomEq: true);
       await tester.pumpWidget(wrap(_FakeApi(payload: jsonEncode(config))));
       await tester.pumpAndSettle();
       Finder entry(String name) => find.byKey(ValueKey('settings-nav-$name'));
+      Finder row(String name) =>
+          find.widgetWithText(SettingsActionRow, name).hitTestable();
 
       expect(
         tester.getTopLeft(entry('conversion')).dx,
-        tester.getTopLeft(entry('output')).dx,
+        tester.getTopLeft(entry('room-eq')).dx,
       );
-      expect(entry('renderer-core.transcoder'), findsNothing);
-      expect(
-        find.descendant(
-          of: find.byType(RendererSettingsDashboard),
-          matching: find.text('Audio conversion'),
-        ),
-        findsNothing,
-      );
+      for (final at in [entry, row]) {
+        final (conversion, eq) = at == entry
+            ? ('conversion', 'room-eq')
+            : ('Audio conversion', 'Room EQ');
+        expect(
+          tester.getTopLeft(at(conversion)).dy,
+          lessThan(tester.getTopLeft(at(eq)).dy),
+        );
+      }
       await tester.tap(entry('output-expert'));
       await tester.pumpAndSettle();
       expect(find.text('DSD to PCM filter'), findsNothing);
+      await tester.tap(entry('output'));
+      await tester.pumpAndSettle();
 
-      await tester.tap(entry('conversion'));
+      await tester.tap(row('Audio conversion'));
       await tester.pumpAndSettle();
       final bar = find.byType(SettingsTopBar);
       expect(tester.widget<SettingsTopBar>(bar).title, 'Audio conversion');
@@ -1459,7 +1475,6 @@ void main() {
         find.descendant(of: bar, matching: find.text('Living Room')),
         findsOneWidget,
       );
-      expect(entry('output-expert'), findsNothing);
       expect(
         tester.getTopLeft(find.text('DSD')).dy,
         inExclusiveRange(
@@ -1467,6 +1482,50 @@ void main() {
           tester.getTopLeft(find.text('DSD to PCM filter')).dy,
         ),
       );
+    });
+
+    testWidgets('Direct output shuts audio conversion and says why', (
+      tester,
+    ) async {
+      await tester.binding.setSurfaceSize(const Size(1200, 1600));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      final config = convertingConfig('enabled', direct: true);
+      await tester.pumpWidget(wrap(_FakeApi(payload: jsonEncode(config))));
+      await tester.pumpAndSettle();
+      final row = tester.widget<SettingsActionRow>(
+        find.widgetWithText(SettingsActionRow, 'Audio conversion'),
+      );
+      expect(row.sublabel, 'Off while Direct output is on');
+      expect(row.onTap, isNull);
+      await tester.tap(
+        find.byKey(const ValueKey('settings-nav-conversion')),
+        warnIfMissed: false,
+      );
+      await tester.pumpAndSettle();
+      expect(find.byType(RendererSettingsDashboard), findsOneWidget);
+    });
+
+    testWidgets('search opens a setting inside audio conversion', (
+      tester,
+    ) async {
+      final config = convertingConfig('enabled');
+      await tester.pumpWidget(wrap(_FakeApi(payload: jsonEncode(config))));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('settings-search')));
+      await tester.pumpAndSettle();
+      await tester.enterText(
+        find.byKey(const ValueKey('settings-search-query')),
+        'dsd to pcm filter',
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Audio output › Audio conversion'), findsOneWidget);
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+      await tester.pumpAndSettle();
+      expect(
+        find.widgetWithText(SettingsTopBar, 'Audio conversion'),
+        findsOneWidget,
+      );
+      expect(find.text('DSD to PCM filter').hitTestable(), findsOneWidget);
     });
 
     for (final width in [1000.0, 1300.0, 1700.0]) {
@@ -1516,10 +1575,33 @@ void main() {
       expect(find.byType(RendererSettingsDashboard), findsOneWidget);
     });
 
-    testWidgets('a DSD step the transcoder did opens its page', (tester) async {
-      await tester.binding.setSurfaceSize(const Size(1200, 800));
+    testWidgets('steps of the conversion lead to their settings', (
+      tester,
+    ) async {
+      await tester.binding.setSurfaceSize(const Size(1400, 800));
       addTearDown(() => tester.binding.setSurfaceSize(null));
-      final config = convertingConfig('enabled');
+      final config = jsonDecode(jsonEncode(convertingConfig('automatic')));
+      (config['sections'].last['fields'] as List).addAll([
+        for (final (name, title) in [
+          ('sample_rate', 'Resample to'),
+          ('dsd_pcm_rate', 'DSD to PCM rate'),
+          ('dsd_gain_db', 'DSD to PCM level'),
+        ])
+          {
+            'path': 'core.transcoder.$name',
+            'title': title,
+            'type': 'enum',
+            'value': 'auto',
+            'options': [
+              {'value': 'auto', 'label': 'Automatic'},
+            ],
+            if (name == 'sample_rate')
+              'active_when': {
+                'path': 'core.transcoder.mode',
+                'values': ['enabled'],
+              },
+          },
+      ]);
       final track = homeTrack('kalinka:localfiles:track:1');
       final queue = SettableQueue(
         PlayQueueState(
@@ -1527,7 +1609,12 @@ void main() {
           playbackState: PlaybackState(
             state: PlayerStateType.playing,
             currentTrack: track,
-            mimeType: 'audio/flac',
+            mimeType: 'audio/x-dsf',
+            transcoded: const TranscodedFormat(
+              mimeType: 'audio/wav',
+              audioCodec: 'pcm',
+              sampleRate: 48000,
+            ),
             audioInfo: AudioInfo(
               sampleFormat: 'DSD',
               sampleRate: 2822400,
@@ -1535,11 +1622,18 @@ void main() {
               bitsPerSample: 1,
               output: OutputInfo(
                 sampleFormat: 'PCM24_LE',
-                sampleRate: 176400,
+                sampleRate: 48000,
                 bitsPerSample: 24,
                 channels: 2,
                 signalPath: const SignalPath(
-                  steps: [SignalStep(kind: 'dsd_to_pcm', name: 'DSD to PCM')],
+                  steps: [
+                    SignalStep(kind: 'dsd_to_pcm', name: 'DSD to PCM'),
+                    SignalStep(kind: 'resample', name: 'Resampling'),
+                    SignalStep(kind: 'dsd_gain', name: 'DSD gain'),
+                    SignalStep(kind: 'dither', name: 'Dither'),
+                    SignalStep(kind: 'encode', name: 'Transcoded stream'),
+                    SignalStep(kind: 'float', name: '64-bit float'),
+                  ],
                 ),
               ),
             ),
@@ -1551,17 +1645,58 @@ void main() {
       );
       await pumpChain(tester, queue, _FakeApi(payload: jsonEncode(config)));
       final diagram = find.byType(PlaybackChainDiagram);
-      if (diagram.evaluate().isEmpty) {
-        await tester.tap(find.text('Signal path'));
+      Finder step(String name) =>
+          find.descendant(of: diagram, matching: find.text(name));
+      Finder link(String name) => find.ancestor(
+        of: step(name),
+        matching: find.byWidgetPredicate(
+          (w) => w is Semantics && w.properties.button == true,
+        ),
+      );
+      final page = find.widgetWithText(SettingsTopBar, 'Audio conversion');
+      final outlined = find.byWidgetPredicate(
+        (w) => w is SettingsHighlight && w.active,
+      );
+      Future<void> follow(String name) async {
+        await tester.ensureVisible(step(name));
+        await tester.pump();
+        await tester.tap(step(name));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+
+      for (final name in ['Dither', '64-bit float']) {
+        expect(link(name), findsNothing, reason: name);
+      }
+      for (final (name, setting) in [
+        ('DSD to PCM', 'DSD to PCM rate'),
+        ('Resampling', 'Resample to'),
+        ('DSD gain', 'DSD to PCM level'),
+      ]) {
+        // From Audio output, then again from the page it opened.
+        for (final from in ['Audio output', 'Audio conversion']) {
+          expect(find.widgetWithText(SettingsTopBar, from), findsOneWidget);
+          await follow(name);
+          expect(page, findsOneWidget);
+          expect(
+            find.descendant(of: outlined, matching: find.text(setting)),
+            findsOneWidget,
+            reason: '$name from $from',
+          );
+          expect(find.text(setting).hitTestable(), findsOneWidget);
+          await tester.pump(SettingsHighlight.duration);
+          await tester.pumpAndSettle();
+          expect(outlined, findsNothing);
+        }
+        await tester.tap(find.byKey(const ValueKey('settings-nav-output')));
         await tester.pumpAndSettle();
       }
 
-      tester.widget<PlaybackChainDiagram>(diagram).shortcutFor('dsd_to_pcm')!();
+      await follow('Transcoded stream');
       await tester.pumpAndSettle();
-      expect(
-        find.widgetWithText(SettingsTopBar, 'Audio conversion'),
-        findsOneWidget,
-      );
+      expect(page, findsOneWidget);
+      expect(outlined, findsNothing);
+      expect(link('Transcoded stream'), findsNothing);
     });
 
     testWidgets('all output settings stay under Audio output', (tester) async {
@@ -1924,7 +2059,7 @@ void main() {
           for (final (query, target) in [
             ('Speaker test', find.text('Speaker test')),
             (
-              'Current renderer',
+              'Output to edit',
               find.byKey(const ValueKey('settings-renderer-picker')),
             ),
             ('Signal path', find.text('Signal path')),
@@ -2044,16 +2179,27 @@ void main() {
         expect(focusIsOn(find.byKey(const ValueKey('output.device'))), isTrue);
         await tester.pump(const Duration(seconds: 2));
 
-        // When the viewport shrinks below the path's height, its bottom
-        // must still be reachable with the same, single scroll position.
+        // A path taller than the pane sticks too, once its end shows, and
+        // scrolling back brings its top along before it sticks again.
         await jump(0);
         tester.view.physicalSize = Size(1240, top(view) + railHeight - 30);
         await tester.pumpAndSettle();
-        await jump(untilPinned + 48);
-        expect(top(path), top(device));
+        await jump(untilPinned + 20);
+        expect(top(path), closeTo(pinned - 20, .01));
+        await jump(untilPinned + 60);
+        expect(top(path), closeTo(pinned - 30, .01));
+        expect(bottom(diagram), closeTo(bottom(view), .01));
+        await jump(untilPinned + 90);
+        expect(top(path), closeTo(pinned - 30, .01));
+        await jump(untilPinned + 80);
+        expect(top(path), closeTo(pinned - 20, .01));
+        await jump(untilPinned + 40);
+        expect(top(path), pinned);
         await tester.ensureVisible(find.text('Output'));
         await tester.pumpAndSettle();
         expect(find.text('Output').hitTestable(), findsOneWidget);
+        await jump(scroll.maxScrollExtent);
+        expect(bottom(diagram), closeTo(bottom(lastCard), .01));
       },
     );
 
@@ -2072,7 +2218,7 @@ void main() {
         final rename = find.widgetWithText(KalinkaButton, 'Rename');
         final card = find.widgetWithText(SettingsCard, 'Device');
         expect(find.descendant(of: picker, matching: rename), findsOneWidget);
-        expect(find.text('Connected'), findsOneWidget);
+        expect(find.text('Active'), findsOneWidget);
         expect(find.text('CURRENT RENDERER'), findsNothing);
         expect(find.byType(PlaybackChainDiagram), findsOneWidget);
 
@@ -2095,7 +2241,7 @@ void main() {
         expect(tester.getRect(rename).right, tester.getRect(card).right);
         expect(
           tester.getRect(rename).top,
-          greaterThan(tester.getRect(find.text('Connected')).bottom),
+          greaterThan(tester.getRect(find.text('Active')).bottom),
         );
         await tester.tap(rename);
         await tester.pumpAndSettle();
@@ -2965,7 +3111,7 @@ void main() {
           findsOneWidget,
         );
         expect(
-          find.descendant(of: indicator, matching: find.text('Offline')),
+          find.descendant(of: indicator, matching: find.text('Disconnected')),
           findsOneWidget,
         );
         expect(

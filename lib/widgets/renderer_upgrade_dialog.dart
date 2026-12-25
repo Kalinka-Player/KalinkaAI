@@ -1,8 +1,38 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../providers/kalinka_player_api_provider.dart';
 import '../theme/app_theme.dart';
 import 'kalinka_button.dart';
 import 'kalinka_dialog.dart';
+
+/// Upgrades a renderer once the user agrees, telling [say] how that went.
+///
+/// It restarts and re-registers by itself; the renderer events bring the list
+/// back with the new version.
+Future<void> offerRendererUpgrade(
+  NavigatorState navigator,
+  KalinkaPlayerProxy proxy, {
+  required String rendererId,
+  required String rendererName,
+  required bool blocked,
+  required void Function(String message, {bool isError}) say,
+}) async {
+  if (!navigator.mounted) return;
+  final confirmed = await showKalinkaDialog<bool>(
+    context: navigator.context,
+    builder: (_) =>
+        RendererUpgradeDialog(rendererName: rendererName, blocked: blocked),
+  );
+  if (confirmed != true) return;
+  try {
+    await proxy.upgradeRenderer(rendererId);
+    say('$rendererName is upgrading and will reconnect');
+  } on RendererUpgradeException catch (e) {
+    say(e.message, isError: true);
+  } catch (_) {
+    say('Couldn’t start the upgrade', isError: true);
+  }
+}
 
 /// Asks whether to upgrade the renderer named [rendererName].
 ///

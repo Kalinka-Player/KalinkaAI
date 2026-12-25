@@ -2,6 +2,7 @@ import 'dart:js_interop';
 
 import 'package:web/web.dart' as web;
 
+import 'former_dsd_settings.dart';
 import 'html_audio_backend.dart';
 import 'renderer_backend.dart';
 
@@ -29,6 +30,17 @@ String? browserDescription() {
     _ => '',
   };
   return os.isEmpty ? browser : '$browser on $os';
+}
+
+Map<String, String> readFormerDsdSettings() {
+  try {
+    return formerDsdSettings(
+      web.window.localStorage.getItem(formerDsdStorageKey),
+    );
+  } catch (_) {
+    // Storage can be blocked.
+    return const {};
+  }
 }
 
 void Function() onPageHide(void Function() handler) {

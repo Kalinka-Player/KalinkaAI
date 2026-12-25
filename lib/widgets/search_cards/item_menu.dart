@@ -13,8 +13,8 @@ import '../../utils/browse_links.dart';
 import '../../utils/play_next.dart';
 import '../favorite_toggle.dart';
 import '../kalinka_bottom_sheet.dart';
+import '../kalinka_menu.dart';
 import '../kalinka_popover.dart';
-import '../keyboard/ink_focus_outline.dart';
 import '../modifier_click.dart';
 import '../search/add_to_collection_sheet.dart';
 import '../tap_highlight.dart';
@@ -310,29 +310,10 @@ class _ItemMenuButtonState extends ConsumerState<ItemMenuButton> {
       // opens back over the row.
       crossAxisUnconstrained: false,
       alignmentOffset: Offset(-width, 4),
-      style: MenuStyle(
+      style: kalinkaMenuStyle(
+        context,
+        width,
         alignment: AlignmentDirectional.bottomEnd,
-        minimumSize: WidgetStatePropertyAll(Size(width, 0)),
-        maximumSize: WidgetStatePropertyAll(
-          Size(width, MediaQuery.sizeOf(context).height * .8),
-        ),
-        elevation: const WidgetStatePropertyAll(8),
-        shadowColor: WidgetStatePropertyAll(
-          Colors.black.withValues(alpha: 0.5),
-        ),
-        backgroundColor: const WidgetStatePropertyAll(
-          KalinkaColors.surfaceDialog,
-        ),
-        surfaceTintColor: const WidgetStatePropertyAll(Colors.transparent),
-        padding: const WidgetStatePropertyAll(
-          EdgeInsets.symmetric(vertical: 8),
-        ),
-        shape: WidgetStatePropertyAll(
-          RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(12),
-            side: const BorderSide(color: KalinkaColors.borderDefault),
-          ),
-        ),
       ),
       menuChildren: [
         _ItemMenuList(menu: widget, firstItem: _firstItem, onChosen: _run),
@@ -434,32 +415,6 @@ List<List<_Entry>> _watchGroups(WidgetRef ref, ItemMenuButton menu) {
   ].where((group) => group.isNotEmpty).toList();
 }
 
-/// A row's look in the popup menu, its label as the output picker's are.
-final _itemStyle = ButtonStyle(
-  minimumSize: const WidgetStatePropertyAll(Size(0, 48)),
-  padding: const WidgetStatePropertyAll(
-    EdgeInsets.symmetric(horizontal: kSheetGutter),
-  ),
-  textStyle: WidgetStatePropertyAll(KalinkaTextStyles.trayRowLabel),
-  foregroundColor: WidgetStateProperty.resolveWith(
-    (states) => states.contains(WidgetState.disabled)
-        ? KalinkaColors.textMuted
-        : KalinkaColors.textPrimary,
-  ),
-  iconColor: WidgetStateProperty.resolveWith(
-    (states) => states.contains(WidgetState.disabled)
-        ? KalinkaColors.textMuted
-        : KalinkaColors.textSecondary,
-  ),
-  iconSize: const WidgetStatePropertyAll(28),
-  overlayColor: WidgetStateProperty.resolveWith(
-    (states) => kalinkaOverlay.resolve(states) ?? Colors.transparent,
-  ),
-  shape: const WidgetStatePropertyAll(RoundedRectangleBorder()),
-  backgroundBuilder: (_, _, child) =>
-      InkFocusOutline(shape: const RoundedRectangleBorder(), child: child!),
-);
-
 /// The popup menu's rows, watched only while it is open.
 class _ItemMenuList extends ConsumerWidget {
   final ItemMenuButton menu;
@@ -494,7 +449,7 @@ class _ItemMenuList extends ConsumerWidget {
               key: ValueKey('item-menu-${entry.action.name}'),
               focusNode: entry.action == first ? firstItem : null,
               requestFocusOnHover: false,
-              style: _itemStyle,
+              style: kalinkaMenuItemStyle,
               leadingIcon: Icon(entry.icon),
               onPressed: entry.enabled ? () => onChosen(entry.action) : null,
               child: Padding(
