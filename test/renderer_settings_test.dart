@@ -1583,6 +1583,7 @@ void main() {
       final config = jsonDecode(jsonEncode(convertingConfig('automatic')));
       (config['sections'].last['fields'] as List).addAll([
         for (final (name, title) in [
+          ('format', 'Format'),
           ('sample_rate', 'Resample to'),
           ('dsd_pcm_rate', 'DSD to PCM rate'),
           ('dsd_gain_db', 'DSD to PCM level'),
@@ -1595,7 +1596,7 @@ void main() {
             'options': [
               {'value': 'auto', 'label': 'Automatic'},
             ],
-            if (name == 'sample_rate')
+            if (name == 'sample_rate' || name == 'format')
               'active_when': {
                 'path': 'core.transcoder.mode',
                 'values': ['enabled'],
@@ -1631,7 +1632,8 @@ void main() {
                     SignalStep(kind: 'resample', name: 'Resampling'),
                     SignalStep(kind: 'dsd_gain', name: 'DSD gain'),
                     SignalStep(kind: 'dither', name: 'Dither'),
-                    SignalStep(kind: 'encode', name: 'Transcoded stream'),
+                    SignalStep(kind: 'encode', name: 'Encoding'),
+                    SignalStep(kind: 'sent', name: 'Sent to output'),
                     SignalStep(kind: 'float', name: '64-bit float'),
                   ],
                 ),
@@ -1672,6 +1674,7 @@ void main() {
         ('DSD to PCM', 'DSD to PCM rate'),
         ('Resampling', 'Resample to'),
         ('DSD gain', 'DSD to PCM level'),
+        ('Encoding', 'Format'),
       ]) {
         // From Audio output, then again from the page it opened.
         for (final from in ['Audio output', 'Audio conversion']) {
@@ -1692,11 +1695,11 @@ void main() {
         await tester.pumpAndSettle();
       }
 
-      await follow('Transcoded stream');
+      await follow('Sent to output');
       await tester.pumpAndSettle();
       expect(page, findsOneWidget);
       expect(outlined, findsNothing);
-      expect(link('Transcoded stream'), findsNothing);
+      expect(link('Sent to output'), findsNothing);
     });
 
     testWidgets('all output settings stay under Audio output', (tester) async {

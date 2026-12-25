@@ -213,3 +213,9 @@ final rendererListProvider =
     NotifierProvider<RendererListNotifier, RendererListState>(
       RendererListNotifier.new,
     );
+
+/// Whether playback runs in a browser, this one or another.
+final playsInBrowserProvider = Provider.autoDispose<bool>(
+  (ref) =>
+      ref.watch(rendererListProvider.select((s) => s.active?.kind == 'web')),
+);

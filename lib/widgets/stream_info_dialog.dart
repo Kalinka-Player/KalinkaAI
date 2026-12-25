@@ -168,6 +168,7 @@ class _StreamInfoDialogState extends ConsumerState<StreamInfoDialog> {
             renderer: ref.watch(
               rendererListProvider.select((s) => s.active?.friendlyName),
             ),
+            inBrowser: ref.watch(playsInBrowserProvider),
           );
     final readings = stages.isEmpty
         ? const <DspReading>[]

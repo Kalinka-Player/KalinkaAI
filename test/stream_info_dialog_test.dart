@@ -468,13 +468,22 @@ void main() {
         'Parametric EQ',
         'Headroom',
         'Dither',
-        'Sample rate change',
+        'Resampling',
         'Output',
       ]);
       expect(stages[3].detail, 'R3');
       expect(stages[4].detail, '-3 dB');
+      expect(stages[6].detail, endsWith('kHz to 48 kHz, by the output'));
+      expect(stages.where((s) => s.isState).map((s) => s.label), [
+        'Source',
+        'Decoded stream',
+        'Output',
+      ]);
     });
-    for (final (rate, changed) in [(44100, '44.1 → 48 kHz'), (48000, null)]) {
+    for (final (rate, changed) in [
+      (44100, '44.1 kHz to 48 kHz, by the browser'),
+      (48000, null),
+    ]) {
       test('a $rate Hz file a browser plays itself shows its rate change', () {
         final state = _playing()
           ..mimeType = 'audio/mpeg'
@@ -500,26 +509,39 @@ void main() {
               'channels': 2,
             },
           });
-        final stages = signalStages(state, DeviceVolume.empty);
+        final stages = signalStages(state, DeviceVolume.empty, inBrowser: true);
         expect(stages.map((s) => s.label), [
           'Source',
-          if (changed != null) 'Sample rate change',
+          if (changed != null) 'Resampling',
           'Output',
         ]);
         if (changed != null) expect(stages[1].detail, changed);
       });
     }
-    for (final (own, asked, resampled, changed) in [
-      (192000, 192000, null, '192 → 48 kHz'),
-      (192000, 44100, '192 kHz to 44.1 kHz', '44.1 → 48 kHz'),
-      (44100, 192000, '44.1 kHz to 192 kHz', '192 → 48 kHz'),
-      (192000, 48000, '192 kHz to 48 kHz', null),
+    for (final (own, asked, codec, resampled, changed) in [
+      (192000, 192000, 'pcm', null, '192 kHz to 48 kHz, by the browser'),
+      (
+        192000,
+        44100,
+        'flac',
+        '192 kHz to 44.1 kHz',
+        '44.1 kHz to 48 kHz, by the browser',
+      ),
+      (
+        44100,
+        192000,
+        'pcm',
+        '44.1 kHz to 192 kHz',
+        '192 kHz to 48 kHz, by the browser',
+      ),
+      (192000, 48000, 'vorbis', '192 kHz to 48 kHz', null),
     ]) {
-      test('$own Hz sent at $asked shows every change on the way', () {
+      test('$own Hz sent as $codec at $asked shows every step', () {
+        final encoded = codec != 'pcm';
         final state = _playing()
           ..transcoded = TranscodedFormat(
             mimeType: 'audio/wav',
-            audioCodec: 'pcm',
+            audioCodec: codec,
             sampleRate: asked,
             bitsPerSample: 24,
           )
@@ -542,9 +564,15 @@ void main() {
                       'name': 'Resampling',
                       'summary': resampled,
                     },
+                  if (encoded)
+                    {
+                      'kind': 'encode',
+                      'name': 'Encoding',
+                      'bit_perfect': codec == 'flac',
+                    },
                   {
-                    'kind': 'encode',
-                    'name': 'Transcoded stream',
+                    'kind': 'sent',
+                    'name': 'Sent to output',
                     'bit_perfect': true,
                   },
                 ],
@@ -552,19 +580,30 @@ void main() {
             },
           });
 
-        final stages = signalStages(state, DeviceVolume.empty);
+        final stages = signalStages(state, DeviceVolume.empty, inBrowser: true);
         expect(stages.map((s) => s.label), [
           'Source',
           'Decoded stream',
           if (resampled != null) 'Resampling',
-          'Transcoded stream',
-          if (changed != null) 'Sample rate change',
+          if (encoded) 'Encoding',
+          'Sent to output',
+          if (changed != null) 'Resampling',
           'Output',
         ]);
-        String? detail(String label) =>
-            stages.where((s) => s.label == label).firstOrNull?.detail;
-        expect(detail('Resampling'), resampled);
-        expect(detail('Sample rate change'), changed);
+        expect(
+          stages.where((s) => s.label == 'Resampling').map((s) => s.detail),
+          [?resampled, ?changed],
+        );
+        expect(stages.where((s) => s.isState).map((s) => s.label), [
+          'Source',
+          'Decoded stream',
+          'Sent to output',
+          'Output',
+        ]);
+        expect(
+          stages.where((s) => s.label == 'Encoding').map((s) => s.bitPerfect),
+          [if (encoded) codec == 'flac'],
+        );
       });
     }
 

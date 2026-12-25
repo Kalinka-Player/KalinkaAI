@@ -42,7 +42,8 @@ const conversionStageFields = <String, String?>{
   '${conversionStagePrefix}dsd_to_pcm': 'core.transcoder.dsd_pcm_rate',
   '${conversionStagePrefix}dsd_gain': 'core.transcoder.dsd_gain_db',
   '${conversionStagePrefix}resample': 'core.transcoder.sample_rate',
-  '${conversionStagePrefix}encode': null,
+  '${conversionStagePrefix}encode': 'core.transcoder.format',
+  '${conversionStagePrefix}sent': null,
 };
 
 /// Groups fields from the selected renderer. A renderer with a different
@@ -594,6 +595,7 @@ class OutputSettingsLayout extends ConsumerWidget {
       source: ref.watch(
         sourceDisplayInfoProvider.select((m) => m[sourceId]?.title),
       ),
+      inBrowser: ref.watch(playsInBrowserProvider),
       bitPerfect: ref.watch(bitPerfectProvider),
     );
   }

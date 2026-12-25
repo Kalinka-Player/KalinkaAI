@@ -5,8 +5,9 @@ import '../theme/app_theme.dart';
 import '../utils/playback_utils.dart';
 
 /// One row of the path. [bitPerfect] marks a step 1:1 when it keeps every
-/// bit and Altered when it does not; null for the rows that are no step:
-/// the source, the decoded stream and the output.
+/// bit and Altered when it does not; null for the rows that say what the audio
+/// is at that point: the source, the decoded stream, what is sent to the output
+/// and the output.
 typedef SignalStage = ({
   String kind,
   String label,
@@ -14,6 +15,14 @@ typedef SignalStage = ({
   IconData icon,
   bool? bitPerfect,
 });
+
+/// Tells what the audio is from what is done to it: a state stands out, and
+/// the steps between two states are lighter.
+extension SignalStageStyle on SignalStage {
+  bool get isState => bitPerfect == null;
+  double get iconScale => isState ? 1 : .75;
+  FontWeight get labelWeight => isState ? FontWeight.w600 : FontWeight.w400;
+}
 
 /// Starts the kind of a step the server's audio conversion did.
 const conversionStagePrefix = 'conversion.';
@@ -65,7 +74,6 @@ const _rateKeepingSteps = {
   'integer',
   'zero_padding',
   'repack',
-  'encode',
 };
 
 // Accept only identified PCM formats. A PCM-width carrier may contain DoP.
@@ -83,6 +91,7 @@ List<SignalStage> signalStages(
   DeviceVolume volume, {
   String? source,
   String? renderer,
+  bool inBrowser = false,
   bool bitPerfect = false,
 }) {
   if (state.currentTrack == null ||
@@ -103,7 +112,7 @@ List<SignalStage> signalStages(
   final level = software && volume.maxVolume > 0
       ? '${volume.currentVolume} / ${volume.maxVolume}'
       : '';
-  // What the output gets: from the transcoder, whose steps end by encoding it.
+  // What the output gets: from the transcoder, whose steps end with it.
   final sent = state.transcoded;
   final decodedRate = audio?.sampleRate ?? 0;
   // A browser playing a file itself does not state what it decodes.
@@ -114,7 +123,7 @@ List<SignalStage> signalStages(
   final sentPcm = sent != null || unstated || _isPcm(audio?.sampleFormat ?? '');
   final converted = sent == null || steps == null
       ? 0
-      : steps.lastIndexWhere((s) => s.kind == 'encode') + 1;
+      : steps.lastIndexWhere((s) => s.kind == 'sent') + 1;
   final ownSteps = steps?.skip(converted);
   // A step of any other kind may resample, and the renderer then says so.
   final stepsMayResample =
@@ -184,6 +193,7 @@ List<SignalStage> signalStages(
             'volume' => Icons.volume_down_outlined,
             'dither' => Icons.grain_rounded,
             'encode' => Icons.compress_rounded,
+            'sent' => Icons.send_rounded,
             'channels' => Icons.call_split_rounded,
             'float' ||
             'integer' ||
@@ -191,10 +201,12 @@ List<SignalStage> signalStages(
             'repack' => Icons.swap_horiz,
             _ => Icons.tune,
           },
-          // The slider moves ahead of the restated path.
-          bitPerfect: step.kind == 'volume' && software
-              ? volume.currentVolume >= volume.maxVolume
-              : step.bitPerfect,
+          bitPerfect: switch (step.kind) {
+            // The slider moves ahead of the restated path.
+            'volume' when software => volume.currentVolume >= volume.maxVolume,
+            'sent' => null,
+            _ => step.bitPerfect,
+          },
         ),
     if (native)
       (
@@ -237,8 +249,10 @@ List<SignalStage> signalStages(
         sentRate != out.sampleRate)
       (
         kind: 'sample_rate_change',
-        label: 'Sample rate change',
-        detail: '${_rate(sentRate, 1000)} → ${_rate(out.sampleRate, 1000)} kHz',
+        label: 'Resampling',
+        detail:
+            '${_rate(sentRate, 1000)} kHz to ${_rate(out.sampleRate, 1000)} kHz, '
+            'by the ${inBrowser ? 'browser' : 'output'}',
         icon: Icons.tune,
         bitPerfect: false,
       ),
@@ -284,10 +298,13 @@ class AudioSignalPath extends StatelessWidget {
                   width: 24,
                   child: Column(
                     children: [
-                      Icon(
-                        stages[i].icon,
-                        size: 19,
-                        color: KalinkaColors.textSecondary,
+                      SizedBox.square(
+                        dimension: 19,
+                        child: Icon(
+                          stages[i].icon,
+                          size: 19 * stages[i].iconScale,
+                          color: KalinkaColors.textSecondary,
+                        ),
                       ),
                       if (i + 1 < stages.length)
                         Expanded(
@@ -314,7 +331,9 @@ class AudioSignalPath extends StatelessWidget {
                             Flexible(
                               child: Text(
                                 stages[i].label,
-                                style: KalinkaTextStyles.trayRowLabel,
+                                style: KalinkaTextStyles.trayRowLabel.copyWith(
+                                  fontWeight: stages[i].labelWeight,
+                                ),
                               ),
                             ),
                             if (stages[i].bitPerfect case final kept?)
