@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart' show setEquals;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:logger/logger.dart' show Logger;
 
@@ -135,7 +136,7 @@ final settingsProvider = NotifierProvider<SettingsNotifier, SettingsState>(
 
 /// The server's own settings as a [SettingsBinding], so the schema widgets
 /// render `/server/config` without depending on this provider directly.
-class ServerSettingsBinding implements SettingsBinding {
+class ServerSettingsBinding implements SettingsActionBinding {
   final SettingsState state;
   final SettingsNotifier notifier;
 
@@ -161,12 +162,33 @@ class ServerSettingsBinding implements SettingsBinding {
 
   @override
   Future<void> refreshOptions() => notifier.refreshOptions();
+
+  @override
+  String? actionStatus(String path) {
+    final next = state.schema?.pageFields
+        .skipWhile((f) => f.path != path)
+        .skip(1)
+        .firstOrNull;
+    if (next == null || !next.dynamic_ || !next.path.endsWith('.status_view')) {
+      return null;
+    }
+    return state.values[next.path]?.toString().trim();
+  }
+
+  @override
+  Future<bool> runAction(String path, OptionSpec option) =>
+      notifier._runAction(path, option, state.schema);
+
+  @override
+  Future<void> refreshActions() => notifier._refreshLiveSettings();
 }
 
 class SettingsNotifier extends Notifier<SettingsState> {
   Timer? _validationTimer;
   int _loadGeneration = 0;
   bool _libraryChanged = false;
+  int _liveRevision = 0;
+  final _runningActions = <String>{};
   // Bumped on every check so a slow answer cannot land on top of a newer one.
   int _validationGeneration = 0;
 
@@ -182,6 +204,8 @@ class SettingsNotifier extends Notifier<SettingsState> {
     ref.watch(connectionSettingsProvider.select((s) => s.serverChoice));
     _refreshingOptions = null;
     _libraryChanged = false;
+    _runningActions.clear();
+    _liveRevision++;
     ref.onDispose(() => _validationTimer?.cancel());
     return const SettingsState();
   }
@@ -223,6 +247,7 @@ class SettingsNotifier extends Notifier<SettingsState> {
   Future<void> loadConfig({bool preserveStagedChanges = false}) async {
     final server = _server();
     final generation = ++_loadGeneration;
+    _liveRevision++;
     state = state.copyWith(isLoading: true, error: null);
     try {
       final api = ref.read(kalinkaProxyProvider);
@@ -281,21 +306,41 @@ class SettingsNotifier extends Notifier<SettingsState> {
   Future<void>? _refreshingOptions;
 
   Future<void> _readOptions() async {
-    final server = _server();
     try {
-      final envelope = await ref.read(kalinkaProxyProvider).getSettings();
-      if (_stale(server)) return;
-      final options = _optionsFromEnvelope(envelope);
-      // Unchanged is the usual answer; it should not rebuild the page.
-      if (!jsonEquals(options, state.enumOptions)) {
-        state = state.copyWith(enumOptions: options);
-      }
-      await _refreshServerName(
-        (envelope['values'] as Map? ?? {}).cast<String, dynamic>(),
-      );
+      await _refreshLiveSettings();
     } catch (_) {
-      // Suggestions are a convenience; the ones already shown still stand.
+      // A failed suggestions refresh leaves existing choices usable.
     }
+  }
+
+  /// Read actions, status and credential presence in one snapshot, keeping drafts.
+  Future<void> _refreshLiveSettings() async {
+    final server = _server();
+    final revision = ++_liveRevision;
+    final envelope = await ref.read(kalinkaProxyProvider).getSettings();
+    if (_stale(server) || revision != _liveRevision || state.isLoading) {
+      return;
+    }
+    final values = (envelope['values'] as Map? ?? {}).cast<String, dynamic>();
+    final options = _optionsFromEnvelope(envelope);
+    final secrets = (envelope['secrets_set'] as List?)?.cast<String>().toSet();
+    final changed = {
+      for (final field in state.schema?.pageFields ?? const <FieldSpec>[])
+        if (field.dynamic_ &&
+            !jsonEquals(values[field.path], state.values[field.path]))
+          field.path: values[field.path],
+    };
+    if (changed.isNotEmpty ||
+        !jsonEquals(options, state.enumOptions) ||
+        (secrets != null && !setEquals(secrets, state.secretsSet))) {
+      state = state.copyWith(
+        values: {...state.values, ...changed},
+        enumOptions: options,
+        secretsSet: secrets,
+        error: state.error,
+      );
+    }
+    await _refreshServerName(values);
   }
 
   Future<void> _refreshServerName(Map<String, dynamic> values) async {
@@ -476,6 +521,36 @@ class SettingsNotifier extends Notifier<SettingsState> {
     return entry;
   }
 
+  /// One action per field, with no optimistic copy of the one-shot value.
+  Future<bool> _runAction(
+    String path,
+    OptionSpec option,
+    PresentationSchema? schema,
+  ) async {
+    final server = _server();
+    if (state.isLoading ||
+        state.schema != schema ||
+        !state.isImmediateAction(path) ||
+        option.action == null ||
+        !(state.optionsFor(path)?.contains(option) ?? false) ||
+        !_runningActions.add(path)) {
+      throw StateError('This action is unavailable.');
+    }
+    _liveRevision++;
+    try {
+      await applyLiveSetting(path, option.value);
+      if (_stale(server)) return true;
+      try {
+        await _refreshLiveSettings();
+        return true;
+      } catch (_) {
+        return false;
+      }
+    } finally {
+      if (!_stale(server)) _runningActions.remove(path);
+    }
+  }
+
   /// Save only this live field, preserving all unrelated settings drafts.
   Future<void> applyLiveSetting(String path, dynamic value) async {
     final server = _server();
@@ -490,7 +565,7 @@ class SettingsNotifier extends Notifier<SettingsState> {
           schemaVersion: state.schemaVersion!,
           changes: {path: value},
         );
-    if (_stale(server)) return;
+    if (_stale(server) || state.isImmediateAction(path)) return;
     final staged = {...state.stagedChanges};
     if (jsonEquals(staged[path], value)) staged.remove(path);
     state = state.copyWith(
