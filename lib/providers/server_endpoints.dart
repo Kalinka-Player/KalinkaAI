@@ -8,7 +8,9 @@ import 'server_address.dart';
 
 /// Where the server last seen at [host]:[port] is recorded, so it is still
 /// known while that server is down.
-String serverIdAtKey(String host, int port) => 'Kalinka.serverIdAt.$host:$port';
+String serverIdAtKey(String host, int port) => '$_serverIdAtPrefix$host:$port';
+
+const _serverIdAtPrefix = 'Kalinka.serverIdAt.';
 
 /// An address a server was reached or announced at, and when.
 class SavedEndpoint {
@@ -61,6 +63,19 @@ class ServerEndpointStore {
   /// [serverId]'s addresses, the most recently seen first.
   List<SavedEndpoint> endpointsOf(String serverId) =>
       _decode(_prefs.getString(keyOf(serverId)));
+
+  /// Whether any server with an id has answered this device before.
+  bool get hasMetAny => _prefs.getKeys().any(
+    (key) => key.startsWith(_prefix) || key.startsWith(_serverIdAtPrefix),
+  );
+
+  /// Whether [serverId] has answered this device before. One reached over TLS
+  /// is recorded only under its address.
+  bool hasMet(String serverId) => _prefs.getKeys().any(
+    (key) =>
+        key == keyOf(serverId) ||
+        key.startsWith(_serverIdAtPrefix) && _prefs.getString(key) == serverId,
+  );
 
   /// Before addresses were kept per server only the connection's own was
   /// saved, under the address; it becomes the first of the server last seen

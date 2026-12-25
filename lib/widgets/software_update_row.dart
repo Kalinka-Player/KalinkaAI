@@ -1,10 +1,10 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:url_launcher/url_launcher.dart';
 
 import '../providers/app_update_provider.dart';
 import '../providers/toast_provider.dart';
 import '../theme/app_theme.dart';
+import 'open_in_browser.dart';
 import 'settings_controls/settings_row.dart';
 
 /// Keep the version and its actions together even when the controls wrap.
@@ -67,13 +67,6 @@ class SoftwareUpdateRow extends ConsumerWidget {
     ),
   );
 
-  static Future<void> _open(WidgetRef ref, Uri url) async {
-    final toast = ref.read(toastProvider.notifier);
-    try {
-      if (await launchUrl(url, mode: LaunchMode.externalApplication)) return;
-    } catch (_) {
-      // The same recovery applies if the launcher throws or returns false.
-    }
-    toast.show('Could not open the link.', isError: true);
-  }
+  static Future<void> _open(WidgetRef ref, Uri url) =>
+      openInBrowser(url, ref.read(toastProvider.notifier));
 }

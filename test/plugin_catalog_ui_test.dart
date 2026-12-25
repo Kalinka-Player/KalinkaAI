@@ -37,6 +37,7 @@ import 'package:kalinka/providers/onboarding_provider.dart';
 import 'package:kalinka/providers/renderer_settings_route_provider.dart';
 import 'package:kalinka/providers/renderer_provider.dart';
 import 'package:kalinka/providers/server_info_provider.dart';
+import 'package:kalinka/providers/release_notes_provider.dart';
 import 'package:kalinka/providers/server_update_provider.dart';
 import 'package:kalinka/providers/settings_provider.dart';
 import 'package:kalinka/providers/restart_provider.dart';
@@ -84,6 +85,7 @@ import 'package:kalinka/widgets/settings_controls/module_status_badge.dart';
 import 'package:kalinka/widgets/settings_controls/settings_row.dart';
 import 'package:kalinka/widgets/settings_controls/settings_text_input.dart';
 
+import 'package:kalinka/data_model/release_note.dart';
 import 'package:kalinka/data_model/storage.dart';
 import 'package:kalinka/screens/drives_and_shares_screen.dart';
 
@@ -212,6 +214,9 @@ class _Proxy implements KalinkaPlayerProxy {
   Future<ModulesAndDevices> listModules() async => live.value;
   @override
   Future<List<RendererInfo>> listRenderers() async => [];
+  List<ReleaseNote> releaseNotes = [];
+  @override
+  Future<List<ReleaseNote>> getReleaseNotes() async => releaseNotes;
   int updateChecks = 0;
   @override
   Future<Map<String, dynamic>?> getServerUpdateInfo() async {
@@ -2285,6 +2290,40 @@ void main() {
       expect(tester.takeException(), isNull);
     },
   );
+
+  testWidgets('release notes open from the software updates card', (
+    tester,
+  ) async {
+    final proxy = _Proxy({'enabled': true, 'catalog_browsing': true});
+    final container = await _container(
+      proxy,
+      _CatalogApi(_catalog()),
+      settings: _serverSettings(details: true),
+    );
+    await _screen(tester, container);
+    await _navigate(tester, 'server');
+    await tester.pumpAndSettle();
+    expect(find.text('Release notes'), findsNothing);
+
+    proxy.releaseNotes = [
+      ReleaseNote(
+        component: 'server',
+        version: '5.27.0',
+        publishedAt: DateTime(2026, 12, 22),
+        url: Uri.parse('https://example.org'),
+        notes: 'Smart Search is faster.',
+      ),
+    ];
+    container.invalidate(releaseNotesProvider);
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('Release notes'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Release notes'));
+    await tester.pumpAndSettle();
+    expect(find.text('Server 5.27.0'), findsOneWidget);
+    expect(find.text('Smart Search is faster.'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
 
   testWidgets(
     'Drives & shares combines storage preferences and the live list',

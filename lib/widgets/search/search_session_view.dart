@@ -25,6 +25,7 @@ import '../../providers/source_modules_provider.dart';
 import '../../providers/selection_state_provider.dart';
 import '../../providers/shell_nav_provider.dart';
 import '../../theme/app_theme.dart';
+import '../announcement_banner.dart';
 import '../connection_banner.dart';
 import '../edge_fading_rail.dart';
 import '../kalinka_top_bar.dart';
@@ -1843,7 +1844,10 @@ class SearchSessionViewState extends ConsumerState<SearchSessionView>
           ),
           MeasureSize(
             onChange: (size) => _homeBannerHeight.value = size.height,
-            child: const ConnectionBanner(),
+            child: const Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [ConnectionBanner(), AnnouncementBanner()],
+            ),
           ),
         ],
       );

@@ -10,8 +10,7 @@ import '../providers/box_control_provider.dart';
 import '../providers/plugin_issues_provider.dart';
 import '../providers/renderer_host_provider.dart' show rendererNameProvider;
 import '../providers/renderer_provider.dart';
-import '../providers/server_info_provider.dart';
-import '../providers/settings_provider.dart';
+import '../providers/settings_pages_provider.dart';
 import '../providers/settings_updates_provider.dart';
 import '../providers/supervisor_api.dart';
 import '../theme/app_theme.dart';
@@ -88,25 +87,10 @@ class SettingsWorkspace extends ConsumerWidget {
     final issues = rendererOnly
         ? (sources: null, devices: null)
         : ref.watch(pluginIssueSummaryProvider);
-    final sections = rendererOnly
-        ? null
-        : ref.watch(configurationSectionsProvider);
-    bool available(SettingsDestination item) {
-      if (sections == null) return item == SettingsDestination.output;
-      return switch (item) {
-        SettingsDestination.queue => sections.queue.isNotEmpty,
-        SettingsDestination.output =>
-          rendererName != null ||
-              ref.watch(rendererListProvider.select((s) => s.supported)),
-        SettingsDestination.network =>
-          ref.watch(supervisorApiProvider) != null &&
-              ref.watch(boxControlProvider).value != null,
-        SettingsDestination.drives =>
-          sections.storage.isNotEmpty ||
-              ref.watch(storageDevicesSupportedProvider),
-        _ => true,
-      };
-    }
+    bool available(SettingsDestination item) =>
+        item == SettingsDestination.output &&
+            (rendererOnly || rendererName != null) ||
+        !rendererOnly && ref.watch(settingsPageAvailableProvider(item));
 
     final entries = SettingsDestination.values.where(available).toList();
     return LayoutBuilder(

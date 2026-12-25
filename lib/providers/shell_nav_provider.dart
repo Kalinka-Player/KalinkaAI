@@ -1,5 +1,6 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../data_model/settings_destination.dart';
 import 'connection_state_provider.dart';
 
 /// What the player shows: the playing track, or the queue around it.
@@ -46,6 +47,25 @@ final musicSourcesSettingsRequestProvider =
 final settingsOverviewRequestProvider = NotifierProvider<SettingsRequest, int>(
   SettingsRequest.new,
 );
+
+/// Opens the settings page or plugin it is given, by the same route.
+class SettingsPageRequest extends Notifier<SettingsSearchResult?> {
+  @override
+  SettingsSearchResult? build() => null;
+
+  void open(SettingsSearchResult page) => state = page;
+
+  @override
+  bool updateShouldNotify(
+    SettingsSearchResult? previous,
+    SettingsSearchResult? next,
+  ) => true;
+}
+
+final settingsPageRequestProvider =
+    NotifierProvider<SettingsPageRequest, SettingsSearchResult?>(
+      SettingsPageRequest.new,
+    );
 
 /// Whether Configuration can be opened: only with a server answering, so its
 /// ways in go while the connection is down.

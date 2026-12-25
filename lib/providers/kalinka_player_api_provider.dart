@@ -13,6 +13,7 @@ import 'package:dio/dio.dart'
         ResponseType;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../data_model/release_note.dart';
 import '../data_model/room_eq.dart';
 import '../providers/connection_settings_provider.dart'
     show connectionSettingsProvider;
@@ -228,6 +229,10 @@ abstract class KalinkaPlayerProxy {
   /// Server release-update info from `GET /server/update`, or null when the
   /// server predates the endpoint (404).
   Future<Map<String, dynamic>?> getServerUpdateInfo();
+
+  /// The latest releases and their notes, from the server's own copy (API
+  /// 0.32). Empty for a server that predates it or has not read them yet.
+  Future<List<ReleaseNote>> getReleaseNotes();
 
   /// Ask the server to upgrade itself to [version] — the value advertised by
   /// [getServerUpdateInfo]. The server 409s if that no longer matches.
@@ -1198,6 +1203,20 @@ class KalinkaPlayerProxyImpl implements KalinkaPlayerProxy {
       return (response.data as Map).cast<String, dynamic>();
     } on DioException catch (e) {
       if (e.response?.statusCode == 404) return null;
+      rethrow;
+    }
+  }
+
+  @override
+  Future<List<ReleaseNote>> getReleaseNotes() async {
+    try {
+      final response = await client.get('/server/release_notes');
+      return [
+        for (final release in (response.data as Map)['releases'] as List)
+          ReleaseNote.fromJson((release as Map).cast<String, dynamic>()),
+      ];
+    } on DioException catch (e) {
+      if (e.response?.statusCode == 404) return const [];
       rethrow;
     }
   }
