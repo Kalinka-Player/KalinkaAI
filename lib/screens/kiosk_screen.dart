@@ -8,20 +8,22 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../data_model/data_model.dart';
 import '../data_model/kalinka_ws_api.dart';
 import '../providers/app_state_provider.dart';
-import '../providers/connection_settings_provider.dart';
 import '../providers/connection_state_provider.dart';
 import '../providers/display_settings_provider.dart';
 import '../providers/kalinka_ws_api_provider.dart';
 import '../providers/kiosk_provider.dart';
+import '../providers/kiosk_standby_provider.dart';
 import '../providers/level_feed_provider.dart';
 import '../providers/now_playing_provider.dart';
 import '../providers/playback_failure_provider.dart';
 import '../providers/renderer_provider.dart';
 import '../providers/source_modules_provider.dart';
+import '../providers/toast_provider.dart';
 import '../providers/url_resolver.dart';
 import '../theme/app_theme.dart';
 import '../utils/playback_utils.dart';
 import '../widgets/away.dart';
+import '../widgets/kalinka_toast_overlay.dart';
 import '../widgets/kiosk/kiosk_backdrop.dart';
 import '../widgets/kiosk/kiosk_clock.dart';
 import '../widgets/kiosk/kiosk_cover_flow.dart';
@@ -29,6 +31,7 @@ import '../widgets/kiosk/kiosk_header.dart';
 import '../widgets/kiosk/kiosk_output_panel.dart';
 import '../widgets/kiosk/kiosk_progress_bar.dart';
 import '../widgets/kiosk/kiosk_splash.dart';
+import '../widgets/kiosk/kiosk_standby.dart';
 import '../widgets/kiosk/kiosk_track_text.dart';
 import '../widgets/kiosk/kiosk_transport.dart';
 import '../widgets/kiosk/kiosk_volume_control.dart';
@@ -321,7 +324,12 @@ class _KioskScreenState extends ConsumerState<KioskScreen> {
     final meters = styles.contains(chosen) ? chosen : null;
     final urls = ref.watch(urlResolverProvider);
     final cover = track?.largeImage;
-    final thumbnail = track?.smallImage;
+    final preview =
+        standby &&
+            ref.watch(connectionStateProvider) == ConnectionStatus.connected
+        ? ref.watch(kioskQueueStartProvider.select((s) => s?.track))
+        : null;
+    final thumbnail = standby ? preview?.artwork?.smallest : track?.smallImage;
     final lock = ref.watch(kioskProvider.select((s) => s.lock));
     final canExit = lock == KioskLock.none;
     final blank =
@@ -364,6 +372,29 @@ class _KioskScreenState extends ConsumerState<KioskScreen> {
               onTap: _exit,
               home: lock == KioskLock.server,
             );
+      final displayControls = Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          ?exit,
+          if (styles.isNotEmpty) ...[
+            if (exit != null) SizedBox(width: 8 * scale),
+            _MetersButton(
+              scale: scale,
+              showing: meters,
+              next: nextMeterStyle(meters, styles),
+              onTap: () {
+                _nextView();
+                if (standby) {
+                  final next = ref.read(kioskMetersProvider);
+                  showSafeToast(
+                    'Now Playing will show ${next?.label ?? 'the cover'}',
+                  );
+                }
+              },
+            ),
+          ],
+        ],
+      );
       final fullPanel = size.width < 360 || size.height < 420;
       final panelScale = scale.clamp(0.8, 2.4);
       final panel = _outputsOpen
@@ -394,14 +425,19 @@ class _KioskScreenState extends ConsumerState<KioskScreen> {
                           scale: scale,
                           links: links,
                           end: standby
-                              ? exit
+                              ? null
                               : RepaintBoundary(
                                   child: _TimeAndDate(scale: scale * 0.84),
                                 ),
                         ),
                       ),
                       if (standby)
-                        Expanded(child: _StandbyView(scale: scale))
+                        Expanded(
+                          child: KioskStandby(
+                            scale: scale,
+                            displayControls: displayControls,
+                          ),
+                        )
                       else ...[
                         Expanded(
                           child: DecoratedBox(
@@ -427,15 +463,7 @@ class _KioskScreenState extends ConsumerState<KioskScreen> {
                           scale: scale,
                           away: away,
                           volume: showVolume ? volume : null,
-                          exit: exit,
-                          selector: styles.isEmpty
-                              ? null
-                              : _MetersButton(
-                                  scale: scale,
-                                  showing: meters,
-                                  next: nextMeterStyle(meters, styles),
-                                  onTap: _nextView,
-                                ),
+                          displayControls: displayControls,
                           onSkip: _skip,
                         ),
                       ],
@@ -522,10 +550,13 @@ class _KioskScreenState extends ConsumerState<KioskScreen> {
                   RepaintBoundary(
                     child: KioskBackdrop(
                       imageUrl: thumbnail == null ? null : urls.abs(thumbnail),
-                      retain: standby || track == null,
+                      previewWidth: standby ? kioskPreviewWidth(context) : null,
+                      retain: standby ? preview == null : track == null,
                     ),
                   ),
                   SafeArea(child: LayoutBuilder(builder: layout)),
+                  if (lock == KioskLock.server)
+                    const KalinkaToastOverlay(bottomOffset: 0),
                   IgnorePointer(
                     child: AnimatedOpacity(
                       opacity: _dimmed ? 1 : 0,
@@ -603,27 +634,17 @@ class _Footer extends StatelessWidget {
     required this.scale,
     required this.away,
     required this.volume,
-    required this.selector,
-    required this.exit,
+    required this.displayControls,
     required this.onSkip,
   });
   final double scale;
   final bool away;
   final KioskVolume? volume;
-  final Widget? selector;
-  final Widget? exit;
+  final Widget displayControls;
   final ValueChanged<int> onSkip;
 
   @override
   Widget build(BuildContext context) {
-    final left = Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        ?exit,
-        if (selector != null && exit != null) SizedBox(width: 8 * scale),
-        ?selector,
-      ],
-    );
     final right = volume != null && !away
         ? RepaintBoundary(
             child: SizedBox(
@@ -651,7 +672,7 @@ class _Footer extends StatelessWidget {
                 height: math.max(48.0, 54 * scale),
                 child: Row(
                   children: [
-                    left,
+                    displayControls,
                     const SizedBox(width: 6),
                     Expanded(
                       child: Align(
@@ -672,7 +693,10 @@ class _Footer extends StatelessWidget {
             child: Row(
               children: [
                 Expanded(
-                  child: Align(alignment: Alignment.centerLeft, child: left),
+                  child: Align(
+                    alignment: Alignment.centerLeft,
+                    child: displayControls,
+                  ),
                 ),
                 controls,
                 Expanded(
@@ -881,156 +905,6 @@ class _TimeAndDate extends ConsumerWidget {
           ),
         ],
       ),
-    );
-  }
-}
-
-class _StandbyView extends ConsumerWidget {
-  const _StandbyView({required this.scale});
-  final double scale;
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    double s(double v) => v * scale;
-    final connected =
-        ref.watch(connectionStateProvider) == ConnectionStatus.connected;
-    final error = connected ? ref.watch(playbackErrorMessageProvider) : null;
-    final date = ref.watch(displayDateFormatProvider);
-    final queue = ref.watch(
-      playQueueStateStoreProvider.select(
-        (s) => (
-          length: s.trackList.length,
-          index: s.playbackState.index ?? 0,
-          exclusive: s.playbackControl.isExclusive,
-        ),
-      ),
-    );
-    final resume = connected && !queue.exclusive && queue.length > 0;
-    final finished = error == null && queue.index >= queue.length - 1;
-    final hint = !connected
-        ? 'Waiting for ${ref.watch(connectionSettingsProvider.select((s) => s.name))}. This screen picks up by itself.'
-        : error ??
-              (resume
-                  ? 'Or choose music in the Kalinka app'
-                  : 'Choose music in the Kalinka app');
-    return LayoutBuilder(
-      builder: (context, box) {
-        final width = box.maxWidth;
-        return Center(
-          child: FittedBox(
-            fit: BoxFit.scaleDown,
-            child: SizedBox(
-              width: width,
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  RepaintBoundary(
-                    child: KioskClock(
-                      builder: (context, now) => Column(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          FittedBox(
-                            fit: BoxFit.scaleDown,
-                            child: Text(
-                              KioskClock.time(context, now),
-                              style: KalinkaFonts.display(
-                                fontSize: s(178),
-                                height: 1.08,
-                                color: KalinkaColors.frost,
-                              ),
-                            ),
-                          ),
-                          SizedBox(height: s(20)),
-                          FittedBox(
-                            fit: BoxFit.scaleDown,
-                            child: Text(
-                              date.format(now, compact: false),
-                              style: KalinkaFonts.sans(
-                                fontSize: s(28),
-                                color: KalinkaColors.textPrimary.withValues(
-                                  alpha: 0.82,
-                                ),
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ),
-                  SizedBox(height: s(error == null ? 54 : 24)),
-                  if (!connected || error != null) ...[
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      children: [
-                        if (error != null) ...[
-                          Icon(
-                            Icons.warning_rounded,
-                            size: s(24),
-                            color: KalinkaColors.statusError,
-                          ),
-                          SizedBox(width: s(8)),
-                        ],
-                        Flexible(
-                          child: Text(
-                            connected ? 'Playback error' : 'Preparing…',
-                            style: KalinkaFonts.sans(
-                              fontSize: s(22),
-                              fontWeight: FontWeight.w600,
-                              color: error == null
-                                  ? KalinkaColors.textPrimary
-                                  : KalinkaColors.statusError,
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                    SizedBox(height: s(10)),
-                  ],
-                  if (resume)
-                    Padding(
-                      padding: EdgeInsets.only(bottom: s(16)),
-                      child: OutlinedButton.icon(
-                        style: OutlinedButton.styleFrom(
-                          minimumSize: Size(s(236), math.max(48.0, s(68))),
-                          foregroundColor: KalinkaColors.textPrimary,
-                          side: BorderSide(
-                            color: KalinkaColors.accentTint,
-                            width: math.max(1.0, scale),
-                          ),
-                          textStyle: KalinkaFonts.sans(
-                            fontSize: s(24),
-                            fontWeight: FontWeight.w500,
-                          ),
-                        ),
-                        onPressed: () => ref
-                            .read(kalinkaWsApiProvider)
-                            .sendQueueCommand(
-                              finished
-                                  ? const QueueCommand.play(index: 0)
-                                  : const QueueCommand.play(),
-                            ),
-                        icon: Icon(Icons.play_arrow_rounded, size: s(32)),
-                        label: const Text('Resume'),
-                      ),
-                    ),
-                  ConstrainedBox(
-                    constraints: BoxConstraints(maxWidth: s(620)),
-                    child: Text(
-                      hint,
-                      textAlign: TextAlign.center,
-                      style: KalinkaFonts.sans(
-                        fontSize: math.max(14.0, s(19)),
-                        color: KalinkaColors.textPrimary.withValues(alpha: 0.8),
-                      ),
-                    ),
-                  ),
-                  SizedBox(height: s(38)),
-                ],
-              ),
-            ),
-          ),
-        );
-      },
     );
   }
 }

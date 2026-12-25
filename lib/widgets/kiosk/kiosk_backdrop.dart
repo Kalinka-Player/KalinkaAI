@@ -1,4 +1,3 @@
-import 'dart:math' as math;
 import 'dart:ui' as ui;
 
 import 'package:material_ui/material_ui.dart';
@@ -6,64 +5,72 @@ import 'package:material_ui/material_ui.dart';
 import '../../theme/app_theme.dart';
 import '../../utils/web_build_target.dart';
 
-/// Pixels on a side of the blurred cover. Stretched over the whole screen,
-/// so the blur, not this, decides how soft it looks.
+// Only the artwork is blurred at thumbnail size. The gradient is painted
+// separately at display resolution so its dithering stays fine even on a TV.
 const _blurSide = 128;
 const _blurSigma = 8.0;
 
-/// Full-bleed cover colours. Composite the blur, dimming and vignettes at
-/// thumbnail size so each playback frame samples just one opaque image.
 class KioskBackdrop extends StatefulWidget {
   final String? imageUrl;
 
-  /// Keep the last colours through standby and track hand-offs.
+  /// Use the standby preview's decode when it is already on the screen.
+  final int? previewWidth;
+
+  /// Keep the last colours through track hand-offs and an empty standby.
   final bool retain;
 
-  const KioskBackdrop({super.key, required this.imageUrl, this.retain = false});
+  const KioskBackdrop({
+    super.key,
+    this.imageUrl,
+    this.previewWidth,
+    this.retain = false,
+  });
 
   @override
   State<KioskBackdrop> createState() => _KioskBackdropState();
 }
 
 class _KioskBackdropState extends State<KioskBackdrop> {
+  String? _url;
   ImageStream? _stream;
   ImageStreamListener? _listener;
   // skwasm may sample the source texture lazily, after toImage resolves.
   ui.Image? _source;
-  ui.Image? _cover;
-  ui.Image? _backdrop;
+  RawImage? _cover;
 
   @override
-  void didChangeDependencies() {
-    super.didChangeDependencies();
+  void initState() {
+    super.initState();
     _resolve();
   }
 
   @override
   void didUpdateWidget(KioskBackdrop old) {
     super.didUpdateWidget(old);
-    if (old.imageUrl != widget.imageUrl || old.retain != widget.retain) {
-      _resolve();
-    }
+    _resolve();
   }
 
   void _resolve() {
-    if (widget.retain) return;
+    // The artwork URL identifies the blur, independent of track, layout,
+    // meter selection and the decode size used for the standby preview.
     final url = widget.imageUrl;
+    if (widget.retain || _url == url) return;
+    _url = url;
+    _unsubscribe();
     if (url == null) {
-      _unsubscribe();
       _replaceCover(null);
       return;
     }
-    final provider = ResizeImage(
-      NetworkImage(url),
-      width: _blurSide,
-      height: _blurSide,
-      policy: ResizeImagePolicy.fit,
-    );
-    final stream = provider.resolve(createLocalImageConfiguration(context));
-    if (_stream?.key == stream.key) return;
-    _unsubscribe();
+    final width = widget.previewWidth;
+    final provider = width == null
+        ? ResizeImage(
+            NetworkImage(url),
+            width: _blurSide,
+            height: _blurSide,
+            policy: ResizeImagePolicy.fit,
+          )
+        : ResizeImage(NetworkImage(url), width: width);
+    final stream = provider.resolve(ImageConfiguration.empty);
     _stream = stream;
     // Keep the previous backdrop while the new cover is loading. Only its
     // first frame supplies the background, including for animated artwork.
@@ -86,7 +93,9 @@ class _KioskBackdropState extends State<KioskBackdrop> {
         }
       },
       onError: (_, _) {
-        if (mounted && _stream == stream) setState(() => _replaceCover(null));
+        if (!mounted || _stream != stream) return;
+        _stopListening();
+        setState(() => _replaceCover(null));
       },
     );
     stream.addListener(_listener!);
@@ -106,10 +115,17 @@ class _KioskBackdropState extends State<KioskBackdrop> {
   void _replaceCover(ui.Image? image, {ui.Image? source}) {
     _source?.dispose();
     _source = source;
-    _cover?.dispose();
-    _cover = image;
-    _backdrop?.dispose();
-    _backdrop = null;
+    _cover?.image?.dispose();
+    // Apply opacity while sampling the cached texture. Even a white patch
+    // under the credits stays dark without a full-screen filter.
+    _cover = image == null
+        ? null
+        : RawImage(
+            image: image,
+            fit: BoxFit.cover,
+            filterQuality: FilterQuality.low,
+            opacity: const AlwaysStoppedAnimation(.15),
+          );
   }
 
   @override
@@ -120,93 +136,11 @@ class _KioskBackdropState extends State<KioskBackdrop> {
   }
 
   @override
-  Widget build(BuildContext context) {
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        final size = constraints.biggest;
-        if (size.isEmpty) return const SizedBox.shrink();
-        final scale = _blurSide / size.longestSide;
-        final width = math.max(1, (size.width * scale).round());
-        final height = math.max(1, (size.height * scale).round());
-        if (_backdrop?.width != width || _backdrop?.height != height) {
-          _backdrop?.dispose();
-          _backdrop = _bakeBackdrop(width, height);
-        }
-        return RawImage(
-          image: _backdrop,
-          width: size.width,
-          height: size.height,
-          fit: BoxFit.fill,
-          filterQuality: FilterQuality.low,
-        );
-      },
-    );
-  }
-
-  ui.Image _bakeBackdrop(int width, int height) {
-    final recorder = ui.PictureRecorder();
-    _BackdropPainter(_cover)
-        .paint(Canvas(recorder), Size(width.toDouble(), height.toDouble()));
-    final picture = recorder.endRecording();
-    try {
-      return picture.toImageSync(width, height);
-    } finally {
-      picture.dispose();
-    }
-  }
+  Widget build(BuildContext context) => DecoratedBox(
+    decoration: const BoxDecoration(gradient: KalinkaColors.kioskGradient),
+    child: _cover,
+  );
 }
-
-class _BackdropPainter extends CustomPainter {
-  final ui.Image? cover;
-
-  const _BackdropPainter([this.cover]);
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final bounds = Offset.zero & size;
-    canvas.drawRect(bounds, Paint()..color = KalinkaColors.background);
-    final cover = this.cover;
-    if (cover != null) {
-      // Crop to the screen's aspect, zoomed 1.25x past the blurred edges.
-      final source = Size(cover.width.toDouble(), cover.height.toDouble());
-      final crop = applyBoxFit(BoxFit.cover, source, size).source / 1.25;
-      canvas.drawImageRect(
-        cover,
-        Alignment.center.inscribe(crop, Offset.zero & source),
-        bounds,
-        Paint()..filterQuality = FilterQuality.low,
-      );
-      // Cap even a white patch under the metadata at #333333. Average
-      // brightness misses patches on otherwise dark covers.
-      canvas.drawColor(const Color(0xCC000000), BlendMode.srcOver);
-    }
-    // A cool wash on the left and a restrained berry glow under the
-    // transport, composited once into the thumbnail.
-    for (final gradient in [_cool, _berry, _edgeShade]) {
-      canvas.drawRect(bounds, Paint()..shader = gradient.createShader(bounds));
-    }
-  }
-
-  @override
-  bool shouldRepaint(_BackdropPainter oldDelegate) =>
-      oldDelegate.cover != cover;
-}
-
-const _cool = RadialGradient(
-  center: Alignment(-0.76, -0.4),
-  radius: 1.02,
-  colors: [Color(0xAA0B2033), Color(0x000B2033)],
-);
-const _berry = RadialGradient(
-  center: Alignment(0.9, 0.9),
-  radius: 0.84,
-  colors: [Color(0xE6300D1D), Color(0x00300D1D)],
-);
-const _edgeShade = RadialGradient(
-  radius: 1.15,
-  colors: [Color(0x00080808), Color(0x41080808)],
-  stops: [0.5, 1],
-);
 
 /// The blurred centre square of [source].
 Future<ui.Image> _blur(ui.Image source) async {

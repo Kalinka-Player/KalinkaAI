@@ -4,7 +4,8 @@ import 'dart:ui' as ui;
 
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/gestures.dart';
-import 'package:flutter/rendering.dart' show RenderParagraph;
+import 'package:flutter/rendering.dart'
+    show PictureLayer, RenderParagraph, RenderRepaintBoundary;
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_svg/flutter_svg.dart';
@@ -28,6 +29,7 @@ import 'package:kalinka/providers/playback_time_provider.dart';
 import 'package:kalinka/providers/renderer_host_provider.dart';
 import 'package:kalinka/providers/renderer_provider.dart';
 import 'package:kalinka/providers/source_modules_provider.dart';
+import 'package:kalinka/providers/toast_provider.dart';
 import 'package:kalinka/providers/url_resolver.dart';
 import 'package:kalinka/renderer/renderer_identity.dart';
 import 'package:kalinka/screens/kiosk_screen.dart';
@@ -52,7 +54,9 @@ import 'package:kalinka/widgets/procedural_album_art.dart';
 import 'package:kalinka/widgets/transport_button.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'support/favorites_server.dart' show captureForReview;
 import 'support/focus.dart';
+import 'support/settings_fonts.dart';
 
 class _Queue extends PlayQueueStateStore {
   _Queue(this._initial);
@@ -174,6 +178,97 @@ class _Proxy implements KalinkaPlayerProxy {
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
+class _Library extends _Proxy {
+  static const root = 'kalinka:localfiles:catalog:my-root';
+  static const suggestions = 'kalinka:localfiles:catalog:for-you';
+  final requests = <String>[];
+  final commands = <Object>[];
+  bool offered = true;
+  bool shortPages = false;
+  bool artwork = false;
+  bool fail = false;
+  Completer<void>? hold;
+
+  @override
+  Future<BrowseItemsList> browse(
+    String id, {
+    int offset = 0,
+    int limit = 10,
+    String? filter,
+  }) async {
+    requests.add(id);
+    if (fail && id == suggestions) throw StateError('Searcher unavailable');
+    final items = switch (id) {
+      '' => [const BrowseItem(id: root, canBrowse: true, canAdd: false)],
+      root => [
+        for (final shelf in [
+          'kalinka:localfiles:catalog:related',
+          if (offered) suggestions,
+        ])
+          BrowseItem(
+            id: shelf,
+            canBrowse: true,
+            canAdd: false,
+            catalog: Catalog(
+              id: shelf,
+              title: 'Localised title',
+              role: CatalogRole.discovery,
+              previewConfig: Preview(
+                type: PreviewType.imageText,
+                contentType: PreviewContentType.album,
+                // Another discovery shelf can share the suggestion icon.
+                icon: shelf == suggestions ? null : 'ai_suggestions',
+              ),
+            ),
+          ),
+      ],
+      suggestions => [
+        BrowseItem(
+          id: 'unplayable',
+          canAdd: false,
+          canBrowse: true,
+          album: Album(id: 'locked', title: 'Unavailable album'),
+        ),
+        for (var i = 1; i <= 9; i++)
+          BrowseItem(
+            id: 'kalinka:localfiles:album:$i',
+            canBrowse: true,
+            canAdd: true,
+            album: Album(
+              id: '$i',
+              title: 'Album $i',
+              image: artwork
+                  ? AlbumImage(small: 'https://art.example/$i.jpg')
+                  : null,
+              artist: Artist(id: 'a$i', name: 'Performer $i'),
+            ),
+          ),
+      ],
+      _ => throw StateError('Unexpected request for $id'),
+    };
+    final size = shortPages && id == root ? 1 : limit;
+    return BrowseItemsList(
+      offset,
+      limit,
+      items.length,
+      items.skip(offset).take(size).toList(),
+    );
+  }
+
+  @override
+  Future<StatusMessage> replace(List<String> items) async {
+    commands.add(items);
+    await hold?.future;
+    return StatusMessage(count: 7);
+  }
+
+  @override
+  Future<StatusMessage> play([int? index]) async {
+    commands.add('play $index');
+    return StatusMessage();
+  }
+}
+
 class _Api extends KalinkaWsApi {
   _Api(super.ref);
   final List<QueueCommand> sent = [];
@@ -263,6 +358,7 @@ Future<_Harness> _pump(
   String rendererHost = '',
   bool aloneOutput = false,
   Widget home = const KioskScreen(),
+  _Library? library,
   ConnectionStatus connection = ConnectionStatus.connected,
   bool bitPerfect = false,
   DeviceVolume? volume,
@@ -313,10 +409,18 @@ Future<_Harness> _pump(
       ),
       urlResolverProvider.overrideWithValue(UrlResolver('')),
       kalinkaWsApiProvider.overrideWith((ref) => _Api(ref)),
-      kalinkaProxyProvider.overrideWithValue(_Proxy()),
+      kalinkaProxyProvider.overrideWithValue(library ?? _Proxy()),
       bitPerfectProvider.overrideWithValue(bitPerfect),
       sourceModulesProvider.overrideWith(
         (ref) => [
+          if (library != null)
+            ModuleInfo(
+              name: 'localfiles',
+              title: 'My Library',
+              enabled: true,
+              state: ModuleState.ready,
+              capabilities: [ModuleCapability.catalogs],
+            ),
           ModuleInfo(
             name: 'qobuz',
             title: 'Qobuz',
@@ -350,6 +454,11 @@ Future<_Harness> _pump(
     queue: queue,
   );
 }
+
+Finder backdropGradient() => find.descendant(
+  of: find.byType(KioskBackdrop),
+  matching: find.byType(DecoratedBox),
+);
 
 Finder openPanel() => find.byType(KioskOutputPanel);
 
@@ -756,6 +865,79 @@ void main() {
         const QueueCommand.pause(paused: false),
       ]);
     });
+
+    testWidgets(
+      'remote Play follows the standby preview and still retries failures',
+      (tester) async {
+        final h = await _pump(
+          tester,
+          _queue(PlayerStateType.stopped, index: 1),
+          localDisplay: true,
+          launched: true,
+          idleHost: true,
+          home: mainInterface,
+        );
+        await tester.pumpAndSettle();
+        expect(find.text('Song 3'), findsOneWidget);
+        await tester.sendKeyEvent(LogicalKeyboardKey.mediaPlay);
+        expect(h.api.sent.single, const QueueCommand.play(index: 2));
+        h.queue.set(_queue(PlayerStateType.stopped, index: 2, seq: 2));
+        await tester.pumpAndSettle();
+        expect(find.text('Song 1'), findsOneWidget);
+        await tester.sendKeyEvent(LogicalKeyboardKey.mediaPlayPause);
+        expect(h.api.sent.last, const QueueCommand.play(index: 0));
+
+        h.queue.set(_queue(PlayerStateType.error, index: 2, seq: 3));
+        await tester.pump();
+        h.queue.set(_queue(PlayerStateType.stopped, index: 2, seq: 4));
+        await tester.pump(const Duration(seconds: 6));
+        await tester.pumpAndSettle();
+        expect(find.text('Resume'), findsOneWidget);
+        await tester.sendKeyEvent(LogicalKeyboardKey.mediaPlay);
+        expect(h.api.sent.last, const QueueCommand.play());
+
+        h.queue.set(_queue(PlayerStateType.stopped, seq: 5));
+        await tester.pumpAndSettle();
+        await tester.tap(find.bySemanticsLabel('Home'));
+        await tester.pumpAndSettle();
+        expect(find.text('Main interface'), findsOneWidget);
+        await tester.sendKeyEvent(LogicalKeyboardKey.mediaPlay);
+        expect(h.api.sent, [
+          const QueueCommand.play(index: 2),
+          const QueueCommand.play(index: 0),
+          const QueueCommand.play(),
+          const QueueCommand.play(),
+        ]);
+      },
+    );
+
+    testWidgets(
+      'local standby shows playback failures and meter choices above the display',
+      (tester) async {
+        final h = await _pump(
+          tester,
+          _queue(PlayerStateType.stopped),
+          localDisplay: true,
+          launched: true,
+          idleHost: true,
+          home: mainInterface,
+          meterLevels: true,
+        );
+        await tester.pumpAndSettle();
+        h.container.read(toastProvider.notifier).show('Browsing message');
+        h.api.queueDisconnected = true;
+        await tester.tap(find.text('Play queue'));
+        await tester.pumpAndSettle();
+        expect(find.textContaining('Queue socket closed'), findsOneWidget);
+        expect(find.text('Browsing message'), findsNothing);
+        await tester.tap(find.byKey(const ValueKey('kiosk-meters')));
+        await tester.pumpAndSettle();
+        expect(find.text('Now Playing will show Classic'), findsOneWidget);
+        await tester.pump(const Duration(seconds: 6));
+        await tester.pumpAndSettle();
+        expect(find.textContaining('Queue socket closed'), findsNothing);
+      },
+    );
 
     testWidgets('the next remote press works after a transport failure', (
       tester,
@@ -1370,11 +1552,8 @@ void main() {
           final progress = tester.getRect(find.byType(KioskProgressBar));
           expect(progress.height, greaterThanOrEqualTo(48));
           expect(find.byType(KioskCoverFlow), findsOneWidget);
-          final background = find.descendant(
-            of: find.byType(KioskBackdrop),
-            matching: find.byType(RawImage),
-          );
-          final colours = tester.widget<RawImage>(background).image;
+          final background = backdropGradient();
+          final colours = tester.widget<DecoratedBox>(background).decoration;
           Rect? credits;
           for (final style in [MeterStyle.spectrum, MeterStyle.classic]) {
             await h.container.read(kioskMetersProvider.notifier).set(style);
@@ -1383,7 +1562,10 @@ void main() {
             expect(bounds(), artwork);
             expect(find.byType(KioskCoverFlow), findsNothing);
             expect(find.byType(ProceduralAlbumArt), findsNothing);
-            expect(tester.widget<RawImage>(background).image, same(colours));
+            expect(
+              tester.widget<DecoratedBox>(background).decoration,
+              same(colours),
+            );
             final meters = tester.widget<LevelMeters>(find.byType(LevelMeters));
             expect(meters.style, style);
             if (physical.width == 3840) expect(meters.maxFrameRate, 15);
@@ -1403,13 +1585,16 @@ void main() {
             h.queue.set(stopped);
             await tester.pumpAndSettle();
             expect(tester.takeException(), isNull);
-            expect(tester.widget<RawImage>(background).image, same(colours));
+            expect(
+              tester.widget<DecoratedBox>(background).decoration,
+              same(colours),
+            );
             expect(find.byType(KioskTrackText), findsNothing);
             expect(find.byType(KioskTransport), findsNothing);
             expect(find.byType(KioskProgressBar), findsNothing);
             expect(find.byType(LevelMeters), findsNothing);
             expect(
-              find.text('Resume'),
+              find.text('Play queue'),
               stopped.trackList.isEmpty ? findsNothing : findsOneWidget,
             );
           }
@@ -1727,9 +1912,7 @@ void main() {
       expect(shown(tester), isNull);
     });
 
-    testWidgets('the meters stand on the cover\'s blurred colours', (
-      tester,
-    ) async {
+    testWidgets('the meters share the kiosk gradient', (tester) async {
       await _pump(
         tester,
         _queue(PlayerStateType.playing),
@@ -1828,14 +2011,25 @@ void main() {
       semantics.dispose();
     });
 
-    testWidgets('no meters button where the server sends no levels, nor in '
-        'standby', (tester) async {
+    testWidgets('standby can choose meters when the server provides levels', (
+      tester,
+    ) async {
       await _pump(tester, _queue(PlayerStateType.playing));
       await tester.pumpAndSettle();
-      expect(find.byKey(const ValueKey('kiosk-meters')), findsNothing);
-      await _pump(tester, _queue(PlayerStateType.stopped), meterLevels: true);
+      final selector = find.byKey(const ValueKey('kiosk-meters'));
+      expect(selector, findsNothing);
+      final h = await _pump(
+        tester,
+        _queue(PlayerStateType.stopped),
+        meterLevels: true,
+      );
       await tester.pumpAndSettle();
-      expect(find.byKey(const ValueKey('kiosk-meters')), findsNothing);
+      await tester.tap(selector);
+      await tester.pumpAndSettle();
+      expect(shown(tester), isNull);
+      h.queue.set(_queue(PlayerStateType.playing, seq: 2));
+      await tester.pumpAndSettle();
+      expect(shown(tester), MeterStyle.classic);
     });
 
     testWidgets('standby shows its clock, not the meters', (tester) async {
@@ -1907,11 +2101,11 @@ void main() {
     expect(tester.getTopLeft(art), origin);
   });
 
-  testWidgets('the stopped clock reuses one small background across ticks', (
+  testWidgets('one opaque gradient covers the TV across ticks and rotation', (
     tester,
   ) async {
     const tv = Size(3840, 2160);
-    await _pump(
+    final h = await _pump(
       tester,
       _queue(PlayerStateType.stopped, index: 1),
       size: tv,
@@ -1919,105 +2113,175 @@ void main() {
       launched: true,
     );
     await tester.pumpAndSettle();
-    expect(find.text('Resume'), findsOneWidget);
-    final backdrop = find.descendant(
-      of: find.byType(KioskBackdrop),
-      matching: find.byType(RawImage),
+    expect(find.text('Play queue'), findsOneWidget);
+    final backdrop = find.byType(KioskBackdrop);
+    final decoration =
+        tester.widget<DecoratedBox>(backdropGradient()).decoration
+            as BoxDecoration;
+    expect(decoration.gradient, isA<LinearGradient>());
+    expect(decoration.gradient!.colors.every((c) => c.a == 1), isTrue);
+    expect(
+      find.descendant(of: backdrop, matching: find.byType(RawImage)),
+      findsNothing,
     );
-    ui.Image picture() => tester.widget<RawImage>(backdrop).image!;
-    expect(tester.getSize(backdrop), tv);
-    final initial = picture();
-    expect(initial.width, lessThanOrEqualTo(128));
-    // Both the clock and burn-in protection update the foreground each minute.
+    expect(tester.getRect(backdrop), Offset.zero & tv);
+    final background = tester.renderObject(backdrop);
     for (var i = 0; i < 3; i++) {
       await tester.pump(const Duration(minutes: 1));
-      expect(picture(), same(initial));
+      expect(tester.renderObject(backdrop), same(background));
       expect(tester.binding.hasScheduledFrame, isFalse);
     }
     tester.view.physicalSize = const Size(2160, 3840);
+    h.queue.set(_queue(PlayerStateType.playing, seq: 2));
     await tester.pumpAndSettle();
-    expect(tester.getSize(backdrop), tester.view.physicalSize);
-    expect(picture(), isNot(same(initial)));
+    expect(tester.getRect(backdrop), Offset.zero & tester.view.physicalSize);
+    expect(
+      tester.widget<DecoratedBox>(backdropGradient()).decoration,
+      same(decoration),
+    );
+  });
+
+  testWidgets('the kiosk blurs the artwork only when the cover changes', (
+    tester,
+  ) async {
+    if (Platform.environment.containsKey('KALINKA_REVIEW_DIR')) {
+      await tester.runAsync(loadSettingsFonts);
+    }
+    // The standby preview and the backdrop must share this one decode.
+    const first = 'https://art.example/first.jpg';
+    const second = 'https://art.example/second.jpg';
+    final recorder = ui.PictureRecorder();
+    Canvas(recorder)
+      ..drawColor(const Color(0xFF1478BB), BlendMode.src)
+      ..drawRect(
+        const Rect.fromLTWH(96, 0, 96, 192),
+        Paint()..color = const Color(0xFFF23E21),
+      )
+      ..drawCircle(const Offset(96, 61), 28, Paint()..color = Colors.white);
+    final picture = recorder.endRecording();
+    final frame = (await tester.runAsync(() => picture.toImage(192, 192)))!;
+    picture.dispose();
+    addTearDown(frame.dispose);
+    for (final source in const [
+      ResizeImage(NetworkImage(first), width: 192),
+      ResizeImage(
+        NetworkImage(second),
+        width: 128,
+        height: 128,
+        policy: ResizeImagePolicy.fit,
+      ),
+    ]) {
+      final key = await source.obtainKey(ImageConfiguration.empty);
+      imageCache.putIfAbsent(
+        key,
+        () => OneFrameImageStreamCompleter(
+          Future.value(ImageInfo(image: frame.clone())),
+        ),
+      );
+      addTearDown(() => imageCache.evict(key));
+    }
+
+    PlayQueueState queue(PlayerStateType state, int index, int seq) {
+      final q = _queue(state, index: index, seq: seq);
+      for (var i = 0; i < 3; i++) {
+        final url = i == 2 ? second : first;
+        q.trackList[i].album = Album(
+          id: url,
+          title: 'Still Water',
+          image: AlbumImage(small: url),
+        );
+      }
+      return q;
+    }
+
+    final raw = find.descendant(
+      of: find.byType(KioskBackdrop),
+      matching: find.byType(RawImage),
+    );
+    Future<RawImage> waitForCover([RawImage? old]) async {
+      for (var i = 0; i < 100; i++) {
+        await tester.pump();
+        if (raw.evaluate().isNotEmpty && tester.widget<RawImage>(raw) != old) {
+          return tester.widget<RawImage>(raw);
+        }
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 10)),
+        );
+      }
+      fail('The new cover did not reach the backdrop');
+    }
+
+    final key = GlobalKey();
+    final h = await _pump(
+      tester,
+      queue(PlayerStateType.stopped, 0, 1),
+      library: _Library(),
+      meterLevels: true,
+      reducedMotion: true,
+      preferences: {KioskMetersNotifier.preferenceKey: 'classic'},
+      home: RepaintBoundary(key: key, child: const KioskScreen()),
+    );
+    final layer = await waitForCover();
+    await tester.pumpAndSettle();
+    expect(layer.image!.width, 128);
+    expect(layer.image!.height, 128);
+    expect(layer.opacity!.value, lessThanOrEqualTo(.16));
+    // Either side of the formerly sharp red/blue edge now contains both.
+    final data = (await tester.runAsync(() => layer.image!.toByteData()))!;
+    for (final x in [62, 66]) {
+      final offset = 4 * (88 * 128 + x);
+      expect(data.getUint8(offset), inInclusiveRange(60, 200));
+      expect(data.getUint8(offset + 2), inInclusiveRange(60, 170));
+    }
+    await captureForReview(tester, key, 'kiosk-standby-blur');
+    // A repaint would replace the recorded picture even if it drew the
+    // same blurred image. Playback updates should reuse both.
+    final boundary =
+        tester.renderObject(find.byType(KioskBackdrop)).parent!
+            as RenderRepaintBoundary;
+    final background = boundary.debugLayer!.firstChild;
+    expect(background, isA<PictureLayer>());
+    h.queue.set(queue(PlayerStateType.playing, 1, 2));
+    await tester.pumpAndSettle();
+    expect(find.byType(LevelMeters), findsOneWidget);
+    expect(tester.widget<RawImage>(raw), same(layer));
+    await captureForReview(tester, key, 'kiosk-playing-blur');
+    final clock = h.container.read(playbackTimeMsProvider.notifier) as _Time;
+    for (var i = 1; i <= 5; i++) {
+      clock.setPosition(60000 + i * 1000);
+      await tester.pump(const Duration(seconds: 1));
+      expect(tester.widget<RawImage>(raw), same(layer));
+      expect(boundary.debugLayer!.firstChild, same(background));
+    }
+    await h.container
+        .read(kioskMetersProvider.notifier)
+        .set(MeterStyle.spectrum);
+    h.queue.set(queue(PlayerStateType.playing, 0, 3));
+    await tester.pumpAndSettle();
+    expect(boundary.debugLayer!.firstChild, same(background));
+    tester.view.physicalSize = const Size(600, 1024);
+    await tester.pumpAndSettle();
+    expect(tester.widget<RawImage>(raw), same(layer));
+    expect(tester.getRect(raw), Offset.zero & tester.view.physicalSize);
+    h.queue.set(queue(PlayerStateType.playing, 2, 4));
+    final next = await waitForCover(layer);
+    expect(next.image, isNot(same(layer.image)));
+    h.queue.set(_emptyQueue);
+    await tester.pumpAndSettle();
+    expect(tester.widget<RawImage>(raw), same(next));
+    h.queue.set(_queue(PlayerStateType.playing, seq: 6));
+    await tester.pumpAndSettle();
+    expect(raw, findsNothing);
+    expect(backdropGradient(), findsOneWidget);
   });
 
   testWidgets('the standby gradient schedules no frames while idle', (
     tester,
   ) async {
-    await tester.pumpWidget(const KioskBackdrop(imageUrl: null, retain: true));
+    await tester.pumpWidget(const KioskBackdrop());
     await tester.pumpAndSettle();
     await tester.binding.delayed(const Duration(hours: 1));
     expect(tester.binding.hasScheduledFrame, isFalse);
-  });
-
-  testWidgets('the thumbnail backdrop covers the display after rotation', (
-    tester,
-  ) async {
-    await _pump(tester, _queue(PlayerStateType.playing));
-    final background = find.descendant(
-      of: find.byType(KioskBackdrop),
-      matching: find.byType(RawImage),
-    );
-    for (final size in [const Size(1024, 600), const Size(600, 1024)]) {
-      tester.view.physicalSize = size;
-      await tester.pumpAndSettle();
-      expect(tester.getRect(background), Offset.zero & size);
-      final bitmap = tester.widget<RawImage>(background).image!;
-      expect(bitmap.width / bitmap.height, closeTo(size.aspectRatio, 0.02));
-      expect(bitmap.width, lessThan(size.width));
-      expect(bitmap.height, lessThan(size.height));
-    }
-  });
-
-  testWidgets('a white patch stays dark behind the TV track details', (
-    tester,
-  ) async {
-    const url = 'https://art.example/bright-patch.png';
-    final recorder = ui.PictureRecorder();
-    final canvas = Canvas(recorder)..drawColor(Colors.black, BlendMode.src);
-    canvas.drawRect(
-      const Rect.fromLTWH(68, 0, 60, 128),
-      Paint()..color = Colors.white,
-    );
-    final picture = recorder.endRecording();
-    final frame = (await tester.runAsync(() => picture.toImage(128, 128)))!;
-    picture.dispose();
-    final key = await const ResizeImage(
-      NetworkImage(url),
-      width: 128,
-      height: 128,
-      policy: ResizeImagePolicy.fit,
-    ).obtainKey(ImageConfiguration.empty);
-    imageCache.putIfAbsent(
-      key,
-      () => OneFrameImageStreamCompleter(
-        Future.value(ImageInfo(image: frame.clone())),
-      ),
-    );
-    addTearDown(() {
-      imageCache.evict(key);
-      frame.dispose();
-    });
-    await tester.pumpWidget(const KioskBackdrop(imageUrl: null));
-    final raw = find.byType(RawImage);
-    final fallback = tester.widget<RawImage>(raw).image;
-    await tester.pumpWidget(const KioskBackdrop(imageUrl: url));
-    await tester.runAsync(() async {
-      for (
-        var i = 0;
-        i < 100 && tester.widget<RawImage>(raw).image == fallback;
-        i++
-      ) {
-        await Future<void>.delayed(const Duration(milliseconds: 10));
-        await tester.pump();
-      }
-    });
-    final bitmap = tester.widget<RawImage>(raw).image!;
-    expect(bitmap, isNot(same(fallback)));
-    final data = (await tester.runAsync(() => bitmap.toByteData()))!;
-    final offset =
-        4 *
-        ((bitmap.height ~/ 2) * bitmap.width + (bitmap.width * 0.75).round());
-    expect(data.getUint8(offset), inInclusiveRange(45, 52));
   });
 
   testWidgets('the format line is only shown, not a way into details', (
@@ -2510,6 +2774,256 @@ void main() {
     });
   }
 
+  testWidgets('standby pages through My Library and plays the chosen album', (
+    tester,
+  ) async {
+    final library = _Library();
+    final h = await _pump(
+      tester,
+      _queue(PlayerStateType.stopped),
+      library: library,
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('From your library'), findsOneWidget);
+    expect(find.text('Song 2'), findsOneWidget);
+    expect(find.text('1 / 2'), findsOneWidget);
+    expect(find.text('Album 5'), findsOneWidget);
+    expect(find.text('Album 6'), findsNothing);
+    expect(find.byType(ProceduralAlbumArt), findsNWidgets(6));
+    expect(
+      tester.getTopLeft(find.text('Album 1')).dy,
+      tester.getTopLeft(find.text('Album 5')).dy,
+    );
+    expect(
+      tester.getBottomRight(find.text('Play queue')).dy,
+      lessThan(tester.getTopLeft(find.text('From your library')).dy),
+    );
+
+    final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+    await mouse.addPointer(location: Offset.zero);
+    addTearDown(mouse.removePointer);
+    await mouse.moveTo(tester.getCenter(find.byTooltip('Next albums')));
+    await mouse.down(tester.getCenter(find.byTooltip('Next albums')));
+    await mouse.up();
+    await tester.pumpAndSettle();
+    expect(find.text('2 / 2'), findsOneWidget);
+    expect(find.text('Album 1'), findsNothing);
+    expect(find.text('Album 9'), findsOneWidget);
+    expect(find.byType(ProceduralAlbumArt), findsNWidgets(5));
+    expect(library.commands, isEmpty);
+
+    library.hold = Completer();
+    await tester.tap(find.text('Album 7'));
+    await tester.tap(find.text('Album 8'));
+    await tester.tap(find.text('Play queue'));
+    await tester.pump();
+    expect(h.api.sent, isEmpty);
+    expect(library.commands, [
+      ['kalinka:localfiles:album:7'],
+    ]);
+    library.hold!.complete();
+    await tester.pumpAndSettle();
+    expect(library.commands, [
+      ['kalinka:localfiles:album:7'],
+      'play 0',
+    ]);
+
+    await tester.fling(find.text('Album 8'), const Offset(180, 0), 800);
+    await tester.pumpAndSettle();
+    expect(find.text('1 / 2'), findsOneWidget);
+    await tester.drag(find.text('Album 4'), const Offset(-120, 0));
+    await tester.pumpAndSettle();
+    expect(find.text('2 / 2'), findsOneWidget);
+    await tester.pump(const Duration(minutes: 1));
+    expect(library.requests, ['', _Library.root, _Library.suggestions]);
+    expect(tester.binding.hasScheduledFrame, isFalse);
+  });
+
+  testWidgets('a remote can play a recommendation with an empty queue', (
+    tester,
+  ) async {
+    final library = _Library()..shortPages = true;
+    await _pump(tester, _emptyQueue, library: library);
+    await tester.pumpAndSettle();
+    expect(find.text('Play queue'), findsNothing);
+    expect(find.text('NEXT IN QUEUE'), findsNothing);
+    expect(find.text('Choose music in the Kalinka app'), findsNothing);
+    expect(library.requests, [
+      '',
+      _Library.root,
+      _Library.root,
+      _Library.suggestions,
+    ]);
+    expect(find.text('Unavailable album'), findsNothing);
+    final first = find.bySemanticsLabel('Play Album 1 by Performer 1');
+    expect(await tabTo(tester, first), isTrue);
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
+    await tester.pump();
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await tester.pumpAndSettle();
+    expect(library.commands, [
+      ['kalinka:localfiles:album:2'],
+      'play 0',
+    ]);
+  });
+
+  testWidgets(
+    'standby only requests an advertised shelf while connected and stopped',
+    (tester) async {
+      final library = _Library()..offered = false;
+      final h = await _pump(
+        tester,
+        _queue(PlayerStateType.playing),
+        library: library,
+      );
+      await tester.pumpAndSettle();
+      expect(library.requests, isEmpty);
+      final connection =
+          h.container.read(connectionStateProvider.notifier) as _Connection;
+      connection.set(ConnectionStatus.reconnecting);
+      h.queue.set(_queue(PlayerStateType.stopped, seq: 2));
+      await tester.pump();
+      expect(library.requests, isEmpty);
+      expect(find.text('Play queue'), findsNothing);
+      connection.set(ConnectionStatus.connected);
+      await tester.pumpAndSettle();
+      expect(library.requests, ['', _Library.root]);
+      expect(find.text('From your library'), findsNothing);
+      expect(find.text('Play queue'), findsOneWidget);
+      h.queue.set(_queue(PlayerStateType.playing, seq: 3));
+      await tester.pumpAndSettle();
+      library
+        ..offered = true
+        ..fail = true;
+      h.queue.set(_queue(PlayerStateType.stopped, seq: 4));
+      await tester.pumpAndSettle();
+      await tester.pump(const Duration(seconds: 20));
+      expect(library.requests, [
+        '',
+        _Library.root,
+        _Library.root,
+        _Library.suggestions,
+      ]);
+      expect(find.text('From your library'), findsNothing);
+      await tester.tap(find.text('Play queue'));
+      expect(h.api.sent, [const QueueCommand.play(index: 1)]);
+    },
+  );
+
+  testWidgets('standby adapts to the panel, portrait and large text', (
+    tester,
+  ) async {
+    if (Platform.environment.containsKey('KALINKA_REVIEW_DIR')) {
+      await tester.runAsync(loadSettingsFonts);
+    }
+    final key = GlobalKey();
+    final library = _Library();
+    final queue = _queue(PlayerStateType.stopped);
+    queue.trackList[1].album = Album(id: 'album', title: 'Still Water');
+    await _pump(
+      tester,
+      queue,
+      library: library,
+      meterLevels: true,
+      reducedMotion: true,
+      home: RepaintBoundary(key: key, child: const KioskScreen()),
+    );
+    addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+    for (final (size, textScale) in [
+      (const Size(1024, 600), 1.0),
+      (const Size(390, 844), 1.0),
+      (const Size(480, 320), 1.0),
+      (const Size(300, 300), 1.5),
+      (const Size(1024, 600), 1.6),
+      (const Size(1368, 770), 1.0),
+    ]) {
+      tester.view.physicalSize = size;
+      tester.platformDispatcher.textScaleFactorTestValue = textScale;
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      expect(find.text('Artist 2 · Still Water'), findsOneWidget);
+      expect(find.text('Play queue').hitTestable(), findsOneWidget);
+      expect(find.text('Album 1').hitTestable(), findsOneWidget);
+      expect(find.byTooltip('Next albums').hitTestable(), findsOneWidget);
+      await captureForReview(tester, key, 'kiosk-${size.width}-$textScale');
+    }
+    expect(library.requests, ['', _Library.root, _Library.suggestions]);
+  });
+
+  testWidgets(
+    'standby loads only the next cover and the visible recommendations',
+    (tester) async {
+      final library = _Library()..artwork = true;
+      const next = 'https://art.example/next.jpg';
+      final queue = _queue(PlayerStateType.stopped);
+      queue.trackList[1].album = Album(
+        id: 'next',
+        title: 'Next record',
+        image: AlbumImage(small: next, large: 'https://art.example/full.jpg'),
+      );
+      final h = await _pump(tester, queue, library: library);
+      await tester.pumpAndSettle();
+      final covers = tester.widgetList<Image>(find.byType(Image)).map((widget) {
+        final source = widget.image as ResizeImage;
+        expect(source.width, inInclusiveRange(156, 224));
+        return (source.imageProvider as NetworkImage).url;
+      });
+      expect(covers, [
+        next,
+        for (var i = 1; i <= 5; i++) 'https://art.example/$i.jpg',
+      ]);
+      // Move the previewed track behind another occurrence without changing
+      // the reported playback position.
+      h.queue.set(
+        queue.copyWith(
+          seq: 2,
+          trackList: [_track(1), _track(9), ...queue.trackList.skip(1)],
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Song 9'), findsOneWidget);
+      expect(find.text('Song 2'), findsNothing);
+      expect(library.requests, ['', _Library.root, _Library.suggestions]);
+      await tester.tap(find.text('Play queue'));
+      expect(h.api.sent, [const QueueCommand.play(index: 1)]);
+      expect(library.commands, isEmpty);
+    },
+  );
+
+  testWidgets(
+    'standby starts a fresh queue at the first track and respects exclusive playback',
+    (tester) async {
+      final fresh = _emptyQueue.copyWith(
+        seq: 2,
+        trackList: [_track(1), _track(2)],
+      );
+      final h = await _pump(tester, fresh);
+      await tester.pumpAndSettle();
+      expect(find.text('Song 1'), findsOneWidget);
+      await tester.tap(find.text('Play queue'));
+      expect(h.api.sent, [const QueueCommand.play(index: 0)]);
+      final library = _Library();
+      await _pump(
+        tester,
+        PlayQueueState(
+          playbackState: fresh.playbackState,
+          trackList: fresh.trackList,
+          playbackMode: fresh.playbackMode,
+          seq: 3,
+          playbackControl: const PlaybackControl.exclusive(
+            pluginId: 'radio',
+            title: 'Radio',
+          ),
+        ),
+        library: library,
+      );
+      await tester.pumpAndSettle();
+      expect(library.requests, isEmpty);
+      expect(find.text('Play queue'), findsNothing);
+      expect(find.text('From your library'), findsNothing);
+    },
+  );
+
   testWidgets('with nothing queued, it is a clock ready to play', (
     tester,
   ) async {
@@ -2518,7 +3032,7 @@ void main() {
     expect(find.text('Ready to play'), findsNothing);
     expect(find.text('Choose music in the Kalinka app'), findsOneWidget);
     expect(find.byType(KioskProgressBar), findsNothing);
-    expect(find.text('Resume'), findsNothing);
+    expect(find.text('Play queue'), findsNothing);
   });
 
   testWidgets('stopped at the end of the queue, it offers to play it again', (
@@ -2528,7 +3042,8 @@ void main() {
 
     expect(find.text('Ready to play'), findsNothing);
     expect(find.text('Song 3'), findsNothing);
-    await tester.tap(find.text('Resume'));
+    expect(find.text('Song 1'), findsOneWidget);
+    await tester.tap(find.text('Play queue'));
     expect(h.api.sent, [const QueueCommand.play(index: 0)]);
   });
 
@@ -2568,7 +3083,7 @@ void main() {
       expect(find.byType(KioskTransport), findsOneWidget);
       h.queue.set(_queue(PlayerStateType.stopped, index: 2));
       await tester.pump();
-      expect(find.text('Resume'), findsOneWidget);
+      expect(find.text('Play queue'), findsOneWidget);
     },
   );
 
@@ -2632,11 +3147,15 @@ void main() {
     expect(h.api.sent, isEmpty);
   });
 
-  testWidgets('stopped mid-queue, it resumes where it was', (tester) async {
+  testWidgets('stopped mid-queue, it plays the next occurrence it previews', (
+    tester,
+  ) async {
     final h = await _pump(tester, _queue(PlayerStateType.stopped, index: 1));
 
-    await tester.tap(find.text('Resume'));
-    expect(h.api.sent, [const QueueCommand.play()]);
+    expect(find.text('Song 2'), findsNothing);
+    expect(find.text('Song 3'), findsOneWidget);
+    await tester.tap(find.text('Play queue'));
+    expect(h.api.sent, [const QueueCommand.play(index: 2)]);
   });
 
   testWidgets('a lost connection says so, not "ready"', (tester) async {
@@ -3165,7 +3684,7 @@ void main() {
     expect(opacity(), 0);
     await tester.pump(const Duration(seconds: 1));
     expect(opacity(), 1);
-    await tester.tap(find.text('Resume'), warnIfMissed: false);
+    await tester.tap(find.text('Play queue'), warnIfMissed: false);
     await tester.pumpAndSettle();
     expect(opacity(), 0);
     expect(h.api.sent, isEmpty);
@@ -3207,7 +3726,7 @@ void main() {
       _queue(PlayerStateType.stopped, index: 1),
       preferences: {NowPlayingIdleNotifier.secondsKey: 60},
     );
-    final resume = find.text('Resume').hitTestable();
+    final resume = find.text('Play queue').hitTestable();
     final first = await tester.startGesture(const Offset(20, 20));
     final second = await tester.startGesture(const Offset(100, 100));
     await first.up();
@@ -3228,7 +3747,7 @@ void main() {
       _queue(PlayerStateType.stopped, index: 1),
       preferences: {NowPlayingIdleNotifier.secondsKey: 60},
     );
-    final resume = find.text('Resume').hitTestable();
+    final resume = find.text('Play queue').hitTestable();
     final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
     await mouse.addPointer(location: const Offset(20, 20));
     addTearDown(mouse.removePointer);
@@ -3256,7 +3775,7 @@ void main() {
   ) async {
     final h = await _pump(tester, _queue(PlayerStateType.stopped, index: 1));
     final idle = h.container.read(nowPlayingIdleProvider.notifier);
-    final resume = find.text('Resume').hitTestable();
+    final resume = find.text('Play queue').hitTestable();
     await idle.setSeconds(60);
     await tester.pump(const Duration(minutes: 1));
     expect(resume, findsNothing);
@@ -3274,8 +3793,8 @@ void main() {
       preferences: {NowPlayingIdleNotifier.secondsKey: 0},
     );
     await tester.pump(const Duration(minutes: 5));
-    await tester.tap(find.text('Resume'));
-    expect(h.api.sent, [const QueueCommand.play()]);
+    await tester.tap(find.text('Play queue'));
+    expect(h.api.sent, [const QueueCommand.play(index: 2)]);
   });
 
   testWidgets('idle, it dims; the touch that wakes it acts on nothing', (
@@ -3285,13 +3804,13 @@ void main() {
 
     await tester.pump(const Duration(minutes: 2, seconds: 1));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Resume'), warnIfMissed: false);
+    await tester.tap(find.text('Play queue'), warnIfMissed: false);
     await tester.pump();
     expect(h.api.sent, isEmpty);
 
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Resume'));
-    expect(h.api.sent, [const QueueCommand.play()]);
+    await tester.tap(find.text('Play queue'));
+    expect(h.api.sent, [const QueueCommand.play(index: 2)]);
   });
 
   testWidgets('music starting on a dimmed display undims it', (tester) async {

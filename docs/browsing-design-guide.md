@@ -52,6 +52,11 @@ content pane. A wide window can keep Now Playing or Queue on the right.
 - In [Now Playing](../lib/widgets/now_playing_content.dart), check the artwork, output selector,
   transport and queue preview together. Short landscape panes can put controls beside the cover.
   Keep the output selector accessible when the header runs out of space.
+- On [kiosk standby](../lib/widgets/kiosk/kiosk_standby.dart), **Play queue** and the remote's
+  Play key start the [previewed track](../lib/providers/kiosk_standby_provider.dart). A fresh
+  or finished queue starts at the beginning. **Resume** retries a failed track.
+  **From your library** uses My Library's **Albums you may like** preview when available.
+  Selecting a cover replaces the queue with the full album and plays it from the start.
 - The [output picker](../lib/widgets/renderer_switcher.dart) separates playback, configuration
   and upgrades. Opening another renderer's settings must leave the playing renderer unchanged.
 
@@ -145,6 +150,7 @@ flutter test test/alphabet_index_rail_test.dart test/alphabetical_list_test.dart
 flutter test test/catalog_playback_test.dart test/folder_history_test.dart test/collections_edit_test.dart
 flutter test test/shell_navigation_test.dart test/shell_keyboard_navigation_test.dart
 flutter test test/now_playing_layout_test.dart test/now_playing_navigation_test.dart test/renderer_switcher_test.dart
+flutter test test/kiosk_test.dart
 ```
 
 Check narrow portrait, short landscape, kiosk and split layouts. Repeat with enlarged text

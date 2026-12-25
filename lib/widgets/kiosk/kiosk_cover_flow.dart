@@ -256,8 +256,7 @@ class _Cover extends StatelessWidget {
       child: Container(
         width: size,
         height: size,
-        // A hairline of light round the edge lifts the cover off a backdrop
-        // made of its own colours.
+        // Keep the edges of dark artwork visible against the gradient.
         foregroundDecoration: BoxDecoration(
           borderRadius: radius,
           border: Border.all(color: Colors.white.withValues(alpha: 0.2)),
