@@ -87,7 +87,7 @@ source and response type. Retain successful results when another source fails.
 | Artist | Offer the available releases and tracks. Keep tab state on Back. Pin opens the artist again. |
 | Playlist or collection | Preserve order and duplicate occurrences. Offer selection, reordering and editing only where supported. |
 | Folder | Keep the [folder trail](../lib/widgets/search/folder_trail.dart), actions and fast scroller clear of one another. Filter within the current folder. A folder walked back into opens where it was left, with what it had loaded, however far down. |
-| Drives | Browse mounted media directly. [Add to library](../lib/widgets/search/drive_folder_actions.dart) is an explicit indexing action. Handle unmounts while the folder is open. |
+| Drives & shares | Keep physical drives and **Network shares** separate. When the streamer offers `storage.smb`, show SMB and NFS discovery and **Connect to share**. Ask for guest or account access on SMB. Open NFS exports directly. Keep credentials out of navigation and saved app state. [Add to library](../lib/widgets/search/drive_folder_actions.dart) keeps SMB access on the streamer or offers **Mount after restart** for NFS. |
 
 Use the [alphabet index](../lib/widgets/alphabetical_list.dart) for eligible My Library listings
 in both layouts. Its thresholds are 30 items for alphabetical listings and 15 subfolders for

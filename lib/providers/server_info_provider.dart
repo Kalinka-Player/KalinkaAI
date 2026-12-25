@@ -29,6 +29,9 @@ class ServerInfo {
   /// The server lists the drives and shares it could mount (API 0.22).
   final bool storageDevices;
 
+  /// The Drives source accepts SMB sign-ins without a mount.
+  final bool smb;
+
   const ServerInfo({
     required this.version,
     required this.latencyMs,
@@ -39,6 +42,7 @@ class ServerInfo {
     this.pluginOperationQueue = false,
     this.storage = false,
     this.storageDevices = false,
+    this.smb = false,
   });
 }
 
@@ -67,6 +71,7 @@ final serverInfoProvider = FutureProvider.autoDispose<ServerInfo>((ref) async {
     pluginOperationQueue: browsing && can('operation_queue'),
     storage: storage is Map && storage['folders'] == true,
     storageDevices: storage is Map && storage['devices'] == true,
+    smb: storage is Map && storage['smb'] == true,
   );
 });
 
@@ -84,6 +89,12 @@ final storageDevicesSupportedProvider = Provider<bool>((ref) {
   return !info.isLoading &&
       !info.hasError &&
       info.value?.storageDevices == true;
+});
+
+/// Hide sign-in while switching to a streamer whose capabilities are unknown.
+final smbSupportedProvider = Provider<bool>((ref) {
+  final info = ref.watch(serverInfoProvider);
+  return !info.isLoading && !info.hasError && info.value?.smb == true;
 });
 
 /// Whether the public plugin catalog can be listed. Fails closed during

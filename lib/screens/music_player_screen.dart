@@ -810,7 +810,7 @@ class _MusicPlayerScreenState extends ConsumerState<MusicPlayerScreen>
       // Pages left on an unplugged drive show nothing that is there.
       final left = mountedVolumeIds(before).difference(mountedVolumeIds(after));
       if (left.isNotEmpty) {
-        ref.read(searchSessionProvider.notifier).closeStorageSources();
+        ref.read(searchSessionProvider.notifier).closeStorageSources(left);
       }
       for (final drive in newlyPlugged(before, after)) {
         final summary = drive.summary;

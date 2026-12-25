@@ -818,6 +818,43 @@ void main() {
     expect(toasts.shown, contains('SanDisk Ultra can be unplugged'));
   });
 
+  testWidgets(
+    'temporary SMB and NFS mounts can be disconnected without a startup promise',
+    (tester) async {
+      final api = _Api()
+        ..listing = _listing(
+          changed: {
+            _music: {
+              'saved': false,
+              'at_start': null,
+              'can_edit': false,
+              'nfs': null,
+              'summary': 'SMB · nas',
+            },
+            _video: {
+              'saved': false,
+              'can_mount': false,
+              'can_unmount': true,
+              'state': 'mounted',
+            },
+          },
+        );
+      await _pump(tester, api);
+      expect(find.text('Temporary network shares'), findsOneWidget);
+      await _tap(tester, find.byKey(const ValueKey('unmount-$_video')));
+      expect(find.textContaining('temporary NFS mount'), findsOneWidget);
+      expect(find.textContaining('restarts'), findsNothing);
+      await _tap(tester, find.text('Cancel'));
+      await _tap(tester, find.byKey(const ValueKey('unmount-$_music')));
+      expect(
+        find.textContaining('My Library keeps its own access'),
+        findsOneWidget,
+      );
+      await _tap(tester, find.byKey(const ValueKey('confirm-unmount')));
+      expect(api.calls, ['unmount $_music']);
+    },
+  );
+
   testWidgets('Unmount asks first, and says a share comes back at restart', (
     tester,
   ) async {
@@ -878,6 +915,22 @@ void main() {
 
     expect(api.calls, ['update $_music {at_start: false, label: Records}']);
     expect(find.byKey(const ValueKey('device-save')), findsNothing);
+  });
+
+  testWidgets('Save keeps a temporary NFS share with the displayed defaults', (
+    tester,
+  ) async {
+    final api = _Api()
+      ..listing = _listing(
+        changed: {
+          _music: {'saved': false, 'can_forget': false},
+        },
+      );
+    await _pump(tester, api, size: const Size(1024, 600));
+    await _openSettings(tester, _music, 'Music');
+    expect(find.text('Mount after restart'), findsOneWidget);
+    await _tap(tester, find.byKey(const ValueKey('device-save')));
+    expect(api.calls, ['update $_music {}']);
   });
 
   testWidgets('settings left as they were save nothing', (tester) async {

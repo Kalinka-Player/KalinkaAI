@@ -5,6 +5,7 @@ import '../../data_model/storage.dart';
 import '../../providers/kalinka_player_api_provider.dart';
 import '../../providers/restart_provider.dart';
 import '../../providers/search_session_provider.dart';
+import '../../providers/settings_provider.dart';
 import '../../providers/source_modules_provider.dart';
 import '../../providers/storage_volumes_provider.dart';
 import '../../providers/toast_provider.dart';
@@ -14,6 +15,8 @@ import '../kalinka_button.dart';
 import '../kalinka_bottom_sheet.dart';
 import '../kalinka_dialog.dart';
 import '../search_cards/action_pill_button.dart';
+import '../settings_controls/settings_row.dart';
+import '../settings_controls/settings_toggle.dart';
 import '../source_badge.dart';
 
 /// Where a Drives page is on storage, asked again as the volumes change.
@@ -166,7 +169,7 @@ class DriveFolderActions extends ConsumerWidget {
               sublabel: !library.holds
                   ? 'Index its music and keep it'
                   : library.removable
-                  ? 'Its files stay on the drive'
+                  ? 'Its files stay where they are'
                   : 'In ${library.title} with a folder above it',
               onTap: !library.holds || library.removable
                   ? () => Navigator.pop(sheet, _DriveAction.library)
@@ -207,32 +210,52 @@ class DriveFolderActions extends ConsumerWidget {
     final adding = !library.holds;
     if (await refusedAsDemo(context, ref)) return;
     if (!context.mounted) return;
+    final location = ref.read(driveLocationProvider(entityId)).value;
+    final api = ref.read(kalinkaProxyProvider);
+    bool? mountAtStart = location?.mountAtStart;
     final confirmed = await showKalinkaDialog<bool>(
       context: context,
-      builder: (_) =>
-          LibraryChangeDialog(folder: title, library: library, adding: adding),
+      builder: (_) => LibraryChangeDialog(
+        folder: title,
+        library: library,
+        adding: adding,
+        smb: location?.smb == true,
+        mountAtStart: mountAtStart,
+        onMountChanged: (value) => mountAtStart = value,
+      ),
     );
-    if (confirmed != true || !context.mounted) return;
-    final api = ref.read(kalinkaProxyProvider);
+    if (confirmed != true ||
+        !context.mounted ||
+        api != ref.read(kalinkaProxyProvider)) {
+      return;
+    }
     final toast = ref.read(toastProvider.notifier);
-    final restart = ref.read(restartProvider.notifier);
     final container = ProviderScope.containerOf(context, listen: false);
     try {
       final result = adding
-          ? await api.adoptStorage(entityId)
+          ? await api.adoptStorage(entityId, mountAtStart: mountAtStart)
           : await api.releaseStorage(entityId);
-      container.invalidate(driveLocationProvider(entityId));
+      if (container.read(kalinkaProxyProvider) != api) return;
+      container.invalidate(driveLocationProvider);
+      if (container.read(settingsProvider.exists)) {
+        await container
+            .read(settingsProvider.notifier)
+            .libraryChanged(restarting: result.restartRequired);
+        if (container.read(kalinkaProxyProvider) != api) return;
+      }
       if (result.restartRequired) {
         try {
           await api.restartServer();
         } catch (_) {
           // The server may close the connection as it goes down.
         }
-        await restart.followRestart(
-          subtitle: adding
-              ? 'Adding $title to ${library.title}…'
-              : 'Taking $title out of ${library.title}…',
-        );
+        await container
+            .read(restartProvider.notifier)
+            .followRestart(
+              subtitle: adding
+                  ? 'Adding $title to ${library.title}…'
+                  : 'Taking $title out of ${library.title}…',
+            );
       } else {
         toast.show(
           adding
@@ -256,7 +279,7 @@ class DriveFolderActions extends ConsumerWidget {
     final session = ref.read(searchSessionProvider.notifier);
     try {
       await ref.read(kalinkaProxyProvider).ejectVolume(volume.id);
-      session.closeStorageSources();
+      session.closeStorageSources({volume.id});
       toast.show('${volume.label} can be unplugged');
     } catch (e) {
       toast.show('$e'.replaceFirst('Exception: ', ''), isError: true);
@@ -270,12 +293,18 @@ class LibraryChangeDialog extends StatelessWidget {
   final String folder;
   final LocationLibrary library;
   final bool adding;
+  final bool smb;
+  final bool? mountAtStart;
+  final ValueChanged<bool>? onMountChanged;
 
   const LibraryChangeDialog({
     super.key,
     required this.folder,
     required this.library,
     required this.adding,
+    this.smb = false,
+    this.mountAtStart,
+    this.onMountChanged,
   });
 
   @override
@@ -293,13 +322,24 @@ class LibraryChangeDialog extends StatelessWidget {
       title: adding
           ? 'Add “$folder” to ${library.title}?'
           : 'Remove “$folder” from ${library.title}?',
-      message: adding
+      message: mountAtStart != null
+          ? adding
+                ? 'Kalinka will index this folder. Its music is available while the NFS share is mounted.$restart'
+                : 'The music will leave your library. The files and NFS mount settings will stay as they are.$restart'
+          : smb
+          ? adding
+                ? 'Kalinka will index this folder. Any saved password is encrypted on the streamer. The share needs to be online to play its music.$restart'
+                : 'The folder and its saved sign-in leave ${library.title}. The files on the share stay where they are.$restart'
+          : adding
           ? 'Kalinka will index its music and fill in the details. The drive '
                 'needs to stay connected to play it; while it’s unplugged its '
                 'tracks show as unavailable.$restart'
           : 'Its tracks leave ${library.title}. The files on the drive stay '
                 'as they are, and the folder can still be played from '
-                'Drives.$restart',
+                'Drives & shares.$restart',
+      content: adding && mountAtStart != null
+          ? _RemountChoice(initial: mountAtStart!, onChanged: onMountChanged)
+          : null,
       actions: [
         KalinkaButton(
           label: 'Cancel',
@@ -316,6 +356,37 @@ class LibraryChangeDialog extends StatelessWidget {
       ],
     );
   }
+}
+
+class _RemountChoice extends StatefulWidget {
+  final bool initial;
+  final ValueChanged<bool>? onChanged;
+
+  const _RemountChoice({required this.initial, required this.onChanged});
+
+  @override
+  State<_RemountChoice> createState() => _RemountChoiceState();
+}
+
+class _RemountChoiceState extends State<_RemountChoice> {
+  late bool _value = widget.initial;
+
+  @override
+  Widget build(BuildContext context) => SettingsRow(
+    label: 'Mount after restart',
+    sublabel: _value
+        ? 'Reconnect this share automatically.'
+        : 'You’ll need to mount this share manually after restarting.',
+    gutter: 0,
+    control: SettingsToggle(
+      key: const ValueKey('nfs-remount'),
+      value: _value,
+      onChanged: (value) {
+        setState(() => _value = value);
+        widget.onChanged?.call(value);
+      },
+    ),
+  );
 }
 
 enum _DriveAction { library, eject }

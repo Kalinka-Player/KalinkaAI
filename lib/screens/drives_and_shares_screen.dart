@@ -221,14 +221,17 @@ class _DrivesAndSharesScreenState extends ConsumerState<DrivesAndSharesScreen> {
     );
     final usb = where((d) => d.medium == StorageMedium.usb);
     final saved = where(
-      (d) => d.medium == StorageMedium.network && !d.isFoundShare,
+      (d) => d.medium == StorageMedium.network && (d.saved || d.bySystem),
     );
+    final temporary = where((d) => d.isTemporaryShare);
     return [
       if (streamer.isNotEmpty)
         _Group(title: 'On this streamer', devices: streamer),
       if (usb.isNotEmpty) _Group(title: 'USB', devices: usb),
       if (saved.isNotEmpty)
         _Group(title: 'Saved network shares', devices: saved),
+      if (temporary.isNotEmpty)
+        _Group(title: 'Temporary network shares', devices: temporary),
       _Group(
         title: 'Found on your network',
         devices: where((d) => d.isFoundShare),
@@ -454,11 +457,12 @@ class _DeviceRowState extends ConsumerState<_DeviceRow> {
     final toast = ref.read(toastProvider.notifier);
     final devices = ref.read(storageDevicesProvider.notifier);
     final session = ref.read(searchSessionProvider.notifier);
+    final id = _device.id;
     setState(() => _busy = busy);
     try {
       await action(ref.read(kalinkaProxyProvider));
       // Pages open on the volume list what went with it.
-      session.closeStorageSources();
+      session.closeStorageSources({id});
       if (done != null) toast.show(done);
     } catch (e) {
       toast.show(_reason(e), isError: true);
@@ -842,14 +846,18 @@ class _UnmountDialog extends StatelessWidget {
       centered: true,
       icon: Icons.eject_outlined,
       title: 'Unmount “${device.label}”?',
-      message: [
-        'Music from this ${share ? 'share' : 'drive'} will be unavailable.',
-        share
-            ? 'Your files and saved connection will be kept.'
-            : 'Your files will be kept.',
-        if (device.atStart == true)
-          'It will mount again after the streamer restarts.',
-      ].join(' '),
+      message: device.isTemporaryShare
+          ? device.nfs == null
+                ? 'This ends the browsing session. Tracks queued from Drives & shares will be unavailable. My Library keeps its own access.'
+                : 'This disconnects the temporary NFS mount. Open the share again to reconnect.'
+          : [
+              'Music from this ${share ? 'share' : 'drive'} will be unavailable.',
+              share
+                  ? 'Your files and saved connection will be kept.'
+                  : 'Your files will be kept.',
+              if (device.atStart == true)
+                'It will mount again after the streamer restarts.',
+            ].join(' '),
       actions: [
         KalinkaButton(
           label: 'Cancel',
@@ -1076,7 +1084,7 @@ class _DeviceDialogState extends ConsumerState<_DeviceDialog> {
 
   Future<void> _save() async {
     final changes = _changes;
-    if (changes.isEmpty) {
+    if (changes.isEmpty && !_device.isTemporaryShare) {
       Navigator.pop(context);
       return;
     }
@@ -1142,9 +1150,10 @@ class _DeviceDialogState extends ConsumerState<_DeviceDialog> {
       _busy = true;
       _error = null;
     });
+    final id = _device.id;
     try {
-      await ref.read(kalinkaProxyProvider).forgetStorageDevice(_device.id);
-      session.closeStorageSources();
+      await ref.read(kalinkaProxyProvider).forgetStorageDevice(id);
+      session.closeStorageSources({id});
       if (navigator.mounted) navigator.pop();
     } catch (e) {
       if (mounted) {
