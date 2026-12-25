@@ -43,7 +43,7 @@ class _LibraryActivityLineState extends ConsumerState<LibraryActivityLine> {
     );
     final working =
         connected &&
-        ref.watch(indexerStatusProvider.select((s) => s.current != null));
+        ref.watch(indexerStatusProvider.select((s) => s.hasActivity));
     if (!working) {
       // The menu went with the line; don't come back showing it open.
       _open = false;
@@ -139,8 +139,7 @@ class _LibraryActivityLineState extends ConsumerState<LibraryActivityLine> {
   }
 }
 
-/// What each stage of the pipeline is doing: those at work turn, with their
-/// progress where it is known; those done for now are ticked.
+/// The stages keep their pipeline order even when several run together.
 class _LibraryActivityDetails extends ConsumerWidget {
   final double width;
 
@@ -207,8 +206,14 @@ class _StageRow extends StatelessWidget {
   Widget build(BuildContext context) {
     final active = progress.active;
     final pct = progress.progressPct;
-    // Work always comes with a count, so a row without one is done.
-    final status = pct == null ? 'Done' : '${pct.toStringAsFixed(0)}%';
+    final (status, icon) = switch (progress.phase) {
+      IndexerStagePhase.waiting => ('Waiting', Icons.circle_outlined),
+      IndexerStagePhase.active => (
+        pct == null ? 'Working…' : '${pct.toStringAsFixed(0)}%',
+        null,
+      ),
+      IndexerStagePhase.done => ('Done', Icons.check_rounded),
+    };
     final style = KalinkaTextStyles.trackRowSubtitle.copyWith(
       fontSize: KalinkaTypography.baseSize + 1,
     );
@@ -220,13 +225,9 @@ class _StageRow extends StatelessWidget {
             children: [
               SizedBox.square(
                 dimension: 18,
-                child: active
+                child: icon == null
                     ? const _ActivityRing(size: 18)
-                    : const Icon(
-                        Icons.check_rounded,
-                        size: 18,
-                        color: KalinkaColors.textMuted,
-                      ),
+                    : Icon(icon, size: 18, color: KalinkaColors.textMuted),
               ),
               const SizedBox(width: 12),
               Expanded(

@@ -23,33 +23,30 @@ enum IndexerDisplayStage {
   const IndexerDisplayStage(this.label);
 }
 
+enum IndexerStagePhase { waiting, active, done }
+
 /// One reported stage, summed across the modules that report it.
 class IndexerStageProgress {
   final IndexerDisplayStage stage;
+  final IndexerStagePhase phase;
 
-  /// Outstanding work; a stage without any is done for now, even while a
-  /// periodic scan checks folders that turn out unchanged.
-  final bool active;
+  bool get active => phase == IndexerStagePhase.active;
 
   /// Progress (0-100) while [active], monotonically non-decreasing while it
   /// stays active: raw numbers can dip when new work is queued mid-run.
   final double? progressPct;
 
-  const IndexerStageProgress(
-    this.stage, {
-    this.active = false,
-    this.progressPct,
-  });
+  const IndexerStageProgress(this.stage, this.phase, {this.progressPct});
 
   @override
   bool operator ==(Object other) =>
       other is IndexerStageProgress &&
       other.stage == stage &&
-      other.active == active &&
+      other.phase == phase &&
       other.progressPct == progressPct;
 
   @override
-  int get hashCode => Object.hash(stage, active, progressPct);
+  int get hashCode => Object.hash(stage, phase, progressPct);
 }
 
 /// Pipeline progress published as its own provider so the 5s poll loop does
@@ -75,7 +72,7 @@ class IndexerStatusState {
   /// Earliest stage with work under way — the one a one-line caption names.
   /// Stages overlap on the server (enrichment starts while the scan is still
   /// finding files), but naming the earliest keeps the label from jumping
-  /// back and forth. Null when the whole pipeline is idle.
+  /// back and forth. Null when no stage has outstanding work.
   IndexerStageProgress? get current {
     for (final stage in stages) {
       if (stage.active) return stage;
@@ -85,6 +82,13 @@ class IndexerStatusState {
 
   IndexerDisplayStage? get stage => current?.stage;
   double? get progressPct => current?.progressPct;
+
+  /// Keep the panel open between batches once the scan has found changes.
+  bool get hasActivity =>
+      current != null ||
+      (scan?.scanning == true &&
+          (scan?.total ?? 0) > 0 &&
+          stages.any((s) => s.phase == IndexerStagePhase.waiting));
 
   bool get scanBusy =>
       requesting || scan?.scanPending == true || scan?.scanning == true;
@@ -226,7 +230,8 @@ class IndexerStatusNotifier extends Notifier<IndexerStatusState> {
   }
 
   void _apply(IndexerStatus status) {
-    final scan = status.modules['localfiles']?['indexing'];
+    final localfiles = status.modules['localfiles'];
+    final scan = localfiles?['indexing'];
     final previousScan = state.scan;
     if (!_posting) {
       _awaitingScan = false;
@@ -237,6 +242,7 @@ class IndexerStatusNotifier extends Notifier<IndexerStatusState> {
         (previousScan != null || state.requesting);
     final revision = state.libraryRevision + (completed ? 1 : 0);
     final stages = <IndexerStageProgress>[];
+    var upstreamBusy = false;
     for (final stage in IndexerDisplayStage.values) {
       var reported = false;
       var total = 0;
@@ -250,11 +256,18 @@ class IndexerStatusNotifier extends Notifier<IndexerStatusState> {
         }
       }
       if (!reported) continue;
-      // A scan that has found nothing new reports no work, and shows none.
+      // Library-wide coverage can still be 100% while earlier stages add work.
       if (outstanding == 0) {
-        stages.add(IndexerStageProgress(stage));
+        final waiting = upstreamBusy || _waitingForScan(stage, localfiles);
+        stages.add(
+          IndexerStageProgress(
+            stage,
+            waiting ? IndexerStagePhase.waiting : IndexerStagePhase.done,
+          ),
+        );
         continue;
       }
+      upstreamBusy = true;
       final raw = total == 0
           ? 0.0
           : (100.0 * (total - outstanding) / total).clamp(0.0, 99.0).toDouble();
@@ -267,7 +280,7 @@ class IndexerStatusNotifier extends Notifier<IndexerStatusState> {
       stages.add(
         IndexerStageProgress(
           stage,
-          active: true,
+          IndexerStagePhase.active,
           progressPct: prev == null ? raw : math.max(prev, raw),
         ),
       );
@@ -280,6 +293,23 @@ class IndexerStatusNotifier extends Notifier<IndexerStatusState> {
       requestError: state.requestError,
       requesting: _awaitingScan,
     );
+  }
+
+  bool _waitingForScan(
+    IndexerDisplayStage stage,
+    Map<String, StageStatus>? localfiles,
+  ) {
+    final scan = localfiles?['indexing'];
+    if (scan == null) return false;
+    if (!scan.scanning) return scan.scanPending;
+
+    final organizingStarted = (localfiles?['organizing']?.total ?? 0) > 0;
+    return switch (stage) {
+      IndexerDisplayStage.findingMusic => scan.total == 0 && !organizingStarted,
+      IndexerDisplayStage.organizing => !organizingStarted,
+      // The scanner can still discover changed artist pictures after organizing.
+      IndexerDisplayStage.enrichment || IndexerDisplayStage.smartSearch => true,
+    };
   }
 
   IndexerDisplayStage _displayStageFor(String serverStage) {
