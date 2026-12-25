@@ -60,6 +60,7 @@ import 'catalog_sliver_header.dart';
 import 'collections_edit_bar.dart';
 import 'collections_section.dart';
 import 'container_page_actions.dart';
+import 'drive_volume_row.dart';
 import 'folder_page_actions.dart';
 import 'library_rescan_control.dart';
 import 'network_shares.dart';
@@ -462,10 +463,12 @@ class _CatalogPageViewState extends ConsumerState<CatalogPageView> {
 
     if (page.isArtist) return _buildArtist(page, visit);
     final listing = page.folderLayout ? visit.shownListing : page;
-    final drives =
-        listing.onStorage &&
-        listing.id == 'kalinka:drives:catalog:root' &&
-        ref.watch(smbSupportedProvider);
+    final drives = listing.isDrivesRoot && ref.watch(smbSupportedProvider);
+    final showFolderActions =
+        !drives &&
+        !widget.folderActionsInHeader &&
+        page.folderLayout &&
+        FolderPageActions.anyFor(page, listing);
     // A catalog made of shelves shows them until a kind is chosen; choosing
     // one narrows the catalog to that kind's flat listing, which is the same
     // listing its shelf was previewing.
@@ -572,7 +575,8 @@ class _CatalogPageViewState extends ConsumerState<CatalogPageView> {
             onActionsPlace: widget.onFolderActionsPlace,
             topInset: widget.topBarInset,
             titleInBar: widget.titleInBar,
-            summaryInBar: widget.titleInBar && widget.onCatalogSummary != null,
+            summaryInBar:
+                drives || widget.titleInBar && widget.onCatalogSummary != null,
             barTakesActions: widget.folderHeaderActions != null,
             barHasRoom: widget.folderActionsFitBar,
             actionsUnderBar: widget.folderActionsUnderBar,
@@ -582,9 +586,7 @@ class _CatalogPageViewState extends ConsumerState<CatalogPageView> {
             itemSummary: itemSummary,
             actions:
                 widget.folderHeaderActions ??
-                (!widget.folderActionsInHeader &&
-                        page.folderLayout &&
-                        FolderPageActions.anyFor(page, listing)
+                (showFolderActions
                     ? FolderPageActions(
                         page: page,
                         listing: listing,
@@ -852,10 +854,7 @@ class _CatalogPageViewState extends ConsumerState<CatalogPageView> {
               (isAlbum ? 0 : widget.topBarInset) +
               CatalogSliverHeader.pinnedExtent(
                 context,
-                actions:
-                    !widget.folderActionsInHeader &&
-                    page.folderLayout &&
-                    FolderPageActions.anyFor(page, listing),
+                actions: showFolderActions,
               ),
           bottom: 8,
         ),
@@ -919,7 +918,7 @@ class _CatalogPageViewState extends ConsumerState<CatalogPageView> {
         },
         // Inset past the artwork of the row it follows, so the thumbnails read
         // as one uninterrupted column down the page.
-        separatorBuilder: (context, _, above) => grid
+        separatorBuilder: (context, _, above) => grid || drives
             ? const SizedBox.shrink()
             : Padding(
                 padding: EdgeInsets.only(
@@ -992,6 +991,39 @@ class _CatalogPageViewState extends ConsumerState<CatalogPageView> {
               ),
             );
           }
+          if (drives) {
+            final network = item.icon == 'network_share';
+            final first =
+                index == 0 ||
+                (network &&
+                    index <= loaded.length &&
+                    loaded[index - 1].icon != 'network_share');
+            final end = index == _total - 1;
+            final last =
+                end ||
+                (!network &&
+                    index + 1 < loaded.length &&
+                    loaded[index + 1].icon == 'network_share');
+            return Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 16),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  if (first)
+                    DriveSectionHeading(
+                      title: network ? 'Network shares' : 'Drives',
+                    ),
+                  DriveVolumeRow(
+                    key: ValueKey(item.id),
+                    item: item,
+                    first: first,
+                    last: last,
+                  ),
+                  if (end && shown) const NetworkShares(),
+                ],
+              ),
+            );
+          }
           // Unfiltered, a row's place in the listing is its place in the
           // container, which then plays whole from it.
           final inContainer =
@@ -1043,30 +1075,6 @@ class _CatalogPageViewState extends ConsumerState<CatalogPageView> {
                   // else they are the catalogs they are.
                   inFolder: page.folderLayout,
                 );
-          if (drives) {
-            final network = item.icon == 'network_share';
-            final first =
-                index == 0 ||
-                (network && loaded[index - 1].icon != 'network_share');
-            return Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 16),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  if (first)
-                    _folderHeading(
-                      index,
-                      ShelfHeading(
-                        title: network ? 'NETWORK SHARES' : 'DRIVES',
-                      ),
-                    ),
-                  row,
-                  if (index == _total - 1 && shown)
-                    NetworkShares(showHeading: !network),
-                ],
-              ),
-            );
-          }
           final heading = isAlbum
               ? _discHeading(index, loaded, trackIdsMemo.multiDisc(loaded))
               : page.folderLayout
@@ -1127,7 +1135,7 @@ class _CatalogPageViewState extends ConsumerState<CatalogPageView> {
         emptyBuilder: (context) => drives && shown
             ? const Padding(
                 padding: EdgeInsets.symmetric(horizontal: 16),
-                child: NetworkShares(showHeading: true),
+                child: NetworkShares(),
               )
             : _emptyState(page, filter, onReset: setQuery),
         // The error state replaces only the rows, never the header — a filter

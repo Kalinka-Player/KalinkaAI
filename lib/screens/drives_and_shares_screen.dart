@@ -23,8 +23,8 @@ import '../widgets/kalinka_button.dart';
 import '../widgets/kalinka_dialog.dart';
 import '../widgets/problem_report_form.dart';
 import '../widgets/search_cards/track_row_support.dart' show itemIcon;
-import '../widgets/settings_controls/module_status_badge.dart'
-    show ModuleStatusBadge;
+import '../widgets/storage_device_label.dart';
+import '../widgets/storage_disconnect.dart';
 import '../widgets/settings_controls/settings_action_row.dart';
 import '../widgets/settings_controls/settings_card.dart';
 import '../widgets/settings_controls/settings_combo_input.dart';
@@ -233,7 +233,7 @@ class _DrivesAndSharesScreenState extends ConsumerState<DrivesAndSharesScreen> {
       if (temporary.isNotEmpty)
         _Group(title: 'Temporary network shares', devices: temporary),
       _Group(
-        title: 'Found on your network',
+        title: availableSharesHeading,
         devices: where((d) => d.isFoundShare),
         action: list.scanning
             ? Text('Looking…', style: KalinkaTextStyles.trayRowSublabel)
@@ -357,67 +357,6 @@ class _Refresh extends ConsumerWidget {
   );
 }
 
-/// Where a device stands, beside its name: null where its button says it.
-ModuleStatusBadge? _badge(
-  StorageDevice device, {
-  required bool mounting,
-  String? busy,
-}) {
-  ModuleStatusBadge badge(String label, Color color, IconData icon) =>
-      ModuleStatusBadge(
-        key: ValueKey('status-${device.id}'),
-        inline: true,
-        label: label,
-        color: color,
-        icon: icon,
-      );
-  final working = busy ?? (mounting ? 'MOUNTING…' : null);
-  if (working != null) {
-    return badge(working, KalinkaColors.statusPending, Icons.sync);
-  }
-  // A share found has a state only once a mount of it was asked for.
-  if (device.medium == StorageMedium.internal ||
-      device.isFoundShare && device.state == VolumeState.unmounted) {
-    return null;
-  }
-  const mountedIcon = Icons.check_circle_outline;
-  if (device.bySystem) {
-    return badge(
-      'MOUNTED BY THE SYSTEM',
-      KalinkaColors.statusOnline,
-      mountedIcon,
-    );
-  }
-  if (!device.connected) {
-    return badge('NOT CONNECTED', KalinkaColors.textMuted, Icons.link_off);
-  }
-  return switch (device.state) {
-    VolumeState.mounted => badge(
-      'MOUNTED',
-      KalinkaColors.statusOnline,
-      mountedIcon,
-    ),
-    VolumeState.mounting => badge(
-      'MOUNTING…',
-      KalinkaColors.statusPending,
-      Icons.sync,
-    ),
-    VolumeState.failed => badge(
-      'FAILED',
-      KalinkaColors.statusError,
-      Icons.error_outline,
-    ),
-    VolumeState.unmounted =>
-      device.canMount
-          ? null
-          : badge(
-              'NOT MOUNTED',
-              KalinkaColors.textMuted,
-              Icons.radio_button_unchecked,
-            ),
-  };
-}
-
 /// What a device's dialog changed, each null where it did not.
 class _Changes {
   final String? label;
@@ -444,33 +383,7 @@ class _DeviceRow extends ConsumerStatefulWidget {
 }
 
 class _DeviceRowState extends ConsumerState<_DeviceRow> {
-  /// What the row is doing, while it unmounts or ejects.
-  String? _busy;
-
   StorageDevice get _device => widget.device;
-
-  Future<void> _act(
-    String busy,
-    Future<void> Function(KalinkaPlayerProxy api) action, {
-    String? done,
-  }) async {
-    final toast = ref.read(toastProvider.notifier);
-    final devices = ref.read(storageDevicesProvider.notifier);
-    final session = ref.read(searchSessionProvider.notifier);
-    final id = _device.id;
-    setState(() => _busy = busy);
-    try {
-      await action(ref.read(kalinkaProxyProvider));
-      // Pages open on the volume list what went with it.
-      session.closeStorageSources({id});
-      if (done != null) toast.show(done);
-    } catch (e) {
-      toast.show(_reason(e), isError: true);
-    } finally {
-      if (mounted) setState(() => _busy = null);
-    }
-    await devices.refresh();
-  }
 
   /// Opens the device's dialog, and mounts it as the dialog says where it
   /// was opened [toMount] and closed with Mount.
@@ -506,27 +419,6 @@ class _DeviceRowState extends ConsumerState<_DeviceRow> {
     await devices.refresh();
   }
 
-  Future<void> _unmount() async {
-    if (await refusedAsDemo(context, ref) || !mounted) return;
-    final device = _device;
-    final confirmed = await showKalinkaDialog<bool>(
-      context: context,
-      builder: (_) => _UnmountDialog(device: device),
-    );
-    if (confirmed != true || !mounted) return;
-    await _act('UNMOUNTING…', (api) => api.unmountStorageDevice(device.id));
-  }
-
-  Future<void> _eject() async {
-    if (await refusedAsDemo(context, ref) || !mounted) return;
-    final device = _device;
-    await _act(
-      'EJECTING…',
-      (api) => api.ejectVolume(device.id),
-      done: '${device.label} can be unplugged',
-    );
-  }
-
   Future<void> _dismiss() async {
     if (await refusedAsDemo(context, ref) || !mounted) return;
     final toast = ref.read(toastProvider.notifier);
@@ -539,23 +431,6 @@ class _DeviceRowState extends ConsumerState<_DeviceRow> {
     await devices.refresh();
   }
 
-  KalinkaButton? _button({required bool enabled}) {
-    final device = _device;
-    KalinkaButton button(String key, String label, VoidCallback onTap) =>
-        KalinkaButton(
-          key: ValueKey('$key-${device.id}'),
-          label: label,
-          size: KalinkaButtonSize.compact,
-          variant: KalinkaButtonVariant.neutral,
-          enabled: enabled,
-          onTap: onTap,
-        );
-    // Ejecting is how a USB drive is let go.
-    if (device.canEject) return button('eject', 'Eject', _eject);
-    if (device.canUnmount) return button('unmount', 'Unmount', _unmount);
-    return null;
-  }
-
   @override
   Widget build(BuildContext context) {
     final device = _device;
@@ -563,9 +438,18 @@ class _DeviceRowState extends ConsumerState<_DeviceRow> {
       _mountWatchProvider.select((phases) => phases[device.id]),
     );
     final mounting = phase != null || device.state == VolumeState.mounting;
-    final idle = !mounting && _busy == null;
-    final badge = _badge(device, mounting: mounting, busy: _busy);
-    final button = mounting ? null : _button(enabled: _busy == null);
+    final busy = ref.watch(
+      disconnectingProvider.select((ids) => ids.contains(device.id)),
+    );
+    final idle = !mounting && !busy;
+    final text = StorageDeviceLabel(
+      device: device,
+      mounting: mounting,
+      busy: busy,
+    );
+    final button = mounting || !device.canDisconnect
+        ? null
+        : disconnectButton(context, ref, device, busy: busy);
     final error = device.error;
     final note = idle && device.state == VolumeState.failed && error != null
         ? _MountFailure(
@@ -578,27 +462,9 @@ class _DeviceRowState extends ConsumerState<_DeviceRow> {
           )
         : null;
     final toMount = !mounting && device.state != VolumeState.mounted;
-    final settings = device.canEdit && _busy == null
+    final settings = device.canEdit && !busy
         ? () => _open(toMount: toMount)
         : null;
-    final text = Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Wrap(
-          spacing: 8,
-          runSpacing: 4,
-          crossAxisAlignment: WrapCrossAlignment.center,
-          children: [
-            Text(device.label, style: KalinkaTextStyles.trayRowLabel),
-            ?badge,
-          ],
-        ),
-        if (device.summary.isNotEmpty) ...[
-          const SizedBox(height: 2),
-          Text(device.summary, style: KalinkaTextStyles.trayRowSublabel),
-        ],
-      ],
-    );
     final icon = ExcludeSemantics(
       child: Icon(
         itemIcon(device.medium.iconName),
@@ -825,51 +691,6 @@ class _DetailsDialog extends ConsumerWidget {
           label: 'Close',
           fullWidth: true,
           onTap: () => Navigator.pop(context),
-        ),
-      ],
-    );
-  }
-}
-
-/// Asks before a drive or share is unmounted, saying what stays and whether
-/// it comes back.
-class _UnmountDialog extends StatelessWidget {
-  final StorageDevice device;
-
-  const _UnmountDialog({required this.device});
-
-  @override
-  Widget build(BuildContext context) {
-    final share = device.medium == StorageMedium.network;
-    return KalinkaDialog(
-      side: KalinkaDialogSide.browsing,
-      centered: true,
-      icon: Icons.eject_outlined,
-      title: 'Unmount “${device.label}”?',
-      message: device.isTemporaryShare
-          ? device.nfs == null
-                ? 'This ends the browsing session. Tracks queued from Drives & shares will be unavailable. My Library keeps its own access.'
-                : 'This disconnects the temporary NFS mount. Open the share again to reconnect.'
-          : [
-              'Music from this ${share ? 'share' : 'drive'} will be unavailable.',
-              share
-                  ? 'Your files and saved connection will be kept.'
-                  : 'Your files will be kept.',
-              if (device.atStart == true)
-                'It will mount again after the streamer restarts.',
-            ].join(' '),
-      actions: [
-        KalinkaButton(
-          label: 'Cancel',
-          variant: KalinkaButtonVariant.neutral,
-          fullWidth: true,
-          onTap: () => Navigator.pop(context, false),
-        ),
-        KalinkaButton(
-          key: const ValueKey('confirm-unmount'),
-          label: 'Unmount',
-          fullWidth: true,
-          onTap: () => Navigator.pop(context, true),
         ),
       ],
     );

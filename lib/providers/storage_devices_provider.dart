@@ -4,6 +4,8 @@ import '../data_model/playqueue_events.dart';
 import '../data_model/storage.dart';
 import 'connection_settings_provider.dart';
 import 'kalinka_player_api_provider.dart';
+import 'search_session_provider.dart';
+import 'toast_provider.dart';
 import 'wire_event_provider.dart';
 
 /// How often Drives & shares asks again while it is open, which is also what
@@ -46,3 +48,64 @@ final storageDevicesProvider =
       StorageDevicesNotifier,
       StorageDeviceList
     >(StorageDevicesNotifier.new);
+
+final mountedDeviceProvider = Provider.autoDispose
+    .family<StorageDevice?, String>((ref, id) {
+      final devices =
+          ref.watch(storageDevicesProvider).value?.devices ?? const [];
+      for (final device in devices) {
+        if (device.id == id && device.state == VolumeState.mounted) {
+          return device;
+        }
+      }
+      return null;
+    });
+
+/// Keep a single operation per device across Settings and the browse toolbar.
+class DisconnectingDevices extends Notifier<Set<String>> {
+  @override
+  Set<String> build() {
+    ref.watch(kalinkaProxyProvider);
+    return const {};
+  }
+
+  Future<void> disconnect(StorageDevice device) async {
+    final id = device.id;
+    if (!device.canDisconnect || state.contains(id)) return;
+    final api = ref.read(kalinkaProxyProvider);
+    bool current() => ref.mounted && ref.read(kalinkaProxyProvider) == api;
+    state = {...state, id};
+    try {
+      if (device.canEject) {
+        await api.ejectVolume(id);
+      } else {
+        await api.unmountStorageDevice(id);
+      }
+      if (!current()) return;
+      ref.read(searchSessionProvider.notifier).closeStorageSources({id});
+      if (device.canEject) {
+        ref
+            .read(toastProvider.notifier)
+            .show('${device.label} can be unplugged');
+      }
+    } catch (e) {
+      if (current()) {
+        ref
+            .read(toastProvider.notifier)
+            .show('$e'.replaceFirst('Exception: ', ''), isError: true);
+      }
+    } finally {
+      if (current()) {
+        state = {...state}..remove(id);
+        if (ref.read(storageDevicesProvider.exists)) {
+          await ref.read(storageDevicesProvider.notifier).refresh();
+        }
+      }
+    }
+  }
+}
+
+final disconnectingProvider =
+    NotifierProvider<DisconnectingDevices, Set<String>>(
+      DisconnectingDevices.new,
+    );

@@ -31,7 +31,18 @@ class SearchFolderRow extends ConsumerStatefulWidget {
     child: CornerGlyph(Icons.folder_outlined),
   );
 
-  const SearchFolderRow({super.key, required this.item});
+  /// Mounted volumes use the compact device icon and status from Settings.
+  final Widget? volumeLabel;
+
+  /// Shares the row highlight, with its own gestures and keyboard focus.
+  final Widget? volumeAction;
+
+  const SearchFolderRow({
+    super.key,
+    required this.item,
+    this.volumeLabel,
+    this.volumeAction,
+  });
 
   @override
   ConsumerState<SearchFolderRow> createState() => _SearchFolderRowState();
@@ -42,6 +53,14 @@ class _SearchFolderRowState extends ConsumerState<SearchFolderRow>
   @override
   Widget build(BuildContext context) {
     final item = widget.item;
+    final volume = widget.volumeLabel != null;
+    const volumeChevronWidth = 52.0;
+    const chevron = Icon(
+      Icons.chevron_right,
+      size: 22,
+      color: KalinkaColors.textMuted,
+    );
+    final side = volume ? 24.0 : SearchFolderRow.artwork;
     final subname = item.subname ?? '';
     // What is directly inside, as the source words it: "2 folders · 5 tracks
     // · 45 min". A wide row sets it in its details column in place of the
@@ -51,6 +70,7 @@ class _SearchFolderRowState extends ConsumerState<SearchFolderRow>
     final selectionMode = ref.watch(
       selectionStateProvider.select((s) => s.isActive),
     );
+    final action = selectionMode ? null : widget.volumeAction;
     final selected = ref.watch(
       selectionStateProvider.select((s) => s.isContainerSelected(item.id)),
     );
@@ -65,7 +85,7 @@ class _SearchFolderRowState extends ConsumerState<SearchFolderRow>
       }
     }
 
-    return RemoteLongPress(
+    final folder = RemoteLongPress(
       onLongPress: selectionMode ? null : toggle,
       onHoldChanged: remoteHoldRing,
       child: ModifierClick(
@@ -76,110 +96,135 @@ class _SearchFolderRowState extends ConsumerState<SearchFolderRow>
           label: selectionMode
               ? '${selected ? 'Deselect' : 'Select'} folder ${item.name}'
               : 'Open folder ${item.name}',
-          child: HoverHighlight(
-            child: KeyboardActivation(
-              onActivate: activate,
-              showFocusOutline: false,
-              child: GestureDetector(
-                onTap: activate,
-                onLongPressStart: selectionMode
-                    ? null
-                    : (_) => startLongPressRing(toggle),
-                onLongPressEnd: selectionMode
-                    ? null
-                    : (_) => cancelLongPressRing(),
-                onLongPressCancel: selectionMode ? null : cancelLongPressRing,
-                behavior: HitTestBehavior.opaque,
-                child: RowColumnsScope(
-                  builder: (context, columns) => AnimatedContainer(
-                    duration: const Duration(milliseconds: 180),
-                    color: selected
-                        ? KalinkaColors.accent.withValues(alpha: 0.07)
-                        : Colors.transparent,
-                    padding: const EdgeInsets.symmetric(
-                      vertical: SearchFolderRow.verticalPadding,
-                    ),
-                    child: Row(
-                      children: [
-                        SizedBox(
-                          width: SearchFolderRow.artwork,
-                          height: SearchFolderRow.artwork,
-                          child: Stack(
-                            children: [
+          child: KeyboardActivation(
+            onActivate: activate,
+            showFocusOutline: false,
+            child: GestureDetector(
+              onTap: activate,
+              onLongPressStart: selectionMode
+                  ? null
+                  : (_) => startLongPressRing(toggle),
+              onLongPressEnd: selectionMode
+                  ? null
+                  : (_) => cancelLongPressRing(),
+              onLongPressCancel: selectionMode ? null : cancelLongPressRing,
+              behavior: HitTestBehavior.opaque,
+              child: RowColumnsScope(
+                builder: (context, columns) => AnimatedContainer(
+                  duration: const Duration(milliseconds: 180),
+                  color: selected
+                      ? KalinkaColors.accent.withValues(alpha: 0.07)
+                      : Colors.transparent,
+                  padding: volume
+                      ? const EdgeInsets.fromLTRB(16, 14, 0, 14)
+                      : const EdgeInsets.symmetric(
+                          vertical: SearchFolderRow.verticalPadding,
+                        ),
+                  child: Row(
+                    children: [
+                      SizedBox(
+                        width: side,
+                        height: side,
+                        child: Stack(
+                          children: [
+                            if (volume)
+                              Icon(
+                                itemIcon(item.icon) ?? Icons.folder_outlined,
+                                size: side,
+                                color: KalinkaColors.textSecondary,
+                              )
+                            else
                               TrackThumb(
                                 item: item,
                                 size: SearchFolderRow.artwork,
                                 radius: SearchFolderRow.radius,
                               ),
-                              // Unless the thumbnail is already the folder icon.
-                              if (!drawsItemIcon(item)) SearchFolderRow.glyph,
-                              if (longPressing && longPressProgress > 0)
-                                Positioned.fill(
-                                  child: CustomPaint(
-                                    painter: LongPressRingPainter(
-                                      progress: longPressProgress,
-                                      color: KalinkaColors.accent,
-                                    ),
+                            // Unless the thumbnail is already the folder icon.
+                            if (!volume && !drawsItemIcon(item))
+                              SearchFolderRow.glyph,
+                            if (longPressing && longPressProgress > 0)
+                              Positioned.fill(
+                                child: CustomPaint(
+                                  painter: LongPressRingPainter(
+                                    progress: longPressProgress,
+                                    color: KalinkaColors.accent,
                                   ),
                                 ),
-                              if (selectionMode)
-                                SelectionMark(
-                                  selected: selected,
-                                  radius: SearchFolderRow.radius,
-                                ),
-                            ],
-                          ),
-                        ),
-                        const SizedBox(width: SearchFolderRow.gap),
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              Text(
-                                item.name ?? '',
-                                style: KalinkaTextStyles.trackRowTitle.copyWith(
-                                  color: selected
-                                      ? KalinkaColors.accentTint
-                                      : null,
-                                ),
-                                maxLines: 2,
-                                overflow: TextOverflow.ellipsis,
                               ),
-                              const SizedBox(height: 3),
-                              Text(
-                                subname.isEmpty || columns.detail
-                                    ? 'Folder'
-                                    : 'Folder · $subname',
-                                style: KalinkaTextStyles.trackRowSubtitle,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
+                            if (selectionMode)
+                              SelectionMark(
+                                selected: selected,
+                                radius: SearchFolderRow.radius,
                               ),
-                            ],
-                          ),
+                          ],
                         ),
-                        const SizedBox(width: 12),
+                      ),
+                      SizedBox(width: volume ? 12 : SearchFolderRow.gap),
+                      Expanded(
+                        child:
+                            widget.volumeLabel ??
+                            Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Text(
+                                  item.name ?? '',
+                                  style: KalinkaTextStyles.trackRowTitle
+                                      .copyWith(
+                                        color: selected
+                                            ? KalinkaColors.accentTint
+                                            : null,
+                                      ),
+                                  maxLines: 2,
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                                const SizedBox(height: 3),
+                                Text(
+                                  subname.isEmpty || columns.detail
+                                      ? 'Folder'
+                                      : 'Folder · $subname',
+                                  style: KalinkaTextStyles.trackRowSubtitle,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                              ],
+                            ),
+                      ),
+                      const SizedBox(width: 12),
+                      if (volume) ...[
+                        if (action != null)
+                          const SizedBox(width: kKalinkaPillTarget),
+                        const SizedBox(
+                          width: volumeChevronWidth,
+                          child: chevron,
+                        ),
+                      ] else ...[
                         RowColumnCells(
                           columns: columns,
                           detail: details,
                           sourceOf: item.id,
                         ),
-                        RowTrailing(
-                          columns: columns,
-                          child: const Icon(
-                            Icons.chevron_right,
-                            size: 22,
-                            color: KalinkaColors.textMuted,
-                          ),
-                        ),
+                        RowTrailing(columns: columns, child: chevron),
                       ],
-                    ),
+                    ],
                   ),
                 ),
               ),
             ),
           ),
         ),
+      ),
+    );
+    if (!volume) return HoverHighlight(child: folder);
+    return HoverHighlight(
+      position: DecorationPosition.background,
+      child: Stack(
+        alignment: Alignment.center,
+        children: [
+          folder,
+          if (action != null)
+            PositionedDirectional(end: volumeChevronWidth, child: action),
+        ],
       ),
     );
   }

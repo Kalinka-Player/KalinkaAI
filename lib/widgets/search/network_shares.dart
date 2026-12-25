@@ -7,6 +7,8 @@ import '../../data_model/data_model.dart';
 import '../../data_model/storage.dart';
 import '../../providers/kalinka_player_api_provider.dart';
 import '../../providers/search_session_provider.dart';
+import '../../providers/storage_devices_provider.dart';
+import '../../providers/storage_volumes_provider.dart';
 import '../../providers/toast_provider.dart';
 import '../../theme/app_theme.dart';
 import '../kalinka_button.dart';
@@ -17,17 +19,14 @@ import '../settings_controls/settings_card.dart';
 import '../settings_controls/settings_enum_pills.dart';
 import '../settings_controls/settings_row.dart';
 import '../settings_controls/settings_text_input.dart';
-import '../shelf_heading.dart';
+import 'drive_volume_row.dart';
 
-final _hosts = FutureProvider.autoDispose(
-  (ref) => ref.watch(kalinkaProxyProvider).smbHosts(),
-  retry: (_, _) => null,
-);
+const _connectManually = 'Connect manually';
 
-final _exports = FutureProvider.autoDispose(
-  (ref) => ref.watch(kalinkaProxyProvider).listStorageDevices(),
-  retry: (_, _) => null,
-);
+final _hosts = FutureProvider.autoDispose((ref) {
+  ref.watch(storageVolumesProvider.select((v) => v.value));
+  return ref.watch(kalinkaProxyProvider).smbHosts();
+}, retry: (_, _) => null);
 
 final _guestShares = FutureProvider.autoDispose.family<List<String>, String>(
   (ref, host) => ref.watch(kalinkaProxyProvider).smbShares(SmbLogin(host)),
@@ -36,9 +35,7 @@ final _guestShares = FutureProvider.autoDispose.family<List<String>, String>(
 
 /// Discovered shares follow the folders the streamer can already open.
 class NetworkShares extends ConsumerStatefulWidget {
-  final bool showHeading;
-
-  const NetworkShares({super.key, required this.showHeading});
+  const NetworkShares({super.key});
 
   @override
   ConsumerState<NetworkShares> createState() => _NetworkSharesState();
@@ -72,7 +69,7 @@ class _NetworkSharesState extends ConsumerState<NetworkShares> {
       }
     }
     if (!mounted || ref.read(kalinkaProxyProvider) != api) return;
-    ref.invalidate(_exports);
+    ref.invalidate(storageDevicesProvider);
     _afterScan();
   }
 
@@ -82,9 +79,9 @@ class _NetworkSharesState extends ConsumerState<NetworkShares> {
       final scan = _scan;
       ref.invalidate(_hosts);
       try {
-        final result = await (ref.read(_exports).isLoading
-            ? ref.read(_exports.future)
-            : ref.refresh(_exports.future));
+        final result = await (ref.read(storageDevicesProvider).isLoading
+            ? ref.read(storageDevicesProvider.future)
+            : ref.refresh(storageDevicesProvider.future));
         if (!mounted || scan != _scan || !result.scanning) return;
         if (remaining > 1) {
           _afterScan(remaining - 1);
@@ -137,10 +134,11 @@ class _NetworkSharesState extends ConsumerState<NetworkShares> {
   @override
   Widget build(BuildContext context) {
     final hosts = ref.watch(_hosts);
-    final exports = ref.watch(_exports);
+    final exports = ref.watch(storageDevicesProvider);
     final rows = <Widget>[
       for (final device in exports.value?.devices ?? const <StorageDevice>[])
-        if (device.nfs case final target? when device.canMount)
+        if (device.nfs case final target?
+            when device.canMount && device.state != VolumeState.mounted)
           SettingsActionRow(
             label: device.label,
             leading: Icons.lan_outlined,
@@ -188,7 +186,7 @@ class _NetworkSharesState extends ConsumerState<NetworkShares> {
       message = 'The scan is taking longer than usual. Refresh to check again.';
     } else if (exports.hasError) {
       message = 'Could not check NFS exports. Refresh to try again.';
-    } else if (widget.showHeading && rows.isEmpty) {
+    } else if (rows.isEmpty) {
       if (hosts.isLoading ||
           exports.isLoading ||
           exports.value?.scanning == true) {
@@ -203,37 +201,36 @@ class _NetworkSharesState extends ConsumerState<NetworkShares> {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       mainAxisSize: MainAxisSize.min,
       children: [
-        if (widget.showHeading)
-          const Padding(
-            padding: EdgeInsets.only(top: 18),
-            child: ShelfHeading(title: 'NETWORK SHARES'),
-          ),
-        if (rows.isNotEmpty) ...[
-          const SizedBox(height: 12),
-          SettingsCard(gutter: 0, children: rows),
-        ],
-        if (message != null)
-          Padding(
-            padding: const EdgeInsets.symmetric(vertical: 12),
-            child: Text(message, style: KalinkaTextStyles.trayRowSublabel),
-          ),
-        Wrap(
-          spacing: 8,
-          children: [
-            ActionPillButton(
-              key: const ValueKey('connect-smb'),
-              label: 'Connect to share',
-              icon: Icons.add_rounded,
-              onTap: _open,
+        DriveSectionHeading(
+          title: availableSharesHeading,
+          action: Tooltip(
+            message: 'Refresh network shares',
+            child: ActionPillButton(
+              circular: true,
+              icon: Icons.refresh_rounded,
+              semanticsLabel: 'Refresh network shares',
+              onTap: _rescan,
             ),
-            Tooltip(
-              message: 'Refresh network shares',
-              child: ActionPillButton(
-                circular: true,
-                icon: Icons.refresh_rounded,
-                semanticsLabel: 'Refresh network shares',
-                onTap: _rescan,
+          ),
+        ),
+        SettingsCard(
+          gutter: 0,
+          children: [
+            ...rows,
+            if (message != null)
+              Padding(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 16,
+                  vertical: 14,
+                ),
+                child: Text(message, style: KalinkaTextStyles.trayRowSublabel),
               ),
+            SettingsActionRow(
+              key: const ValueKey('connect-smb'),
+              label: _connectManually,
+              leading: Icons.add_rounded,
+              trailing: null,
+              onTap: _open,
             ),
           ],
         ),
@@ -351,7 +348,7 @@ class _SignInState extends ConsumerState<_SignIn> {
         side: KalinkaDialogSide.browsing,
         icon: Icons.lan_outlined,
         iconBeside: true,
-        title: 'Connect to share',
+        title: widget.host.isEmpty ? _connectManually : 'Connect to share',
         message: _nfs
             ? 'Enter the NFS export path. The server must allow access from this streamer.'
             : 'Use guest access or a NAS account.',

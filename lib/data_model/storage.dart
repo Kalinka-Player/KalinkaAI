@@ -4,6 +4,15 @@ library;
 
 import 'dart:convert';
 
+const availableSharesHeading = 'Available on your network';
+
+String? driveVolumeId(String? entityId) {
+  const prefix = 'kalinka:drives:catalog:volume.';
+  return entityId != null && entityId.startsWith(prefix)
+      ? entityId.substring(prefix.length)
+      : null;
+}
+
 enum VolumeKind { removable, mount, internal }
 
 enum VolumeState { mounted, mounting, failed, unmounted }
@@ -334,6 +343,9 @@ class StorageDevice {
     this.canForget = false,
     this.canDismiss = false,
   });
+
+  bool get canDisconnect => !bySystem && (canEject || canUnmount);
+  String get disconnectLabel => canEject ? 'Eject' : 'Unmount';
 
   bool get _unsavedShare =>
       medium == StorageMedium.network && !saved && !bySystem;

@@ -904,6 +904,11 @@ void main() {
         ),
         root: drive('root'),
       ));
+      notifier.closeStorageSources({'usb'});
+      expect(
+        container.read(searchSessionProvider).shownListing.id,
+        'kalinka:drives:catalog:root',
+      );
       notifier.openFolder(drive('volume.smb-123'));
       notifier.closeStorageSources({'usb'});
       expect(container.read(searchSessionProvider).shownListing.title, 'Music');

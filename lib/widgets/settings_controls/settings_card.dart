@@ -12,7 +12,17 @@ class SettingsCard extends StatelessWidget {
   /// Space either side; the page's own by default.
   final double? gutter;
 
-  const SettingsCard({super.key, required this.children, this.gutter});
+  /// A long group can be built one row at a time by a lazy list.
+  final bool first;
+  final bool last;
+
+  const SettingsCard({
+    super.key,
+    required this.children,
+    this.gutter,
+    this.first = true,
+    this.last = true,
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -22,10 +32,13 @@ class SettingsCard extends StatelessWidget {
             ? ConfigurationAppearance.gutter(context)
             : 16.0);
     return Container(
-      margin: EdgeInsets.fromLTRB(gutter, 0, gutter, 12),
+      margin: EdgeInsets.fromLTRB(gutter, 0, gutter, last ? 12 : 0),
       decoration: BoxDecoration(
         color: KalinkaColors.surfaceRaised,
-        borderRadius: BorderRadius.circular(11),
+        borderRadius: BorderRadius.vertical(
+          top: first ? const Radius.circular(11) : Radius.zero,
+          bottom: last ? const Radius.circular(11) : Radius.zero,
+        ),
       ),
       clipBehavior: Clip.antiAlias,
       child: Column(
@@ -39,7 +52,7 @@ class SettingsCard extends StatelessWidget {
     final result = <Widget>[];
     for (var i = 0; i < children.length; i++) {
       result.add(children[i]);
-      if (i < children.length - 1) {
+      if (i < children.length - 1 || !last) {
         result.add(
           const Divider(
             height: 1,
