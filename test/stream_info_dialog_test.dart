@@ -180,7 +180,7 @@ void main() {
         queueLength: 1,
         bitPerfect: false,
       );
-      expect(_valueOf(fields, 'Format'), 'FLAC');
+      expect(_valueOf(fields, 'Format'), 'FLAC 16-bit • 44.1 kHz');
       expect(state.mimeType, 'application/dash+xml');
     });
 
@@ -229,7 +229,7 @@ void main() {
       expect(_valueOf(fields, 'Index'), '3 / 24');
       expect(_valueOf(fields, 'Position'), '1:23');
       expect(_valueOf(fields, 'Duration'), '4:56');
-      expect(_valueOf(fields, 'Format'), 'FLAC');
+      expect(_valueOf(fields, 'Format'), 'FLAC 16-bit • 44.1 kHz');
       expect(_valueOf(fields, 'Decoded'), '16-bit · 44.1 kHz · 2 ch');
       expect(
         _valueOf(fields, 'URL'),
@@ -468,12 +468,145 @@ void main() {
         'Parametric EQ',
         'Headroom',
         'Dither',
-        'Sample rate change',
+        'Resampling',
         'Output',
       ]);
       expect(stages[3].detail, 'R3');
       expect(stages[4].detail, '-3 dB');
+      expect(stages[6].detail, endsWith('kHz to 48 kHz, by the output'));
+      expect(stages.where((s) => s.isState).map((s) => s.label), [
+        'Source',
+        'Decoded stream',
+        'Output',
+      ]);
     });
+    for (final (rate, changed) in [
+      (44100, '44.1 kHz to 48 kHz, by the browser'),
+      (48000, null),
+    ]) {
+      test('a $rate Hz file a browser plays itself shows its rate change', () {
+        final state = _playing()
+          ..mimeType = 'audio/mpeg'
+          ..audioCodec = 'mp3'
+          ..currentTrack = Track(
+            id: 'kalinka:localfiles:track:1',
+            title: 'T',
+            duration: 1,
+            mimeType: 'audio/mpeg',
+            audioCodec: 'mp3',
+            sampleRate: rate,
+          )
+          ..audioInfo = AudioInfo.fromJson({
+            'sample_format': '',
+            'sample_rate': 0,
+            'bits_per_sample': 0,
+            'channels': 0,
+            'duration_ms': 1000,
+            'output': {
+              'sample_format': 'FLOAT32',
+              'sample_rate': 48000,
+              'bits_per_sample': 32,
+              'channels': 2,
+            },
+          });
+        final stages = signalStages(state, DeviceVolume.empty, inBrowser: true);
+        expect(stages.map((s) => s.label), [
+          'Source',
+          if (changed != null) 'Resampling',
+          'Output',
+        ]);
+        if (changed != null) expect(stages[1].detail, changed);
+      });
+    }
+    for (final (own, asked, codec, resampled, changed) in [
+      (192000, 192000, 'pcm', null, '192 kHz to 48 kHz, by the browser'),
+      (
+        192000,
+        44100,
+        'flac',
+        '192 kHz to 44.1 kHz',
+        '44.1 kHz to 48 kHz, by the browser',
+      ),
+      (
+        44100,
+        192000,
+        'pcm',
+        '44.1 kHz to 192 kHz',
+        '192 kHz to 48 kHz, by the browser',
+      ),
+      (192000, 48000, 'vorbis', '192 kHz to 48 kHz', null),
+    ]) {
+      test('$own Hz sent as $codec at $asked shows every step', () {
+        final encoded = codec != 'pcm';
+        final state = _playing()
+          ..transcoded = TranscodedFormat(
+            mimeType: 'audio/wav',
+            audioCodec: codec,
+            sampleRate: asked,
+            bitsPerSample: 24,
+          )
+          ..audioInfo = AudioInfo.fromJson({
+            'sample_format': 'PCM24_LE',
+            'sample_rate': own,
+            'bits_per_sample': 24,
+            'channels': 2,
+            'duration_ms': 1000,
+            'output': {
+              'sample_format': 'FLOAT32',
+              'sample_rate': 48000,
+              'bits_per_sample': 32,
+              'channels': 2,
+              'signal_path': {
+                'steps': [
+                  if (resampled != null)
+                    {
+                      'kind': 'resample',
+                      'name': 'Resampling',
+                      'summary': resampled,
+                    },
+                  if (encoded)
+                    {
+                      'kind': 'encode',
+                      'name': 'Encoding',
+                      'bit_perfect': codec == 'flac',
+                    },
+                  {
+                    'kind': 'sent',
+                    'name': 'Sent to output',
+                    'bit_perfect': true,
+                  },
+                ],
+              },
+            },
+          });
+
+        final stages = signalStages(state, DeviceVolume.empty, inBrowser: true);
+        expect(stages.map((s) => s.label), [
+          'Source',
+          'Decoded stream',
+          if (resampled != null) 'Resampling',
+          if (encoded) 'Encoding',
+          'Sent to output',
+          if (changed != null) 'Resampling',
+          'Output',
+        ]);
+        expect(
+          stages.where((s) => s.label == 'Resampling').map((s) => s.detail),
+          [?resampled, ?changed],
+        );
+        expect(stages.where((s) => s.isState).map((s) => s.label), [
+          'Source',
+          'Decoded stream',
+          'Sent to output',
+          'Output',
+        ]);
+        expect(
+          stages.where((s) => s.label == 'Encoding').map((s) => s.bitPerfect),
+          [if (encoded) codec == 'flac'],
+        );
+      });
+    }
+
     test('a step of a kind the app does not know still shows', () {
       final state = _playing()
         ..audioInfo!.output = OutputInfo.fromJson({
@@ -756,7 +889,7 @@ void main() {
         writes.single.split('\n'),
         containsAllInOrder([
           'Signal path',
-          'Source: DSF',
+          'Source: DSD64 2.8 MHz',
           'Decoded stream: DSD64 · 2.8224 MHz · Stereo',
           'DSD to PCM: DSD64 to 176.4 kHz, 30 kHz filter [≈ Altered]',
           'DSD gain: +2.8 dB [≈ Altered]',
@@ -770,7 +903,7 @@ void main() {
           'Album: Nocturnes · 1899',
           'ID: kalinka:localfiles:track:42',
           'Position: 1:23',
-          'Format: DSF',
+          'Format: DSD64 2.8 MHz',
           'URL: https://cdn.test/42.flac',
           'File: $_file',
         ]),

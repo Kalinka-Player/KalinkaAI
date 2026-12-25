@@ -240,6 +240,42 @@ class PlaybackMode {
   };
 }
 
+/// What the server's transcoder sends the output in place of the original.
+class TranscodedFormat {
+  final String mimeType;
+  final String? audioCodec;
+  final int sampleRate;
+
+  /// Null for a lossy codec, which keeps no depth.
+  final int? bitsPerSample;
+  final int channels;
+
+  const TranscodedFormat({
+    required this.mimeType,
+    this.audioCodec,
+    this.sampleRate = 0,
+    this.bitsPerSample,
+    this.channels = 0,
+  });
+
+  factory TranscodedFormat.fromJson(Map<String, dynamic> json) =>
+      TranscodedFormat(
+        mimeType: json['mime_type'] ?? '',
+        audioCodec: json['audio_codec'],
+        sampleRate: json['sample_rate'] ?? 0,
+        bitsPerSample: json['bits_per_sample'],
+        channels: json['channels'] ?? 0,
+      );
+
+  Map<String, dynamic> toJson() => {
+    'mime_type': mimeType,
+    'audio_codec': audioCodec,
+    'sample_rate': sampleRate,
+    'bits_per_sample': bitsPerSample,
+    'channels': channels,
+  };
+}
+
 class PlaybackState {
   PlayerStateType? state;
   Track? currentTrack;
@@ -252,6 +288,9 @@ class PlaybackState {
   /// Encoded audio codec, separate from the source container/transport.
   /// Absent on older servers or when the source does not know it.
   String? audioCodec;
+
+  /// Null while the output gets the original, and from a server before API 0.32.
+  TranscodedFormat? transcoded;
 
   /// Where the renderer is fetching the current stream from. Null on a server
   /// that does not report it, and while nothing is loaded.
@@ -271,6 +310,7 @@ class PlaybackState {
     this.audioInfo,
     this.mimeType,
     this.audioCodec,
+    this.transcoded,
     this.streamUrl,
     this.playId,
     this.timestampNs = 0,
@@ -293,6 +333,9 @@ class PlaybackState {
         : AudioInfo.fromJson(json["audio_info"]),
     mimeType: json["mime_type"],
     audioCodec: json["audio_codec"],
+    transcoded: json["transcoded"] == null
+        ? null
+        : TranscodedFormat.fromJson(json["transcoded"]),
     streamUrl: json["stream_url"],
     playId: json["play_id"],
     timestampNs: json["timestamp_ns"] ?? 0,
@@ -307,6 +350,7 @@ class PlaybackState {
     "audio_info": audioInfo?.toJson(),
     "mime_type": mimeType,
     "audio_codec": audioCodec,
+    "transcoded": transcoded?.toJson(),
     "stream_url": streamUrl,
     "play_id": playId,
     "timestamp_ns": timestampNs,
@@ -324,6 +368,7 @@ class PlaybackState {
       audioInfo: other.audioInfo,
       mimeType: other.mimeType,
       audioCodec: other.audioCodec,
+      transcoded: other.transcoded,
       // Replaced, not merged: the URL is only true while the renderer holds
       // that stream, so a state reporting none must clear the last one rather
       // than leave a link to something that stopped playing.
@@ -350,6 +395,7 @@ class PlaybackState {
     audioInfo: audioInfo,
     mimeType: mimeType,
     audioCodec: audioCodec,
+    transcoded: transcoded,
     streamUrl: streamUrl,
     timestampNs: timestampNs,
   );
@@ -375,6 +421,7 @@ class PlaybackState {
       audioInfo: audioInfo ?? this.audioInfo,
       mimeType: mimeType ?? this.mimeType,
       audioCodec: audioCodec ?? this.audioCodec,
+      transcoded: transcoded,
       streamUrl: streamUrl ?? this.streamUrl,
       playId: playId,
       timestampNs: timestampNs ?? this.timestampNs,

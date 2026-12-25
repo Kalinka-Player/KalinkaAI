@@ -634,13 +634,7 @@ class _NowPlayingHeaderContentState
   Widget build(BuildContext context) {
     final fmt = ref.watch(
       playerStateProvider.select(
-        (s) => (
-          state: s.state,
-          mimeType: s.mimeType,
-          audioCodec: s.audioCodec,
-          bitsPerSample: s.audioInfo?.bitsPerSample ?? 0,
-          sampleRate: s.audioInfo?.sampleRate ?? 0,
-        ),
+        (s) => (state: s.state, format: playingFormat(s)),
       ),
     );
 
@@ -649,43 +643,14 @@ class _NowPlayingHeaderContentState
       _label = candidate;
     }
 
+    final (:codec, :quality) = fmt.format;
+    final format = streamAttribution(null, codec, quality);
     return QueueSectionHeader(
       label: _label,
       columns: widget.columns,
-      suffix: _buildFormatSuffix(
-        mimeType: fmt.mimeType,
-        audioCodec: fmt.audioCodec,
-        bitsPerSample: fmt.bitsPerSample,
-        sampleRate: fmt.sampleRate,
-      ),
+      suffix: format.isEmpty ? null : format,
     );
   }
-}
-
-/// Builds "FLAC 24-bit · 96 kHz" (or any subset of those parts) from the live
-/// playback state. Returns null when nothing meaningful is known yet.
-String? _buildFormatSuffix({
-  required String? mimeType,
-  required String? audioCodec,
-  required int bitsPerSample,
-  required int sampleRate,
-}) {
-  final mime = audioFormatLabel(mimeType, audioCodec: audioCodec);
-
-  final parts = <String>[];
-  if (mime.isNotEmpty) {
-    parts.add(bitsPerSample > 0 ? '$mime $bitsPerSample-bit' : mime);
-  } else if (bitsPerSample > 0) {
-    parts.add('$bitsPerSample-bit');
-  }
-  if (sampleRate > 0) {
-    final khz = sampleRate / 1000;
-    final khzLabel = sampleRate % 1000 == 0
-        ? khz.toStringAsFixed(0)
-        : khz.toStringAsFixed(1);
-    parts.add('$khzLabel kHz');
-  }
-  return parts.isEmpty ? null : parts.join(' · ');
 }
 
 // ─────────────────────────────────────────────────────────────────────────────

@@ -15,6 +15,7 @@ import 'dart:core' as $core;
 import 'package:fixnum/fixnum.dart' as $fixnum;
 import 'package:protobuf/protobuf.dart' as $pb;
 
+import '../../audio/v1/audio.pb.dart' as $0;
 import 'renderer.pbenum.dart';
 
 export 'package:protobuf/protobuf.dart' show GeneratedMessageGenericExtensions;
@@ -771,103 +772,10 @@ class Platform extends $pb.GeneratedMessage {
   void clearMachineId() => $_clearField(6);
 }
 
-class AudioFormat extends $pb.GeneratedMessage {
-  factory AudioFormat({
-    $core.int? sampleRateHz,
-    $core.int? channels,
-    $core.int? bitsPerSample,
-    $core.String? sampleFormat,
-  }) {
-    final result = create();
-    if (sampleRateHz != null) result.sampleRateHz = sampleRateHz;
-    if (channels != null) result.channels = channels;
-    if (bitsPerSample != null) result.bitsPerSample = bitsPerSample;
-    if (sampleFormat != null) result.sampleFormat = sampleFormat;
-    return result;
-  }
-
-  AudioFormat._();
-
-  factory AudioFormat.fromBuffer($core.List<$core.int> data,
-          [$pb.ExtensionRegistry registry = $pb.ExtensionRegistry.EMPTY]) =>
-      create()..mergeFromBuffer(data, registry);
-  factory AudioFormat.fromJson($core.String json,
-          [$pb.ExtensionRegistry registry = $pb.ExtensionRegistry.EMPTY]) =>
-      create()..mergeFromJson(json, registry);
-
-  static final $pb.BuilderInfo _i = $pb.BuilderInfo(
-      _omitMessageNames ? '' : 'AudioFormat',
-      package:
-          const $pb.PackageName(_omitMessageNames ? '' : 'kalinka.renderer.v1'),
-      createEmptyInstance: create)
-    ..aI(1, _omitFieldNames ? '' : 'sampleRateHz',
-        fieldType: $pb.PbFieldType.OU3)
-    ..aI(2, _omitFieldNames ? '' : 'channels', fieldType: $pb.PbFieldType.OU3)
-    ..aI(3, _omitFieldNames ? '' : 'bitsPerSample',
-        fieldType: $pb.PbFieldType.OU3)
-    ..aOS(4, _omitFieldNames ? '' : 'sampleFormat')
-    ..hasRequiredFields = false;
-
-  @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
-  AudioFormat clone() => deepCopy();
-  @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
-  AudioFormat copyWith(void Function(AudioFormat) updates) =>
-      super.copyWith((message) => updates(message as AudioFormat))
-          as AudioFormat;
-
-  @$core.override
-  $pb.BuilderInfo get info_ => _i;
-
-  @$core.pragma('dart2js:noInline')
-  static AudioFormat create() => AudioFormat._();
-  @$core.override
-  AudioFormat createEmptyInstance() => create();
-  @$core.pragma('dart2js:noInline')
-  static AudioFormat getDefault() => _defaultInstance ??=
-      $pb.GeneratedMessage.$_defaultFor<AudioFormat>(create);
-  static AudioFormat? _defaultInstance;
-
-  @$pb.TagNumber(1)
-  $core.int get sampleRateHz => $_getIZ(0);
-  @$pb.TagNumber(1)
-  set sampleRateHz($core.int value) => $_setUnsignedInt32(0, value);
-  @$pb.TagNumber(1)
-  $core.bool hasSampleRateHz() => $_has(0);
-  @$pb.TagNumber(1)
-  void clearSampleRateHz() => $_clearField(1);
-
-  @$pb.TagNumber(2)
-  $core.int get channels => $_getIZ(1);
-  @$pb.TagNumber(2)
-  set channels($core.int value) => $_setUnsignedInt32(1, value);
-  @$pb.TagNumber(2)
-  $core.bool hasChannels() => $_has(1);
-  @$pb.TagNumber(2)
-  void clearChannels() => $_clearField(2);
-
-  @$pb.TagNumber(3)
-  $core.int get bitsPerSample => $_getIZ(2);
-  @$pb.TagNumber(3)
-  set bitsPerSample($core.int value) => $_setUnsignedInt32(2, value);
-  @$pb.TagNumber(3)
-  $core.bool hasBitsPerSample() => $_has(2);
-  @$pb.TagNumber(3)
-  void clearBitsPerSample() => $_clearField(3);
-
-  @$pb.TagNumber(4)
-  $core.String get sampleFormat => $_getSZ(3);
-  @$pb.TagNumber(4)
-  set sampleFormat($core.String value) => $_setString(3, value);
-  @$pb.TagNumber(4)
-  $core.bool hasSampleFormat() => $_has(3);
-  @$pb.TagNumber(4)
-  void clearSampleFormat() => $_clearField(4);
-}
-
 /// The output side of playback: what the device runs at, and how it is held.
 class DeviceInfo extends $pb.GeneratedMessage {
   factory DeviceInfo({
-    AudioFormat? format,
+    $0.AudioFormat? format,
     DeviceAccess? access,
   }) {
     final result = create();
@@ -890,8 +798,8 @@ class DeviceInfo extends $pb.GeneratedMessage {
       package:
           const $pb.PackageName(_omitMessageNames ? '' : 'kalinka.renderer.v1'),
       createEmptyInstance: create)
-    ..aOM<AudioFormat>(1, _omitFieldNames ? '' : 'format',
-        subBuilder: AudioFormat.create)
+    ..aOM<$0.AudioFormat>(1, _omitFieldNames ? '' : 'format',
+        subBuilder: $0.AudioFormat.create)
     ..aE<DeviceAccess>(2, _omitFieldNames ? '' : 'access',
         enumValues: DeviceAccess.values)
     ..hasRequiredFields = false;
@@ -915,15 +823,15 @@ class DeviceInfo extends $pb.GeneratedMessage {
   static DeviceInfo? _defaultInstance;
 
   @$pb.TagNumber(1)
-  AudioFormat get format => $_getN(0);
+  $0.AudioFormat get format => $_getN(0);
   @$pb.TagNumber(1)
-  set format(AudioFormat value) => $_setField(1, value);
+  set format($0.AudioFormat value) => $_setField(1, value);
   @$pb.TagNumber(1)
   $core.bool hasFormat() => $_has(0);
   @$pb.TagNumber(1)
   void clearFormat() => $_clearField(1);
   @$pb.TagNumber(1)
-  AudioFormat ensureFormat() => $_ensure(0);
+  $0.AudioFormat ensureFormat() => $_ensure(0);
 
   @$pb.TagNumber(2)
   DeviceAccess get access => $_getN(1);
@@ -933,170 +841,6 @@ class DeviceInfo extends $pb.GeneratedMessage {
   $core.bool hasAccess() => $_has(1);
   @$pb.TagNumber(2)
   void clearAccess() => $_clearField(2);
-}
-
-/// One step the renderer takes the decoded samples through on their way to the
-/// device.
-class SignalStep extends $pb.GeneratedMessage {
-  factory SignalStep({
-    $core.String? kind,
-    $core.String? name,
-    $core.String? summary,
-    $core.bool? bitPerfect,
-  }) {
-    final result = create();
-    if (kind != null) result.kind = kind;
-    if (name != null) result.name = name;
-    if (summary != null) result.summary = summary;
-    if (bitPerfect != null) result.bitPerfect = bitPerfect;
-    return result;
-  }
-
-  SignalStep._();
-
-  factory SignalStep.fromBuffer($core.List<$core.int> data,
-          [$pb.ExtensionRegistry registry = $pb.ExtensionRegistry.EMPTY]) =>
-      create()..mergeFromBuffer(data, registry);
-  factory SignalStep.fromJson($core.String json,
-          [$pb.ExtensionRegistry registry = $pb.ExtensionRegistry.EMPTY]) =>
-      create()..mergeFromJson(json, registry);
-
-  static final $pb.BuilderInfo _i = $pb.BuilderInfo(
-      _omitMessageNames ? '' : 'SignalStep',
-      package:
-          const $pb.PackageName(_omitMessageNames ? '' : 'kalinka.renderer.v1'),
-      createEmptyInstance: create)
-    ..aOS(1, _omitFieldNames ? '' : 'kind')
-    ..aOS(2, _omitFieldNames ? '' : 'name')
-    ..aOS(3, _omitFieldNames ? '' : 'summary')
-    ..aOB(4, _omitFieldNames ? '' : 'bitPerfect')
-    ..hasRequiredFields = false;
-
-  @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
-  SignalStep clone() => deepCopy();
-  @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
-  SignalStep copyWith(void Function(SignalStep) updates) =>
-      super.copyWith((message) => updates(message as SignalStep)) as SignalStep;
-
-  @$core.override
-  $pb.BuilderInfo get info_ => _i;
-
-  @$core.pragma('dart2js:noInline')
-  static SignalStep create() => SignalStep._();
-  @$core.override
-  SignalStep createEmptyInstance() => create();
-  @$core.pragma('dart2js:noInline')
-  static SignalStep getDefault() => _defaultInstance ??=
-      $pb.GeneratedMessage.$_defaultFor<SignalStep>(create);
-  static SignalStep? _defaultInstance;
-
-  /// Stable, for a client to key on: "dsd_to_pcm", "dsd_gain", "dither".
-  @$pb.TagNumber(1)
-  $core.String get kind => $_getSZ(0);
-  @$pb.TagNumber(1)
-  set kind($core.String value) => $_setString(0, value);
-  @$pb.TagNumber(1)
-  $core.bool hasKind() => $_has(0);
-  @$pb.TagNumber(1)
-  void clearKind() => $_clearField(1);
-
-  /// For a listener: "DSD to PCM".
-  @$pb.TagNumber(2)
-  $core.String get name => $_getSZ(1);
-  @$pb.TagNumber(2)
-  set name($core.String value) => $_setString(1, value);
-  @$pb.TagNumber(2)
-  $core.bool hasName() => $_has(1);
-  @$pb.TagNumber(2)
-  void clearName() => $_clearField(2);
-
-  /// How it is set, for a listener: "DSD64 to 176.4 kHz, 30 kHz filter".
-  @$pb.TagNumber(3)
-  $core.String get summary => $_getSZ(2);
-  @$pb.TagNumber(3)
-  set summary($core.String value) => $_setString(2, value);
-  @$pb.TagNumber(3)
-  $core.bool hasSummary() => $_has(2);
-  @$pb.TagNumber(3)
-  void clearSummary() => $_clearField(3);
-
-  /// Every sample leaves the step with the value it came in with, at most
-  /// zero-padded into a wider integer container. Unset means it alters them,
-  /// as every step from a renderer older than the field does.
-  @$pb.TagNumber(4)
-  $core.bool get bitPerfect => $_getBF(3);
-  @$pb.TagNumber(4)
-  set bitPerfect($core.bool value) => $_setBool(3, value);
-  @$pb.TagNumber(4)
-  $core.bool hasBitPerfect() => $_has(3);
-  @$pb.TagNumber(4)
-  void clearBitPerfect() => $_clearField(4);
-}
-
-/// What the renderer does to the samples between the decoder and the device, in
-/// order: every format change and every computation, the software volume
-/// included. A path whose steps are all bit_perfect reaches the device as
-/// decoded.
-class SignalPath extends $pb.GeneratedMessage {
-  factory SignalPath({
-    $core.Iterable<SignalStep>? steps,
-    $core.double? latencyMs,
-  }) {
-    final result = create();
-    if (steps != null) result.steps.addAll(steps);
-    if (latencyMs != null) result.latencyMs = latencyMs;
-    return result;
-  }
-
-  SignalPath._();
-
-  factory SignalPath.fromBuffer($core.List<$core.int> data,
-          [$pb.ExtensionRegistry registry = $pb.ExtensionRegistry.EMPTY]) =>
-      create()..mergeFromBuffer(data, registry);
-  factory SignalPath.fromJson($core.String json,
-          [$pb.ExtensionRegistry registry = $pb.ExtensionRegistry.EMPTY]) =>
-      create()..mergeFromJson(json, registry);
-
-  static final $pb.BuilderInfo _i = $pb.BuilderInfo(
-      _omitMessageNames ? '' : 'SignalPath',
-      package:
-          const $pb.PackageName(_omitMessageNames ? '' : 'kalinka.renderer.v1'),
-      createEmptyInstance: create)
-    ..pPM<SignalStep>(1, _omitFieldNames ? '' : 'steps',
-        subBuilder: SignalStep.create)
-    ..aD(2, _omitFieldNames ? '' : 'latencyMs')
-    ..hasRequiredFields = false;
-
-  @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
-  SignalPath clone() => deepCopy();
-  @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
-  SignalPath copyWith(void Function(SignalPath) updates) =>
-      super.copyWith((message) => updates(message as SignalPath)) as SignalPath;
-
-  @$core.override
-  $pb.BuilderInfo get info_ => _i;
-
-  @$core.pragma('dart2js:noInline')
-  static SignalPath create() => SignalPath._();
-  @$core.override
-  SignalPath createEmptyInstance() => create();
-  @$core.pragma('dart2js:noInline')
-  static SignalPath getDefault() => _defaultInstance ??=
-      $pb.GeneratedMessage.$_defaultFor<SignalPath>(create);
-  static SignalPath? _defaultInstance;
-
-  @$pb.TagNumber(1)
-  $pb.PbList<SignalStep> get steps => $_getList(0);
-
-  /// Audio the processing holds back ahead of what is heard, in milliseconds.
-  @$pb.TagNumber(2)
-  $core.double get latencyMs => $_getN(1);
-  @$pb.TagNumber(2)
-  set latencyMs($core.double value) => $_setDouble(1, value);
-  @$pb.TagNumber(2)
-  $core.bool hasLatencyMs() => $_has(1);
-  @$pb.TagNumber(2)
-  void clearLatencyMs() => $_clearField(2);
 }
 
 /// Something that happened during playback, sent as it happens. Unlike
@@ -1365,97 +1109,13 @@ class Clipping extends $pb.GeneratedMessage {
   void clearClippedSamples() => $_clearField(1);
 }
 
-/// A track in a seekable image. Both boundaries count decoded sample frames.
-class FrameRange extends $pb.GeneratedMessage {
-  factory FrameRange({
-    $fixnum.Int64? startFrame,
-    $fixnum.Int64? endFrame,
-    $core.int? sampleRateHz,
-  }) {
-    final result = create();
-    if (startFrame != null) result.startFrame = startFrame;
-    if (endFrame != null) result.endFrame = endFrame;
-    if (sampleRateHz != null) result.sampleRateHz = sampleRateHz;
-    return result;
-  }
-
-  FrameRange._();
-
-  factory FrameRange.fromBuffer($core.List<$core.int> data,
-          [$pb.ExtensionRegistry registry = $pb.ExtensionRegistry.EMPTY]) =>
-      create()..mergeFromBuffer(data, registry);
-  factory FrameRange.fromJson($core.String json,
-          [$pb.ExtensionRegistry registry = $pb.ExtensionRegistry.EMPTY]) =>
-      create()..mergeFromJson(json, registry);
-
-  static final $pb.BuilderInfo _i = $pb.BuilderInfo(
-      _omitMessageNames ? '' : 'FrameRange',
-      package:
-          const $pb.PackageName(_omitMessageNames ? '' : 'kalinka.renderer.v1'),
-      createEmptyInstance: create)
-    ..a<$fixnum.Int64>(
-        1, _omitFieldNames ? '' : 'startFrame', $pb.PbFieldType.OU6,
-        defaultOrMaker: $fixnum.Int64.ZERO)
-    ..a<$fixnum.Int64>(
-        2, _omitFieldNames ? '' : 'endFrame', $pb.PbFieldType.OU6,
-        defaultOrMaker: $fixnum.Int64.ZERO)
-    ..aI(3, _omitFieldNames ? '' : 'sampleRateHz',
-        fieldType: $pb.PbFieldType.OU3)
-    ..hasRequiredFields = false;
-
-  @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
-  FrameRange clone() => deepCopy();
-  @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
-  FrameRange copyWith(void Function(FrameRange) updates) =>
-      super.copyWith((message) => updates(message as FrameRange)) as FrameRange;
-
-  @$core.override
-  $pb.BuilderInfo get info_ => _i;
-
-  @$core.pragma('dart2js:noInline')
-  static FrameRange create() => FrameRange._();
-  @$core.override
-  FrameRange createEmptyInstance() => create();
-  @$core.pragma('dart2js:noInline')
-  static FrameRange getDefault() => _defaultInstance ??=
-      $pb.GeneratedMessage.$_defaultFor<FrameRange>(create);
-  static FrameRange? _defaultInstance;
-
-  @$pb.TagNumber(1)
-  $fixnum.Int64 get startFrame => $_getI64(0);
-  @$pb.TagNumber(1)
-  set startFrame($fixnum.Int64 value) => $_setInt64(0, value);
-  @$pb.TagNumber(1)
-  $core.bool hasStartFrame() => $_has(0);
-  @$pb.TagNumber(1)
-  void clearStartFrame() => $_clearField(1);
-
-  @$pb.TagNumber(2)
-  $fixnum.Int64 get endFrame => $_getI64(1);
-  @$pb.TagNumber(2)
-  set endFrame($fixnum.Int64 value) => $_setInt64(1, value);
-  @$pb.TagNumber(2)
-  $core.bool hasEndFrame() => $_has(1);
-  @$pb.TagNumber(2)
-  void clearEndFrame() => $_clearField(2);
-
-  @$pb.TagNumber(3)
-  $core.int get sampleRateHz => $_getIZ(2);
-  @$pb.TagNumber(3)
-  set sampleRateHz($core.int value) => $_setUnsignedInt32(2, value);
-  @$pb.TagNumber(3)
-  $core.bool hasSampleRateHz() => $_has(2);
-  @$pb.TagNumber(3)
-  void clearSampleRateHz() => $_clearField(3);
-}
-
 class Source extends $pb.GeneratedMessage {
   factory Source({
     $core.String? uri,
     $core.String? mimeType,
     $core.String? sourceToken,
     $fixnum.Int64? startOffsetMs,
-    FrameRange? frameRange,
+    $0.FrameRange? frameRange,
   }) {
     final result = create();
     if (uri != null) result.uri = uri;
@@ -1486,8 +1146,8 @@ class Source extends $pb.GeneratedMessage {
     ..a<$fixnum.Int64>(
         4, _omitFieldNames ? '' : 'startOffsetMs', $pb.PbFieldType.OU6,
         defaultOrMaker: $fixnum.Int64.ZERO)
-    ..aOM<FrameRange>(5, _omitFieldNames ? '' : 'frameRange',
-        subBuilder: FrameRange.create)
+    ..aOM<$0.FrameRange>(5, _omitFieldNames ? '' : 'frameRange',
+        subBuilder: $0.FrameRange.create)
     ..hasRequiredFields = false;
 
   @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
@@ -1548,15 +1208,15 @@ class Source extends $pb.GeneratedMessage {
   /// Only for formats advertising frame_ranges. Seeks, positions and duration
   /// are relative to the track, including when resuming partway through it.
   @$pb.TagNumber(5)
-  FrameRange get frameRange => $_getN(4);
+  $0.FrameRange get frameRange => $_getN(4);
   @$pb.TagNumber(5)
-  set frameRange(FrameRange value) => $_setField(5, value);
+  set frameRange($0.FrameRange value) => $_setField(5, value);
   @$pb.TagNumber(5)
   $core.bool hasFrameRange() => $_has(4);
   @$pb.TagNumber(5)
   void clearFrameRange() => $_clearField(5);
   @$pb.TagNumber(5)
-  FrameRange ensureFrameRange() => $_ensure(4);
+  $0.FrameRange ensureFrameRange() => $_ensure(4);
 }
 
 class VolumeState extends $pb.GeneratedMessage {
@@ -1754,7 +1414,7 @@ class StateSnapshot extends $pb.GeneratedMessage {
   factory StateSnapshot({
     PlaybackState? playbackState,
     Source? currentSource,
-    AudioFormat? format,
+    $0.AudioFormat? format,
     $fixnum.Int64? positionMs,
     $core.bool? positionValid,
     $fixnum.Int64? capturedAtUnixMs,
@@ -1764,7 +1424,7 @@ class StateSnapshot extends $pb.GeneratedMessage {
     $core.Iterable<$core.String>? queuedSourceTokens,
     DeviceInfo? deviceInfo,
     $fixnum.Int64? durationMs,
-    SignalPath? signalPath,
+    $0.SignalPath? signalPath,
   }) {
     final result = create();
     if (playbackState != null) result.playbackState = playbackState;
@@ -1802,8 +1462,8 @@ class StateSnapshot extends $pb.GeneratedMessage {
         enumValues: PlaybackState.values)
     ..aOM<Source>(2, _omitFieldNames ? '' : 'currentSource',
         subBuilder: Source.create)
-    ..aOM<AudioFormat>(3, _omitFieldNames ? '' : 'format',
-        subBuilder: AudioFormat.create)
+    ..aOM<$0.AudioFormat>(3, _omitFieldNames ? '' : 'format',
+        subBuilder: $0.AudioFormat.create)
     ..a<$fixnum.Int64>(
         4, _omitFieldNames ? '' : 'positionMs', $pb.PbFieldType.OU6,
         defaultOrMaker: $fixnum.Int64.ZERO)
@@ -1820,8 +1480,8 @@ class StateSnapshot extends $pb.GeneratedMessage {
     ..a<$fixnum.Int64>(
         14, _omitFieldNames ? '' : 'durationMs', $pb.PbFieldType.OU6,
         defaultOrMaker: $fixnum.Int64.ZERO)
-    ..aOM<SignalPath>(15, _omitFieldNames ? '' : 'signalPath',
-        subBuilder: SignalPath.create)
+    ..aOM<$0.SignalPath>(15, _omitFieldNames ? '' : 'signalPath',
+        subBuilder: $0.SignalPath.create)
     ..hasRequiredFields = false;
 
   @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
@@ -1864,15 +1524,15 @@ class StateSnapshot extends $pb.GeneratedMessage {
   Source ensureCurrentSource() => $_ensure(1);
 
   @$pb.TagNumber(3)
-  AudioFormat get format => $_getN(2);
+  $0.AudioFormat get format => $_getN(2);
   @$pb.TagNumber(3)
-  set format(AudioFormat value) => $_setField(3, value);
+  set format($0.AudioFormat value) => $_setField(3, value);
   @$pb.TagNumber(3)
   $core.bool hasFormat() => $_has(2);
   @$pb.TagNumber(3)
   void clearFormat() => $_clearField(3);
   @$pb.TagNumber(3)
-  AudioFormat ensureFormat() => $_ensure(2);
+  $0.AudioFormat ensureFormat() => $_ensure(2);
 
   /// Advanced to send time by the renderer. The native StreamState.timestamp is
   /// a steady_clock value local to the renderer process and is not on the wire.
@@ -1964,15 +1624,15 @@ class StateSnapshot extends $pb.GeneratedMessage {
 
   /// See PlaybackStateChanged.signal_path.
   @$pb.TagNumber(15)
-  SignalPath get signalPath => $_getN(12);
+  $0.SignalPath get signalPath => $_getN(12);
   @$pb.TagNumber(15)
-  set signalPath(SignalPath value) => $_setField(15, value);
+  set signalPath($0.SignalPath value) => $_setField(15, value);
   @$pb.TagNumber(15)
   $core.bool hasSignalPath() => $_has(12);
   @$pb.TagNumber(15)
   void clearSignalPath() => $_clearField(15);
   @$pb.TagNumber(15)
-  SignalPath ensureSignalPath() => $_ensure(12);
+  $0.SignalPath ensureSignalPath() => $_ensure(12);
 }
 
 /// First message on every new connection; registers the renderer with the Core.
@@ -2180,6 +1840,9 @@ class Capabilities extends $pb.GeneratedMessage {
     $core.bool? spectrum,
     $core.Iterable<MediaFormat>? formats,
     OutputDevice? outputDevice,
+    $core.Iterable<$core.int>? outputRatesHz,
+    $core.Iterable<$core.int>? acceptedRatesHz,
+    DsdOutput? dsdOutput,
   }) {
     final result = create();
     if (dsd != null) result.dsd = dsd;
@@ -2189,6 +1852,9 @@ class Capabilities extends $pb.GeneratedMessage {
     if (spectrum != null) result.spectrum = spectrum;
     if (formats != null) result.formats.addAll(formats);
     if (outputDevice != null) result.outputDevice = outputDevice;
+    if (outputRatesHz != null) result.outputRatesHz.addAll(outputRatesHz);
+    if (acceptedRatesHz != null) result.acceptedRatesHz.addAll(acceptedRatesHz);
+    if (dsdOutput != null) result.dsdOutput = dsdOutput;
     return result;
   }
 
@@ -2216,6 +1882,12 @@ class Capabilities extends $pb.GeneratedMessage {
         subBuilder: MediaFormat.create)
     ..aOM<OutputDevice>(7, _omitFieldNames ? '' : 'outputDevice',
         subBuilder: OutputDevice.create)
+    ..p<$core.int>(
+        8, _omitFieldNames ? '' : 'outputRatesHz', $pb.PbFieldType.KU3)
+    ..p<$core.int>(
+        9, _omitFieldNames ? '' : 'acceptedRatesHz', $pb.PbFieldType.KU3)
+    ..aOM<DsdOutput>(10, _omitFieldNames ? '' : 'dsdOutput',
+        subBuilder: DsdOutput.create)
     ..hasRequiredFields = false;
 
   @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
@@ -2309,6 +1981,77 @@ class Capabilities extends $pb.GeneratedMessage {
   void clearOutputDevice() => $_clearField(7);
   @$pb.TagNumber(7)
   OutputDevice ensureOutputDevice() => $_ensure(6);
+
+  /// PCM rates played without resampling. Empty when unknown, as behind a sound
+  /// server.
+  @$pb.TagNumber(8)
+  $pb.PbList<$core.int> get outputRatesHz => $_getList(7);
+
+  /// PCM rates taken, resampled on the way out or not. Empty when unknown.
+  @$pb.TagNumber(9)
+  $pb.PbList<$core.int> get acceptedRatesHz => $_getList(8);
+
+  /// Absent from a renderer that predates it.
+  @$pb.TagNumber(10)
+  DsdOutput get dsdOutput => $_getN(9);
+  @$pb.TagNumber(10)
+  set dsdOutput(DsdOutput value) => $_setField(10, value);
+  @$pb.TagNumber(10)
+  $core.bool hasDsdOutput() => $_has(9);
+  @$pb.TagNumber(10)
+  void clearDsdOutput() => $_clearField(10);
+  @$pb.TagNumber(10)
+  DsdOutput ensureDsdOutput() => $_ensure(9);
+}
+
+/// The DSD that reaches the sound card as DSD, native or DoP, as the output and
+/// its volume are set now. Other DSD is converted to PCM or refused.
+class DsdOutput extends $pb.GeneratedMessage {
+  factory DsdOutput({
+    $core.Iterable<$core.int>? ratesHz,
+  }) {
+    final result = create();
+    if (ratesHz != null) result.ratesHz.addAll(ratesHz);
+    return result;
+  }
+
+  DsdOutput._();
+
+  factory DsdOutput.fromBuffer($core.List<$core.int> data,
+          [$pb.ExtensionRegistry registry = $pb.ExtensionRegistry.EMPTY]) =>
+      create()..mergeFromBuffer(data, registry);
+  factory DsdOutput.fromJson($core.String json,
+          [$pb.ExtensionRegistry registry = $pb.ExtensionRegistry.EMPTY]) =>
+      create()..mergeFromJson(json, registry);
+
+  static final $pb.BuilderInfo _i = $pb.BuilderInfo(
+      _omitMessageNames ? '' : 'DsdOutput',
+      package:
+          const $pb.PackageName(_omitMessageNames ? '' : 'kalinka.renderer.v1'),
+      createEmptyInstance: create)
+    ..p<$core.int>(1, _omitFieldNames ? '' : 'ratesHz', $pb.PbFieldType.KU3)
+    ..hasRequiredFields = false;
+
+  @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
+  DsdOutput clone() => deepCopy();
+  @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
+  DsdOutput copyWith(void Function(DsdOutput) updates) =>
+      super.copyWith((message) => updates(message as DsdOutput)) as DsdOutput;
+
+  @$core.override
+  $pb.BuilderInfo get info_ => _i;
+
+  @$core.pragma('dart2js:noInline')
+  static DsdOutput create() => DsdOutput._();
+  @$core.override
+  DsdOutput createEmptyInstance() => create();
+  @$core.pragma('dart2js:noInline')
+  static DsdOutput getDefault() =>
+      _defaultInstance ??= $pb.GeneratedMessage.$_defaultFor<DsdOutput>(create);
+  static DsdOutput? _defaultInstance;
+
+  @$pb.TagNumber(1)
+  $pb.PbList<$core.int> get ratesHz => $_getList(0);
 }
 
 /// A sound card, and whether it is there: a USB DAC switched off or unplugged
@@ -3968,13 +3711,13 @@ class PlaybackStateChanged extends $pb.GeneratedMessage {
     $core.String? sourceToken,
     $fixnum.Int64? atUnixMs,
     ErrorInfo? error,
-    AudioFormat? format,
+    $0.AudioFormat? format,
     DeviceInfo? deviceInfo,
     $fixnum.Int64? durationMs,
     $core.bool? interrupted,
     $core.bool? liveReady,
     $fixnum.Int64? liveSourceFrame,
-    SignalPath? signalPath,
+    $0.SignalPath? signalPath,
   }) {
     final result = create();
     if (state != null) result.state = state;
@@ -4017,8 +3760,8 @@ class PlaybackStateChanged extends $pb.GeneratedMessage {
     ..aInt64(5, _omitFieldNames ? '' : 'atUnixMs')
     ..aOM<ErrorInfo>(6, _omitFieldNames ? '' : 'error',
         subBuilder: ErrorInfo.create)
-    ..aOM<AudioFormat>(7, _omitFieldNames ? '' : 'format',
-        subBuilder: AudioFormat.create)
+    ..aOM<$0.AudioFormat>(7, _omitFieldNames ? '' : 'format',
+        subBuilder: $0.AudioFormat.create)
     ..aOM<DeviceInfo>(8, _omitFieldNames ? '' : 'deviceInfo',
         subBuilder: DeviceInfo.create)
     ..a<$fixnum.Int64>(
@@ -4029,8 +3772,8 @@ class PlaybackStateChanged extends $pb.GeneratedMessage {
     ..a<$fixnum.Int64>(
         12, _omitFieldNames ? '' : 'liveSourceFrame', $pb.PbFieldType.OU6,
         defaultOrMaker: $fixnum.Int64.ZERO)
-    ..aOM<SignalPath>(13, _omitFieldNames ? '' : 'signalPath',
-        subBuilder: SignalPath.create)
+    ..aOM<$0.SignalPath>(13, _omitFieldNames ? '' : 'signalPath',
+        subBuilder: $0.SignalPath.create)
     ..hasRequiredFields = false;
 
   @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
@@ -4115,15 +3858,15 @@ class PlaybackStateChanged extends $pb.GeneratedMessage {
   /// Core replaces rather than merges: absent means nothing is decoded, never
   /// that the format is unchanged.
   @$pb.TagNumber(7)
-  AudioFormat get format => $_getN(6);
+  $0.AudioFormat get format => $_getN(6);
   @$pb.TagNumber(7)
-  set format(AudioFormat value) => $_setField(7, value);
+  set format($0.AudioFormat value) => $_setField(7, value);
   @$pb.TagNumber(7)
   $core.bool hasFormat() => $_has(6);
   @$pb.TagNumber(7)
   void clearFormat() => $_clearField(7);
   @$pb.TagNumber(7)
-  AudioFormat ensureFormat() => $_ensure(6);
+  $0.AudioFormat ensureFormat() => $_ensure(6);
 
   /// The output side, against `format` above for what the decoder produced.
   /// Answering "is this bit-perfect" takes both of them and the volume state;
@@ -4152,7 +3895,8 @@ class PlaybackStateChanged extends $pb.GeneratedMessage {
   void clearDurationMs() => $_clearField(9);
 
   /// Set only on a STOPPED without a source_token: a setting that rebuilt the
-  /// audio graph stopped a source it was playing, preparing or paused on. The
+  /// audio graph, or moved the volume to another stage than fixed output,
+  /// stopped a source it was playing, preparing or paused on. The
   /// session carries on, so a Core may play the source again; if the new graph
   /// could not be built, that play tries once more and otherwise reports the
   /// output unavailable. A Core that ignores it sees the plain stop older
@@ -4191,15 +3935,15 @@ class PlaybackStateChanged extends $pb.GeneratedMessage {
   /// when they reach the device as decoded, the volume aside. Restated, as
   /// `format` is, whenever it changes.
   @$pb.TagNumber(13)
-  SignalPath get signalPath => $_getN(12);
+  $0.SignalPath get signalPath => $_getN(12);
   @$pb.TagNumber(13)
-  set signalPath(SignalPath value) => $_setField(13, value);
+  set signalPath($0.SignalPath value) => $_setField(13, value);
   @$pb.TagNumber(13)
   $core.bool hasSignalPath() => $_has(12);
   @$pb.TagNumber(13)
   void clearSignalPath() => $_clearField(13);
   @$pb.TagNumber(13)
-  SignalPath ensureSignalPath() => $_ensure(12);
+  $0.SignalPath ensureSignalPath() => $_ensure(12);
 }
 
 /// Emitted on AudioGraphNodeState::SOURCE_CHANGED — the gapless crossover.

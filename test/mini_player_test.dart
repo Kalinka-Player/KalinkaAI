@@ -723,6 +723,43 @@ void main() {
       expect(find.text('1:1'), findsOneWidget);
     });
 
+    testWidgets('marks a transcoded track beside what it is sent as', (
+      tester,
+    ) async {
+      PlayQueueState queue(TranscodedFormat? sent) {
+        final track = Track(
+          id: 'tid',
+          title: 'Playing',
+          duration: 200,
+          mimeType: 'audio/flac',
+        );
+        return PlayQueueState(
+          playbackState: PlaybackState(
+            state: PlayerStateType.playing,
+            currentTrack: track,
+            index: 0,
+            mimeType: 'audio/flac',
+            transcoded: sent,
+          ),
+          trackList: [track],
+          playbackMode: PlaybackMode.empty,
+          seq: 1,
+        );
+      }
+
+      final mark = find.byTooltip('Transcoded by the server');
+      await pumpWithVerdict(
+        tester,
+        queue(const TranscodedFormat(mimeType: 'audio/wav', audioCodec: 'pcm')),
+      );
+      expect(mark, findsOneWidget);
+      expect(find.text('1:1'), findsOneWidget);
+
+      await tester.pumpWidget(const SizedBox());
+      await pumpWithVerdict(tester, queue(null));
+      expect(mark, findsNothing);
+    });
+
     testWidgets('shows "No track" after playing track is removed from queue', (
       tester,
     ) async {

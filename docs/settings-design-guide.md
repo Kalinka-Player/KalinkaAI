@@ -15,7 +15,7 @@ its available subpages.
 | --- | --- |
 | Music sources and HiFi control | Source and control plugins respectively. Separate installed entries from available installs. |
 | Playback queue | Queue behaviour when `base_config.queue` has fields. |
-| Audio output | Active renderer, output device, speaker routing, sound processing and volume. Keep All output settings last in the subpages and below Speaker test. It lists every setting for the selected output, including the ones on the main page, with a search by label or key name. |
+| Audio output | The output being edited, its device, speaker routing, sound processing and volume. Keep All output settings last in the subpages and below Speaker test. It lists every setting for the selected output, including the ones on the main page, with a search by label or key name. |
 | This display | Local Now Playing appearance, clock, date format and idle behaviour. |
 | General | Streamer details, time zone, updates, diagnostics and remaining server sections. |
 | Network | Requires both a Supervisor API and box status. Gate host name, Wi-Fi and per-interface IP controls independently. |
@@ -93,11 +93,21 @@ sections. Give each control one owner so plugin enable switches and status views
 
 ## Device-specific checks
 
-- **Audio output.** Keep renderer selection in the
-  [dashboard](../lib/widgets/renderer_settings_dashboard.dart). Subpages show the renderer
-  read-only because available pages vary. Start the [signal path](../lib/widgets/playback_chain_diagram.dart)
-  level with Device & speakers. Share the page scroll, pin the path while it fits and release
-  it at the end of the settings. Fold it inline on narrow screens.
+- **Audio conversion.** Show the `core.transcoder` section only on its own subpage, opened
+  from Sound processing above Room EQ. Keep it out of All output settings, and shut while
+  Direct output is on. Grey out a field whose `active_when` is not met, going by staged
+  edits, and keep its (i) usable.
+- **Audio output.** Keep the choice of output in the
+  [dashboard](../lib/widgets/renderer_settings_dashboard.dart). It only picks the output to
+  [edit](../lib/widgets/output_settings_dropdown.dart), from a plain dropdown that never looks
+  like the player's output menu. Open the page and switch outputs without a transition.
+  Playback moves from the output menu in the player. Say whether an output is active, inactive
+  or disconnected. Subpages show the renderer read-only because available pages vary. Start the
+  [signal path](../lib/widgets/playback_chain_diagram.dart) level with Device & speakers. Share
+  the page scroll, pin the path to the top edge and release it at the end of the settings. Let
+  one taller than the pane scroll to its nearer end before it pins. Fold it inline on narrow
+  screens. A step with a setting leads to it and outlines it briefly, on Audio conversion for
+  what the server did.
 - **Room EQ.** Keep Bypass DSP in the [page body](../lib/screens/room_eq_screen.dart).
   Distinguish live adjustments from unsaved presets. Check that
   [speaker routing](../lib/widgets/speaker_routing.dart) respects the available output channels.

@@ -59,6 +59,7 @@ class RendererIndicator extends ConsumerWidget {
   }
 }
 
+/// Whether sound goes to an output now, and what keeps it from playing.
 class RendererStatus extends StatelessWidget {
   const RendererStatus(this.renderer, {super.key, this.dotOnly = false});
   final RendererInfo renderer;
@@ -68,17 +69,20 @@ class RendererStatus extends StatelessWidget {
   Widget build(BuildContext context) {
     final gone = outputDeviceGoneText(renderer);
     final missing = gone != null;
-    final label = !renderer.isConnected
-        ? 'Offline'
-        : gone ?? (renderer.kind == 'web' ? 'Browser playback' : 'Connected');
+    final (state, icon, color) = !renderer.isConnected
+        ? ('Disconnected', Icons.circle_outlined, KalinkaColors.textMuted)
+        : renderer.active
+        ? ('Active', Icons.circle, KalinkaColors.statusOnline)
+        : ('Inactive', Icons.circle, KalinkaColors.textMuted);
+    final label = [
+      state,
+      ?gone,
+      if (renderer.isConnected && !renderer.compatible) 'Needs upgrade',
+    ].join(' · ');
     final dot = Icon(
-      Icons.circle,
+      icon,
       size: 8,
-      color: missing
-          ? KalinkaColors.statusOffline
-          : renderer.isConnected
-          ? KalinkaColors.statusOnline
-          : KalinkaColors.textMuted,
+      color: missing ? KalinkaColors.statusOffline : color,
       semanticLabel: dotOnly ? label : null,
     );
     if (dotOnly) return dot;

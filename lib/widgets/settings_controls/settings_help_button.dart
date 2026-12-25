@@ -4,7 +4,7 @@ import 'package:flutter/services.dart';
 import '../../theme/app_theme.dart';
 import '../kalinka_button.dart';
 import '../kalinka_dialog.dart';
-import 'inline_markdown.dart';
+import 'help_markdown.dart';
 
 /// Opens detailed help and restores focus after keyboard dismissal.
 class SettingsHelpButton extends StatefulWidget {
@@ -45,7 +45,7 @@ class _SettingsHelpButtonState extends State<SettingsHelpButton> {
         child: KalinkaDialog(
           side: KalinkaDialogSide.full,
           title: widget.label,
-          content: InlineMarkdown(
+          content: HelpMarkdown(
             text: widget.details,
             style: KalinkaTextStyles.dialogBody,
           ),

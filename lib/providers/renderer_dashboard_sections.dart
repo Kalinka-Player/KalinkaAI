@@ -82,6 +82,7 @@ RendererDashboardSections rendererDashboardSections(
   final direct = state.values['output.direct_mode'] == true;
   final extra = state.sections.where(
     (s) => switch (s.id) {
+      _ when s == state.conversion => false,
       'renderer' => (nameFields ?? []).any((f) => f != nameField),
       'output' => !inlineOutput && output.isNotEmpty,
       'dsd' || 'core.output' => false,

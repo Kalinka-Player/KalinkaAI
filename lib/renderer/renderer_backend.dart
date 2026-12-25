@@ -32,6 +32,9 @@ abstract interface class RendererAudioBackend {
   /// Every container this backend decodes; empty when it cannot tell.
   List<PlayableContainer> get formats;
 
+  /// The rate the output resamples everything to, or null when unknown.
+  int? get mixRateHz;
+
   /// The queue head after the current source. Null withdraws it.
   void prepareNext(PlaybackItem? item);
 
@@ -117,6 +120,11 @@ class BackendDeviceFormat extends BackendEvent {
     required this.bitsPerSample,
     required this.sampleFormat,
   });
+}
+
+/// [RendererAudioBackend.mixRateHz] changed.
+class BackendMixRateChanged extends BackendEvent {
+  const BackendMixRateChanged() : super(0);
 }
 
 /// How long the loaded source runs. Separate from the device, which is known

@@ -4,6 +4,7 @@ library;
 
 import 'dart:async';
 import 'dart:js_interop';
+import 'dart:js_interop_unsafe';
 
 import 'package:web/web.dart' as web;
 
@@ -28,6 +29,8 @@ String _container(String value) {
 class HtmlAudioBackend implements RendererAudioBackend {
   web.HTMLAudioElement? _live;
   web.AudioContext? _formatContext;
+  web.MediaDevices? _mediaDevices;
+  int? _mixRateHz;
   ScheduledAudio? _scheduled;
   bool get _canSchedule => _formatContext != null && ScheduledAudio.supported;
 
@@ -44,11 +47,50 @@ class HtmlAudioBackend implements RendererAudioBackend {
   HtmlAudioBackend() {
     try {
       // The default context describes the shared browser output device.
-      _formatContext = web.AudioContext();
+      final context = _formatContext = web.AudioContext();
+      _mixRateHz = context.sampleRate.round();
     } catch (_) {
       _formatContext = null;
     }
+    if (_formatContext != null) {
+      _watchDevices();
+      // Switching the device in the system settings leaves and re-enters the
+      // window, which pages without `devicechange` can notice.
+      web.window.addEventListener('focus', _onDeviceChange);
+    }
   }
+
+  void _watchDevices() {
+    // Missing on pages not served over HTTPS.
+    final devices = (web.window.navigator as JSObject)
+        .getProperty<web.MediaDevices?>('mediaDevices'.toJS);
+    if (devices == null) return;
+    _mediaDevices = devices;
+    devices.addEventListener('devicechange', _onDeviceChange);
+  }
+
+  late final JSFunction _onDeviceChange = ((
+    web.Event _,
+  ) => refreshMixRate()).toJS;
+
+  /// A context keeps the rate it was made at, so a new one is asked.
+  void refreshMixRate() {
+    if (_disposed) return;
+    final web.AudioContext current;
+    try {
+      current = web.AudioContext();
+    } catch (_) {
+      return;
+    }
+    final rate = current.sampleRate.round();
+    current.close();
+    if (rate == _mixRateHz) return;
+    _mixRateHz = rate;
+    _events.add(const BackendMixRateChanged());
+  }
+
+  @override
+  int? get mixRateHz => _mixRateHz;
 
   // Advertise the worker decoders. HTMLMediaElement.canPlayType cannot tell
   // whether Web Audio can play a file (notably ALAC and Musepack). DSD is left
@@ -182,6 +224,9 @@ class HtmlAudioBackend implements RendererAudioBackend {
       );
       return;
     }
+    // Pages served over plain HTTP are not told of device changes, and one
+    // can happen without leaving the window.
+    refreshMixRate();
     final player = _scheduled ??= ScheduledAudio(
       _formatContext!,
       _events.add,
@@ -267,6 +312,8 @@ class HtmlAudioBackend implements RendererAudioBackend {
     _playWhenReady = false;
     _discardSchedule();
     _retireLive();
+    _mediaDevices?.removeEventListener('devicechange', _onDeviceChange);
+    web.window.removeEventListener('focus', _onDeviceChange);
     _formatContext?.close();
     _formatContext = null;
     _events.close();

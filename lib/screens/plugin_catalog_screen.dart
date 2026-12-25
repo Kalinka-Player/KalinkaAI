@@ -6,7 +6,6 @@ import '../widgets/settings_navigation.dart';
 import '../widgets/keyboard/app_keyboard_navigation.dart';
 import '../providers/renderer_provider.dart';
 import '../providers/renderer_settings_route_provider.dart';
-import '../widgets/renderer_switcher.dart';
 import '../data_model/plugin_catalog.dart';
 import '../providers/connection_settings_provider.dart';
 import '../providers/modules_state_provider.dart';
@@ -112,15 +111,29 @@ class PluginCatalogScreenState extends ConsumerState<PluginCatalogScreen> {
       return;
     }
     if (destination == SettingsDestination.output) {
-      final active = ref.read(rendererListProvider).active;
-      if (active == null || !active.isConnected || !active.compatible) {
-        showRendererPicker(context, ref, openSettingsOnSelect: true);
+      final outputs = ref.read(rendererListProvider);
+      // Never another output in place of an active one that is away: its page
+      // says so, and lets another be picked.
+      final output =
+          outputs.active ??
+          outputs.renderers
+              .where((r) => r.isConnected && r.compatible)
+              .firstOrNull ??
+          outputs.renderers.firstOrNull;
+      if (output == null) {
+        ref
+            .read(toastProvider.notifier)
+            .show(
+              outputs.loaded
+                  ? 'No output is connected to your server.'
+                  : 'Still looking for outputs. Try again in a moment.',
+            );
       } else {
         ref
             .read(rendererSettingsRouteProvider.notifier)
             .open(
-              active.rendererId,
-              active.friendlyName,
+              output.rendererId,
+              output.friendlyName,
               fromSettings: true,
               searchResult: result,
             );

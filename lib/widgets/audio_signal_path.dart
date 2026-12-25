@@ -5,8 +5,9 @@ import '../theme/app_theme.dart';
 import '../utils/playback_utils.dart';
 
 /// One row of the path. [bitPerfect] marks a step 1:1 when it keeps every
-/// bit and Altered when it does not; null for the rows that are no step:
-/// the source, the decoded stream and the output.
+/// bit and Altered when it does not; null for the rows that say what the audio
+/// is at that point: the source, the decoded stream, what is sent to the output
+/// and the output.
 typedef SignalStage = ({
   String kind,
   String label,
@@ -14,6 +15,17 @@ typedef SignalStage = ({
   IconData icon,
   bool? bitPerfect,
 });
+
+/// Tells what the audio is from what is done to it: a state stands out, and
+/// the steps between two states are lighter.
+extension SignalStageStyle on SignalStage {
+  bool get isState => bitPerfect == null;
+  double get iconScale => isState ? 1 : .75;
+  FontWeight get labelWeight => isState ? FontWeight.w600 : FontWeight.w400;
+}
+
+/// Starts the kind of a step the server's audio conversion did.
+const conversionStagePrefix = 'conversion.';
 
 const speakerMappingStage = 'speaker_mapping';
 const speakerCrossoverStage = 'speaker_crossover';
@@ -41,9 +53,9 @@ String _channels(int n) => switch (n) {
   _ => '',
 };
 
-String _pcm(int hz, int bits, int channels) => _details([
+String _pcm(int hz, int bits, int channels, String format) => _details([
   if (hz > 0) '${_rate(hz, 1000)} kHz',
-  if (bits > 0) '$bits-bit',
+  if (bits > 0) bitDepthLabel(bits, format),
   _channels(channels),
 ]);
 
@@ -79,6 +91,7 @@ List<SignalStage> signalStages(
   DeviceVolume volume, {
   String? source,
   String? renderer,
+  bool inBrowser = false,
   bool bitPerfect = false,
 }) {
   if (state.currentTrack == null ||
@@ -88,7 +101,7 @@ List<SignalStage> signalStages(
   }
   final audio = state.audioInfo;
   final out = audio?.output;
-  final codec = audioFormatLabel(state.mimeType, audioCodec: state.audioCodec);
+  final (:codec, :quality) = originalFormat(state);
   final dsd = audio?.sampleFormat == 'DSD';
   final outputFormat = out?.sampleFormat ?? '';
   final native = outputFormat.startsWith('DSD_');
@@ -99,15 +112,32 @@ List<SignalStage> signalStages(
   final level = software && volume.maxVolume > 0
       ? '${volume.currentVolume} / ${volume.maxVolume}'
       : '';
+  // What the output gets: from the transcoder, whose steps end with it.
+  final sent = state.transcoded;
+  final decodedRate = audio?.sampleRate ?? 0;
+  // A browser playing a file itself does not state what it decodes.
+  final unstated =
+      audio != null && decodedRate == 0 && !codec.startsWith('DSD');
+  final sentRate =
+      sent?.sampleRate ?? (unstated ? originalRate(state) : decodedRate);
+  final sentPcm = sent != null || unstated || _isPcm(audio?.sampleFormat ?? '');
+  final converted = sent == null || steps == null
+      ? 0
+      : steps.lastIndexWhere((s) => s.kind == 'sent') + 1;
+  final ownSteps = steps?.skip(converted);
   // A step of any other kind may resample, and the renderer then says so.
   final stepsMayResample =
-      steps != null &&
-      steps.any((step) => !_rateKeepingSteps.contains(step.kind));
+      ownSteps?.any((step) => !_rateKeepingSteps.contains(step.kind)) ?? false;
   final decoded = audio == null
       ? ''
       : dsd
       ? _details([_dsdRate(audio.sampleRate), _channels(audio.channels)])
-      : _pcm(audio.sampleRate, audio.bitsPerSample, audio.channels);
+      : _pcm(
+          audio.sampleRate,
+          audio.bitsPerSample,
+          audio.channels,
+          audio.sampleFormat,
+        );
   final access = switch (out?.access) {
     DeviceAccess.exclusive => 'Exclusive access',
     DeviceAccess.shared => 'Shared access',
@@ -116,11 +146,11 @@ List<SignalStage> signalStages(
   final destination = _details([
     ?renderer,
     if (out != null && !native && !dop)
-      _pcm(out.sampleRate, out.bitsPerSample, out.channels),
+      _pcm(out.sampleRate, out.bitsPerSample, out.channels, outputFormat),
     access,
     if (bitPerfect) 'Bit-perfect',
   ]);
-  final origin = _details([?source, codec]);
+  final origin = _details([?source, streamAttribution(null, codec, quality)]);
   return [
     if (origin.isNotEmpty)
       (
@@ -139,9 +169,10 @@ List<SignalStage> signalStages(
         bitPerfect: null,
       ),
     if (steps != null)
-      for (final step in steps)
+      for (final (i, step) in steps.indexed)
         (
           kind: switch ((step.kind, step.name)) {
+            _ when i < converted => '$conversionStagePrefix${step.kind}',
             ('channels', '2.1 crossover') => speakerCrossoverStage,
             ('channels', 'Channel mapping') => speakerMappingStage,
             _ => step.kind,
@@ -161,6 +192,8 @@ List<SignalStage> signalStages(
             'preamp' => Icons.volume_up_outlined,
             'volume' => Icons.volume_down_outlined,
             'dither' => Icons.grain_rounded,
+            'encode' => Icons.compress_rounded,
+            'sent' => Icons.send_rounded,
             'channels' => Icons.call_split_rounded,
             'float' ||
             'integer' ||
@@ -168,10 +201,12 @@ List<SignalStage> signalStages(
             'repack' => Icons.swap_horiz,
             _ => Icons.tune,
           },
-          // The slider moves ahead of the restated path.
-          bitPerfect: step.kind == 'volume' && software
-              ? volume.currentVolume >= volume.maxVolume
-              : step.bitPerfect,
+          bitPerfect: switch (step.kind) {
+            // The slider moves ahead of the restated path.
+            'volume' when software => volume.currentVolume >= volume.maxVolume,
+            'sent' => null,
+            _ => step.bitPerfect,
+          },
         ),
     if (native)
       (
@@ -196,23 +231,28 @@ List<SignalStage> signalStages(
       (
         kind: 'dsd_to_pcm',
         label: 'DSD to PCM',
-        detail: _pcm(out.sampleRate, out.bitsPerSample, out.channels),
+        detail: _pcm(
+          out.sampleRate,
+          out.bitsPerSample,
+          out.channels,
+          outputFormat,
+        ),
         icon: Icons.tune,
         bitPerfect: false,
       ),
     if (!stepsMayResample &&
-        audio != null &&
-        _isPcm(audio.sampleFormat) &&
+        sentPcm &&
         out != null &&
         pcmOutput &&
-        audio.sampleRate > 0 &&
+        sentRate > 0 &&
         out.sampleRate > 0 &&
-        audio.sampleRate != out.sampleRate)
+        sentRate != out.sampleRate)
       (
         kind: 'sample_rate_change',
-        label: 'Sample rate change',
+        label: 'Resampling',
         detail:
-            '${_rate(audio.sampleRate, 1000)} → ${_rate(out.sampleRate, 1000)} kHz',
+            '${_rate(sentRate, 1000)} kHz to ${_rate(out.sampleRate, 1000)} kHz, '
+            'by the ${inBrowser ? 'browser' : 'output'}',
         icon: Icons.tune,
         bitPerfect: false,
       ),
@@ -258,10 +298,13 @@ class AudioSignalPath extends StatelessWidget {
                   width: 24,
                   child: Column(
                     children: [
-                      Icon(
-                        stages[i].icon,
-                        size: 19,
-                        color: KalinkaColors.textSecondary,
+                      SizedBox.square(
+                        dimension: 19,
+                        child: Icon(
+                          stages[i].icon,
+                          size: 19 * stages[i].iconScale,
+                          color: KalinkaColors.textSecondary,
+                        ),
                       ),
                       if (i + 1 < stages.length)
                         Expanded(
@@ -288,7 +331,9 @@ class AudioSignalPath extends StatelessWidget {
                             Flexible(
                               child: Text(
                                 stages[i].label,
-                                style: KalinkaTextStyles.trayRowLabel,
+                                style: KalinkaTextStyles.trayRowLabel.copyWith(
+                                  fontWeight: stages[i].labelWeight,
+                                ),
                               ),
                             ),
                             if (stages[i].bitPerfect case final kept?)

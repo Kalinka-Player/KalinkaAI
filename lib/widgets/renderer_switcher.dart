@@ -4,10 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../data_model/data_model.dart' show RendererInfo;
 import '../providers/connection_state_provider.dart';
 import '../providers/kalinka_player_api_provider.dart'
-    show
-        RendererSwitchException,
-        RendererUpgradeException,
-        kalinkaProxyProvider;
+    show RendererSwitchException, kalinkaProxyProvider;
 import '../providers/renderer_host_provider.dart' show rendererIdentityProvider;
 import '../providers/renderer_provider.dart';
 import '../providers/renderer_settings_route_provider.dart';
@@ -18,7 +15,6 @@ import '../utils/click_cursor.dart';
 import '../utils/renderer_fault_text.dart'
     show outputDeviceGoneText, rendererDisplayName;
 import 'kalinka_bottom_sheet.dart';
-import 'kalinka_dialog.dart' show showKalinkaDialog;
 import 'overlay_card.dart';
 import 'renderer_upgrade_dialog.dart';
 import 'sheet_anchor.dart';
@@ -249,7 +245,6 @@ Future<void> showRendererPicker(
   BuildContext context,
   WidgetRef ref, {
   bool configurable = true,
-  bool openSettingsOnSelect = false,
 }) async {
   final notifier = ref.read(rendererListProvider.notifier);
   final route = ref.read(rendererSettingsRouteProvider.notifier);
@@ -276,7 +271,7 @@ Future<void> showRendererPicker(
       route.open(
         rendererId,
         rendererName,
-        fromSettings: open?.fromSettings ?? openSettingsOnSelect,
+        fromSettings: open?.fromSettings ?? false,
       );
     }
   }
@@ -296,31 +291,11 @@ Future<void> showRendererPicker(
     case RendererPickerIntent.configure:
       await configure(choice.rendererId, choice.rendererName);
     case RendererPickerIntent.play:
-      final previous = route.current;
-      if (openSettingsOnSelect &&
-          previous?.rendererId != choice.rendererId &&
-          !await RendererSettingsScreen.mayLeave(previous)) {
-        return;
-      }
-      if (openSettingsOnSelect &&
-          (!context.mounted || previous != route.current)) {
-        return;
-      }
       try {
         await notifier.select(
           choice.rendererId,
           rendererName: choice.rendererName,
         );
-        if (openSettingsOnSelect &&
-            context.mounted &&
-            previous == route.current &&
-            previous?.rendererId != choice.rendererId) {
-          route.open(
-            choice.rendererId,
-            choice.rendererName,
-            fromSettings: previous?.fromSettings ?? true,
-          );
-        }
       } on RendererSwitchException catch (e) {
         // Only the current output has a gear, so a renderer that refuses to
         // become current would otherwise keep its settings out of reach.
@@ -338,25 +313,14 @@ Future<void> showRendererPicker(
         say('Couldn’t switch output', isError: true);
       }
     case RendererPickerIntent.upgrade:
-      if (!navigator.mounted) return;
-      final confirmed = await showKalinkaDialog<bool>(
-        context: navigator.context,
-        builder: (_) => RendererUpgradeDialog(
-          rendererName: choice.rendererName,
-          blocked: choice.blocked,
-        ),
+      await offerRendererUpgrade(
+        navigator,
+        proxy,
+        rendererId: choice.rendererId,
+        rendererName: choice.rendererName,
+        blocked: choice.blocked,
+        say: say,
       );
-      if (confirmed != true) return;
-      try {
-        await proxy.upgradeRenderer(choice.rendererId);
-        // It restarts and re-registers, and the renderer events bring the
-        // list back with the new version — nothing to poll for here.
-        say('${choice.rendererName} is upgrading and will reconnect');
-      } on RendererUpgradeException catch (e) {
-        say(e.message, isError: true);
-      } catch (_) {
-        say('Couldn’t start the upgrade', isError: true);
-      }
   }
 }
 
@@ -413,7 +377,7 @@ class RendererPickerContent extends ConsumerWidget {
                   if (active != null)
                     row(active)
                   else if (renderers.isEmpty)
-                    _EmptyNote(loading: state.loading)
+                    NoOutputsNote(loading: state.loading)
                   else
                     Padding(
                       padding: const EdgeInsets.symmetric(
@@ -505,10 +469,11 @@ class _PickerHeader extends StatelessWidget {
   }
 }
 
-class _EmptyNote extends StatelessWidget {
+/// Stands in for a list of outputs with none in it.
+class NoOutputsNote extends StatelessWidget {
   final bool loading;
 
-  const _EmptyNote({required this.loading});
+  const NoOutputsNote({super.key, required this.loading});
 
   @override
   Widget build(BuildContext context) {

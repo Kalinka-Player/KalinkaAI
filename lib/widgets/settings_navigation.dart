@@ -8,6 +8,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../data_model/settings_destination.dart';
 import '../providers/box_control_provider.dart';
 import '../providers/plugin_issues_provider.dart';
+import '../providers/renderer_host_provider.dart' show rendererNameProvider;
 import '../providers/renderer_provider.dart';
 import '../providers/server_info_provider.dart';
 import '../providers/settings_provider.dart';
@@ -672,9 +673,12 @@ class SettingsOverview extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final nav = SettingsNavigation.maybeOf(context)!;
-    final active = ref.watch(
-      rendererListProvider.select((s) => s.active?.friendlyName),
+    final activeId = ref.watch(
+      rendererListProvider.select((s) => s.active?.rendererId),
     );
+    final active = activeId == null
+        ? null
+        : ref.watch(rendererNameProvider(activeId));
     final scale = MediaQuery.textScalerOf(context).scale(16) / 16;
     final control = ref.watch(supervisorApiProvider) == null
         ? null

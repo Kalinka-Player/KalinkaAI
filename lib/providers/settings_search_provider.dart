@@ -429,7 +429,7 @@ void _plugins(SettingsIndex index, WidgetRef ref) {
 void _output(SettingsIndex index, RendererSettingsState state) {
   const output = SettingsDestination.output;
   if (!state.loaded) return;
-  if (state.expertFields.isNotEmpty) {
+  if (state.outputFields.isNotEmpty) {
     index.add(
       output,
       outputExpertPage.title,
@@ -449,9 +449,12 @@ void _output(SettingsIndex index, RendererSettingsState state) {
 
   index.add(
     output,
-    'Current renderer',
-    anchor: 'Current renderer',
-    aliases: groups.nameField == null ? '' : 'rename renderer name',
+    outputToEdit,
+    anchor: outputToEdit,
+    aliases: [
+      'current renderer',
+      if (groups.nameField != null) 'rename name',
+    ].join(' '),
   );
   group(
     'Device & speakers',
@@ -484,10 +487,36 @@ void _output(SettingsIndex index, RendererSettingsState state) {
       );
     }
   }
-  group('Sound processing', groups.processing, visible: state.hasRoomEq);
+  final conversion = state.conversion;
+  group(
+    'Sound processing',
+    groups.processing,
+    visible: state.hasRoomEq || conversion != null,
+  );
+  // Direct output disables the links to both pages. Show where to turn it off
+  // instead of bypassing that guard.
+  if (conversion != null) {
+    final page = audioConversionPage;
+    index.add(
+      output,
+      page.title,
+      aliases: 'transcoder transcoding resample direct output',
+      rendererPage: groups.direct ? null : page.id,
+      anchor: groups.direct ? 'Sound processing' : null,
+    );
+    if (!groups.direct) {
+      for (final field in conversion.fields) {
+        index.add(
+          output,
+          field.label,
+          parents: [page.title],
+          rendererPage: page.id,
+          anchor: field.path,
+        );
+      }
+    }
+  }
   if (state.hasRoomEq) {
-    // Direct output disables the Room EQ link. Show where to turn it off
-    // instead of bypassing that guard.
     if (groups.direct) {
       index.add(
         output,

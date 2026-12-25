@@ -1,4 +1,5 @@
-import '../data_model/presentation_schema.dart' show ConfigIssue, OptionSpec;
+import '../data_model/presentation_schema.dart'
+    show ConfigIssue, FieldSpec, OptionSpec;
 
 /// Live option lists for fields the backend has values to offer, by field path.
 ///
@@ -43,4 +44,13 @@ abstract interface class SettingsBinding implements EnumOptionSource {
   /// may answer after the page was read. What it finds arrives in a later
   /// binding; staged edits are left alone.
   Future<void> refreshOptions();
+}
+
+extension ActiveFields on SettingsBinding {
+  /// Whether [field] has an effect, going by staged edits too.
+  bool isActive(FieldSpec field) {
+    final when = field.activeWhen;
+    return when == null ||
+        when.values.contains(effectiveValue(when.path)?.toString());
+  }
 }

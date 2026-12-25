@@ -185,6 +185,7 @@ class _NowPlayingContentState extends ConsumerState<NowPlayingContent> {
           audioCodec: s.audioCodec,
           bitsPerSample: s.audioInfo?.bitsPerSample,
           sampleRate: s.audioInfo?.sampleRate,
+          format: playingFormat(s),
         ),
       ),
     );
@@ -219,11 +220,9 @@ class _NowPlayingContentState extends ConsumerState<NowPlayingContent> {
         ? urlResolver.abs(imageUrl)
         : null;
 
-    final mimeLabel = audioFormatLabel(
-      playbackState.mimeType,
-      audioCodec: playbackState.audioCodec,
+    final (codec: mimeLabel, quality: qualityLabel) = playingFormat(
+      playbackState,
     );
-    final qualityLabel = audioQualityLabel(playbackState.audioInfo);
 
     // Source display info for the attribution line.
     final sourceMap = ref.watch(sourceDisplayInfoProvider);

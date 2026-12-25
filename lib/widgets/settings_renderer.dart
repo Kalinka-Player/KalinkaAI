@@ -133,6 +133,7 @@ class SchemaFieldRenderer extends StatelessWidget {
     final label = field.label;
     final help = field.help;
     final isStaged = binding.isStaged(field.path);
+    final enabled = binding.isActive(field);
     final value = binding.effectiveValue(field.path) ?? field.defaultValue;
     final status = switch (statusField) {
       final status? => binding.effectiveValue(status.path)?.toString().trim(),
@@ -185,6 +186,7 @@ class SchemaFieldRenderer extends StatelessWidget {
         sublabel: help,
         helpDetails: field.helpDetails,
         isVertical: true,
+        splitColumns: scope.splitEditableRows,
         gutter: gutter,
         contentPadding: contentPadding,
         control: SettingsReadonlyCard(text: (value ?? '').toString()),
@@ -201,6 +203,7 @@ class SchemaFieldRenderer extends StatelessWidget {
           sublabel: help,
           helpDetails: field.helpDetails,
           isStaged: isStaged,
+          enabled: enabled,
           isVertical: true,
           splitColumns: scope.splitEditableRows,
           gutter: gutter,
@@ -260,6 +263,7 @@ class SchemaFieldRenderer extends StatelessWidget {
       helpDetails: field.helpDetails,
       status: status == null || status.isEmpty ? null : status,
       isStaged: isStaged,
+      enabled: enabled,
       isVertical: vertical || field.widget == WidgetKind.richText,
       splitColumns: split,
       gutter: gutter,

@@ -117,8 +117,8 @@ class _Stage extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final marker = Container(
-      width: _markerSize,
-      height: _markerSize,
+      width: _markerSize * stage.iconScale,
+      height: _markerSize * stage.iconScale,
       decoration: BoxDecoration(
         shape: BoxShape.circle,
         color: endpoint
@@ -130,11 +130,15 @@ class _Stage extends StatelessWidget {
       ),
       child: Icon(
         stage.icon,
-        size: 17,
+        size: 17 * stage.iconScale,
         color: endpoint
             ? KalinkaColors.accentBright
             : KalinkaColors.textPrimary,
       ),
+    );
+    final centredMarker = SizedBox.square(
+      dimension: _markerSize,
+      child: Center(child: marker),
     );
     final align = linear ? TextAlign.start : TextAlign.center;
     final label = Column(
@@ -151,7 +155,7 @@ class _Stage extends StatelessWidget {
               stage.label,
               style: KalinkaTextStyles.trayRowLabel.copyWith(
                 fontSize: 14,
-                fontWeight: FontWeight.w500,
+                fontWeight: stage.labelWeight,
               ),
               textAlign: align,
             ),
@@ -172,12 +176,12 @@ class _Stage extends StatelessWidget {
         ? Row(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              marker,
+              centredMarker,
               const SizedBox(width: 10),
               Expanded(child: label),
             ],
           )
-        : Column(children: [marker, const SizedBox(height: 7), label]);
+        : Column(children: [centredMarker, const SizedBox(height: 7), label]);
     return Semantics(
       container: true,
       sortKey: OrdinalSortKey(index.toDouble()),

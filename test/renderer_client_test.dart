@@ -6,12 +6,15 @@ import 'package:fake_async/fake_async.dart';
 import 'package:fixnum/fixnum.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:kalinka/generated/kalinka/audio/v1/audio.pb.dart'
+    show FrameRange;
 import 'package:kalinka/generated/kalinka/renderer/v1/renderer.pb.dart' as pb;
 import 'package:kalinka/providers/connection_settings_provider.dart';
 import 'package:kalinka/providers/connection_state_provider.dart';
 import 'package:kalinka/providers/renderer_host_provider.dart';
 import 'package:kalinka/providers/websocket_provider.dart'
     show rendererSocketRetryEpochProvider;
+import 'package:kalinka/renderer/former_dsd_settings.dart';
 import 'package:kalinka/renderer/renderer_backend.dart';
 import 'package:kalinka/renderer/renderer_connection.dart';
 import 'package:kalinka/renderer/renderer_engine.dart';
@@ -31,6 +34,16 @@ class FakeBackend implements RendererAudioBackend {
 
   @override
   List<PlayableContainer> formats = const [];
+
+  int? _mixRateHz;
+
+  @override
+  int? get mixRateHz => _mixRateHz;
+
+  set mixRateHz(int? rate) {
+    _mixRateHz = rate;
+    _events.add(const BackendMixRateChanged());
+  }
 
   @override
   int positionMs = 0;
@@ -142,6 +155,7 @@ const identity = RendererIdentity(
 );
 
 class Harness {
+  final Map<String, String> formerDsd;
   final backend = FakeBackend();
   late final engine = RendererEngine(backend);
   final sent = <pb.Envelope>[];
@@ -149,7 +163,7 @@ class Harness {
   late RendererConnection connection;
   int _inId = 0;
 
-  Harness() {
+  Harness({this.formerDsd = const {}}) {
     connection = _connect();
   }
 
@@ -158,6 +172,7 @@ class Harness {
     send: (frame) => sent.add(pb.Envelope.fromBuffer(frame)),
     engine: engine,
     identity: identity,
+    formerDsd: formerDsd,
   );
 
   void dropLink() => connection.disconnect();
@@ -260,6 +275,26 @@ void main() {
     expect(capabilities.dsd, isFalse);
     expect(capabilities.livePcm, 0);
     expect(capabilities.levels, isFalse);
+  });
+
+  test('the output rate is stated, shown and restated when it changes', () {
+    final h = Harness();
+    h.backend.mixRateHz = 48000;
+    expect(h.sent.where((e) => e.hasCapabilitiesChanged()), isEmpty);
+
+    h.welcome();
+    expect(h.last.capabilitiesChanged.capabilities.outputRatesHz, [48000]);
+    final before = h.sent.length;
+    h.backend.mixRateHz = 48000;
+    expect(h.sent, hasLength(before));
+    h.backend.mixRateHz = 44100;
+    expect(h.last.capabilitiesChanged.capabilities.outputRatesHz, [44100]);
+
+    h.deliver(pb.Envelope()..configRequest = pb.ConfigRequest());
+    final field = h.last.configSnapshot.sections.single.fields.single;
+    expect(field.path, 'output.sample_rate');
+    expect(field.value, '44.1 kHz, set by the system');
+    expect(field.readOnly, isTrue);
   });
 
   test('message ids are monotonic per connection', () {
@@ -389,13 +424,13 @@ void main() {
       ..openSession('s1');
     const url = 'http://media/album.flac';
     final first = Harness._source('first', url, 1700)
-      ..frameRange = pb.FrameRange(
+      ..frameRange = FrameRange(
         startFrame: Int64(4300000000),
         endFrame: Int64(4301000000),
         sampleRateHz: 192000,
       );
     final second = Harness._source('second', url, 125)
-      ..frameRange = pb.FrameRange(
+      ..frameRange = FrameRange(
         startFrame: Int64(4301000000),
         endFrame: Int64(4302000000),
         sampleRateHz: 192000,
@@ -804,6 +839,37 @@ void main() {
     final outcome = h.last.configResult.outcomes.single;
     expect(outcome.applied, isFalse);
     expect(outcome.path, 'output.device');
+  });
+
+  test('former DSD settings are handed to the server, not offered', () {
+    const chosen = {'output.dsd_filter': 'wide', 'output.dsd_gain_db': '6'};
+    final h = Harness(formerDsd: chosen)..welcome();
+    expect(h.engine.capabilities.hasDsdOutput(), isTrue);
+    expect(h.engine.capabilities.dsdOutput.ratesHz, isEmpty);
+
+    h.deliver(pb.Envelope()..configRequest = pb.ConfigRequest());
+    final fields = h.last.configSnapshot.sections.single.fields;
+    expect({for (final field in fields) field.path: field.value}, chosen);
+    expect(fields.every((field) => field.readOnly), isTrue);
+  });
+
+  test('former DSD settings are read as the browser saved them', () {
+    expect(
+      formerDsdSettings(
+        '{"output.dsd_pcm_rate":"4x","output.dsd_filter":"wide"}',
+      ),
+      {'output.dsd_pcm_rate': '4x', 'output.dsd_filter': 'wide'},
+    );
+    expect(
+      formerDsdSettings(
+        '{"output.dsd_pcm_rate":"2x","output.dsd_gain_db":"6"}',
+      ),
+      {'output.dsd_gain_db': '6'},
+      reason: '2x was the default, saved with every choice',
+    );
+    for (final unusable in [null, '', '[]', '{"output.dsd_filter":1}']) {
+      expect(formerDsdSettings(unusable), isEmpty);
+    }
   });
 
   test('goodbye replaced stops playback: another tab took over', () {

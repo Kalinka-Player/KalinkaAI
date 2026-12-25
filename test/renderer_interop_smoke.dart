@@ -25,6 +25,8 @@ class SilentBackend implements RendererAudioBackend {
   @override
   List<PlayableContainer> get formats => const [];
   @override
+  int? get mixRateHz => null;
+  @override
   Stream<BackendEvent> get events => _events.stream;
   @override
   int get positionMs => 0;

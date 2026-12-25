@@ -7,6 +7,7 @@ import 'dart:async';
 
 import 'package:fixnum/fixnum.dart';
 
+import '../generated/kalinka/audio/v1/audio.pb.dart' show AudioFormat;
 import '../generated/kalinka/renderer/v1/renderer.pb.dart' as pb;
 import 'renderer_backend.dart';
 
@@ -60,6 +61,10 @@ class RendererEngine {
     _backendSub = _backend.events.listen(_onBackendEvent);
   }
 
+  final _capabilitiesChanged = StreamController<void>.broadcast(sync: true);
+
+  Stream<void> get capabilitiesChanged => _capabilitiesChanged.stream;
+
   /// Targeted protocol messages without a per-connection message_id.
   Stream<RendererOutbound> get messages => _messages.stream;
 
@@ -73,6 +78,8 @@ class RendererEngine {
           frameRanges: format.frameRanges,
         ),
     ],
+    outputRatesHz: [?_backend.mixRateHz],
+    dsdOutput: pb.DsdOutput(),
   );
 
   /// For Hello: the session this renderer is running, if any.
@@ -84,6 +91,7 @@ class RendererEngine {
     _backendSub.cancel();
     _backend.dispose();
     _messages.close();
+    _capabilitiesChanged.close();
   }
 
   // ---------------------------------------------------------------- sessions
@@ -397,6 +405,10 @@ class RendererEngine {
   // ---------------------------------------------------------- backend events
 
   void _onBackendEvent(BackendEvent event) {
+    if (event is BackendMixRateChanged) {
+      _capabilitiesChanged.add(null);
+      return;
+    }
     if (event.generation != _activeGeneration) return;
     final token = _current?.sourceToken;
     switch (event) {
@@ -423,7 +435,7 @@ class RendererEngine {
       ):
         if (token == null || sampleRateHz <= 0) return;
         _deviceInfo = pb.DeviceInfo()
-          ..format = (pb.AudioFormat()
+          ..format = (AudioFormat()
             ..sampleRateHz = sampleRateHz
             ..channels = channels
             ..bitsPerSample = bitsPerSample
@@ -432,6 +444,8 @@ class RendererEngine {
           // other tab; nothing here is ever the card on its own.
           ..access = pb.DeviceAccess.DEVICE_ACCESS_SHARED;
         _restate(token);
+      case BackendMixRateChanged():
+        break;
       case BackendDuration(:final durationMs):
         if (token == null || durationMs < 0) return;
         _durationMs = durationMs;

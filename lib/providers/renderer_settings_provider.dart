@@ -86,6 +86,25 @@ class RendererSettingsState {
       values.containsKey('dsp.preamp') ||
       values.containsKey('dsp.preamp_db');
 
+  /// What the server converts for this output; null from a server that does
+  /// not convert.
+  SectionSpec? get conversion =>
+      sections.where((s) => s.id == _conversionId).firstOrNull;
+
+  /// What the chosen option of the field at [path] is called.
+  String? optionLabel(String path) => options[path]
+      ?.where((o) => o.value == values[path]?.toString())
+      .firstOrNull
+      ?.label;
+
+  /// [expertFields] of the output itself.
+  List<FieldSpec> get outputFields => [
+    for (final f in expertFields)
+      if (!f.path.startsWith('$_conversionId.')) f,
+  ];
+
+  static const _conversionId = 'core.transcoder';
+
   bool writable(String path) =>
       expertFields.any((field) => field.path == path && !field.readonly);
 

@@ -4,6 +4,10 @@ import 'plugin_catalog.dart';
 
 /// An Audio output subpage. The Streamer expert destination always edits the server.
 const outputExpertPage = (id: 'output-expert', title: 'All output settings');
+const audioConversionPage = (id: 'conversion', title: 'Audio conversion');
+
+/// What search and screen readers call the choice of output in Audio output.
+const outputToEdit = 'Output to edit';
 
 enum SettingsDestination {
   overview('Overview', Icons.grid_view_rounded, '', ''),

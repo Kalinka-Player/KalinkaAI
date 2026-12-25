@@ -46,14 +46,22 @@ List<StreamInfoField> streamInfoFields(
   if (track == null || (queueLength == 0 && !exclusive)) return const [];
 
   final audio = state.audioInfo;
-  final format = audioFormatLabel(state.mimeType, audioCodec: state.audioCodec);
+  String written(StreamFormat format) =>
+      streamAttribution(null, format.codec, format.quality);
+  final original = written(originalFormat(state));
+  final sent = state.transcoded == null ? '' : written(playingFormat(state));
   final output = audio?.output;
   final durationMs = (audio?.durationMs ?? 0) > 0
       ? audio!.durationMs
       : track.duration * 1000;
   final decoded = audio == null
       ? ''
-      : _stream(audio.bitsPerSample, audio.sampleRate, audio.channels);
+      : _stream(
+          audio.bitsPerSample,
+          audio.sampleRate,
+          audio.channels,
+          audio.sampleFormat,
+        );
 
   return [
     (label: 'Title', value: track.title),
@@ -68,13 +76,14 @@ List<StreamInfoField> streamInfoFields(
         label: 'Duration',
         value: formatClock(Duration(milliseconds: durationMs)),
       ),
-    if (format.isNotEmpty) (label: 'Format', value: format),
+    if (original.isNotEmpty) (label: 'Format', value: original),
+    if (sent.isNotEmpty) (label: 'Sent as', value: sent),
     if (decoded.isNotEmpty) (label: 'Decoded', value: decoded),
     if (output != null)
       (
         label: 'Output',
         value:
-            '${_stream(output.bitsPerSample, output.sampleRate, output.channels)}'
+            '${_stream(output.bitsPerSample, output.sampleRate, output.channels, output.sampleFormat)}'
             ' · ${output.access.name}',
       ),
     // The badge's absence is not knowing the samples were altered; only the
@@ -95,12 +104,17 @@ List<StreamInfoField> streamInfoFields(
 String _album(Album album) =>
     album.year != null ? '${album.title} · ${album.year}' : album.title;
 
-String _stream(int bitsPerSample, int sampleRate, int channels) {
+String _stream(
+  int bitsPerSample,
+  int sampleRate,
+  int channels,
+  String sampleFormat,
+) {
   final khz = sampleRate % 1000 == 0
       ? (sampleRate / 1000).toStringAsFixed(0)
       : (sampleRate / 1000).toStringAsFixed(1);
   return [
-    if (bitsPerSample > 0) '$bitsPerSample-bit',
+    if (bitsPerSample > 0) bitDepthLabel(bitsPerSample, sampleFormat),
     if (sampleRate > 0) '$khz kHz',
     if (channels > 0) '$channels ch',
   ].join(' · ');
@@ -154,6 +168,7 @@ class _StreamInfoDialogState extends ConsumerState<StreamInfoDialog> {
             renderer: ref.watch(
               rendererListProvider.select((s) => s.active?.friendlyName),
             ),
+            inBrowser: ref.watch(playsInBrowserProvider),
           );
     final readings = stages.isEmpty
         ? const <DspReading>[]
