@@ -60,6 +60,26 @@ content pane. A wide window can keep Now Playing or Queue on the right.
 - The [output picker](../lib/widgets/renderer_switcher.dart) separates playback, configuration
   and upgrades. Opening another renderer's settings must leave the playing renderer unchanged.
 
+## Release announcements
+
+[AnnouncementBanner](../lib/widgets/announcement_banner.dart) shows Home what an installed release
+needs the listener to know. Its words come from a `> [!IMPORTANT]` callout in that release's notes,
+through the server's `GET /server/release_notes` (API 0.32), so a new one needs no app change. See
+[how to write one](https://github.com/Kalinka-Player/KalinkaPlayer/blob/main/RELEASING.md#announce-something-in-the-app).
+
+- [announcementProvider](../lib/providers/announcement_provider.dart) picks the earliest installed
+  release not closed on this device. Following the link closes it too; the text stays in Settings ›
+  General › Release notes. A device counts what a streamer has installed when the two first meet as
+  seen, and the app's own releases only when it is new itself.
+- A link opens an `https` page or `kalinka:settings/<page>[/<module>]`, where `<page>` is a
+  [SettingsDestination](../lib/data_model/settings_destination.dart) other than `output`. Renaming a
+  destination breaks links in published notes. Anything else, or a page this streamer does not have,
+  opens the release notes on the release announced.
+- Close the banner only once its link has opened, so a failure leaves it to try again.
+- Hide it on the demo server and while disconnected.
+
+Run `flutter test test/announcement_test.dart test/release_notes_test.dart`.
+
 ## Search and filters
 
 [ResultsView](../lib/widgets/search/results_view.dart) combines **Name matches** and

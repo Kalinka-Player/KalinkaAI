@@ -7,6 +7,15 @@ bool isNewerVersion(String latest, String current) {
   return a != null && b != null && a.compareTo(b) > 0;
 }
 
+/// Whether [current] is [release] or a later one; false when either cannot be
+/// read. [current] may be a package's own version, where a development build
+/// is `0.23.2~dev3`.
+bool hasReachedVersion(String current, String release) {
+  final a = _Pep440.parse(current.replaceAll('~', '.'));
+  final b = _Pep440.parse(release);
+  return a != null && b != null && a.compareTo(b) >= 0;
+}
+
 // packaging.version's VERSION_PATTERN, matched against a lower-cased string.
 final _pattern = RegExp(
   r'^v?(?:(\d+)!)?(\d+(?:\.\d+)*)'

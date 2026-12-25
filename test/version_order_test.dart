@@ -62,4 +62,23 @@ void main() {
       expect(isNewerVersion(latest, current), newer);
     });
   }
+
+  test('a release has been reached by itself and what came after', () {
+    for (final (current, release, reached) in [
+      ('0.23.1', '0.23.1', true),
+      ('0.23.2', '0.23.1', true),
+      ('0.23.0', '0.23.1', false),
+      ('0.23.2~dev3+g1a2b3c4', '0.23.1', true),
+      ('0.23.2~dev3+g1a2b3c4', '0.23.2', false),
+      ('5.28.1.dev4+gabc', '5.28.0', true),
+      ('', '0.23.1', false),
+      ('unknown', '0.23.1', false),
+    ]) {
+      expect(
+        hasReachedVersion(current, release),
+        reached,
+        reason: '$current, $release',
+      );
+    }
+  });
 }

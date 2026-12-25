@@ -790,6 +790,9 @@ class _MusicPlayerScreenState extends ConsumerState<MusicPlayerScreen>
         initial: SettingsDestination.sources,
       ),
     );
+    ref.listen(settingsPageRequestProvider, (_, page) {
+      if (page != null) _openPlugins(initial: page.section, result: page);
+    });
     final customise = _buildCustomiseHome();
     // Arm the failure recorder from app start. Left to the queue rows that
     // read it, it would miss an error that lands while the queue isn't built

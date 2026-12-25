@@ -4,16 +4,16 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter/rendering.dart';
 
 import '../theme/app_theme.dart';
+import 'accent_pulse.dart';
 import 'kalinka_button.dart';
 import 'keyboard/keyboard_activation.dart';
 
 /// How far the cutout sits outside its target.
 const double _kHoleInset = 6;
 const double _kRingGrowth = 22;
-const double _kGlowBlur = 10;
 
 /// How far past the target the pulse reaches, glow included.
-const double _kPulseReach = _kHoleInset + _kRingGrowth + _kGlowBlur;
+const double _kPulseReach = _kHoleInset + _kRingGrowth + kAccentPulseBlur;
 
 const double _kCardMaxWidth = 420;
 
@@ -521,33 +521,13 @@ class _SpotlightPainter extends CustomPainter {
     );
     canvas.drawPath(outside, scrimPaint);
 
-    final beat = Curves.easeOut.transform(pulse.value);
-    final fade = 1 - beat;
-    canvas.save();
     // Glow and ring stay on the scrim so the control itself is never tinted.
-    canvas.clipPath(outside);
-    canvas.drawRRect(
-      hole,
-      Paint()
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = 8
-        ..maskFilter = const MaskFilter.blur(BlurStyle.normal, _kGlowBlur)
-        ..color = KalinkaColors.accent.withValues(alpha: 0.25 + 0.5 * fade),
-    );
-    canvas.drawRRect(
-      hole.inflate(_kRingGrowth * beat),
-      Paint()
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = 2
-        ..color = KalinkaColors.accent.withValues(alpha: 0.8 * fade * fade),
-    );
-    canvas.restore();
-    canvas.drawRRect(
-      hole,
-      Paint()
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = 1.5
-        ..color = KalinkaColors.accent.withValues(alpha: 0.55 + 0.45 * fade),
+    paintAccentPulse(
+      canvas,
+      edge: hole,
+      outside: outside,
+      progress: pulse.value,
+      growth: _kRingGrowth,
     );
   }
 

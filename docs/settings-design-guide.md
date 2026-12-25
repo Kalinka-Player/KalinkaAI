@@ -123,6 +123,9 @@ sections. Give each control one owner so plugin enable switches and status views
   with no results.
 - **Diagnostics.** The [log dialog](../lib/widgets/log_export_dialog.dart) selects the time range
   and offers local renderer logs when supported. Closing the dialog must leave a running export intact.
+- **Release notes.** The [dialog](../lib/widgets/release_notes_dialog.dart) under Software updates shows the
+  streamer's own copy of the latest notes, so it works offline and on the built-in display. Hide the row
+  when the server has none. Show links as plain text on the built-in display, which has no browser.
 - **Reporting.** On phones, show the [report form](../lib/widgets/problem_report_form.dart)
   and review in the main pane. Use one text field and put category and time under Report
   details. Back from review restores the draft. A report from an error returns to its caller.
@@ -145,7 +148,7 @@ Run the relevant group from the repository root.
 flutter test test/plugin_catalog_ui_test.dart test/settings_top_bar_test.dart test/settings_index_test.dart
 flutter test test/settings_interaction_test.dart test/settings_keyboard_test.dart test/settings_secret_test.dart
 flutter test test/renderer_settings_test.dart test/room_eq_test.dart test/expert_settings_screen_test.dart
-flutter test test/network_settings_test.dart test/drives_and_shares_screen_test.dart test/log_export_screen_test.dart test/receiver_controls_test.dart
+flutter test test/network_settings_test.dart test/drives_and_shares_screen_test.dart test/log_export_screen_test.dart test/release_notes_test.dart test/receiver_controls_test.dart
 flutter test test/problem_report_test.dart test/playback_error_dismiss_test.dart test/playback_failure_provider_test.dart test/shell_navigation_test.dart
 flutter test --platform chrome test/problem_report_test.dart
 ```

@@ -182,6 +182,18 @@ class ServerStorageKey {
   /// The Wi-Fi region the user chose in this streamer's network setup.
   String get wifiCountry => 'Kalinka.wifiCountry:$scope';
 
+  /// The last release of [component] whose announcement was closed here.
+  String announcementSeen(String component) =>
+      'Kalinka.announcementSeen:$scope $component';
+
+  /// Set when this device first meets the server, until what is installed
+  /// there has been counted as seen.
+  String get announcementsJoined => 'Kalinka.announcementsJoined:$scope';
+
+  /// As [announcementsJoined], for the app itself: set with the first server
+  /// this device ever meets.
+  static const appAnnouncementsJoined = 'Kalinka.announcementsJoined.app';
+
   /// [pageId]'s entry in [folderPaths].
   String folderPath(String pageId) => '$scope $pageId';
 
@@ -349,6 +361,15 @@ final rememberServerIdentityProvider = Provider<void>((ref) {
       if (id == null) {
         store.unidentifiedAt(settings.address);
       } else {
+        final prefs = ref.read(sharedPrefsProvider);
+        if (!store.hasMetAny) {
+          prefs.setBool(ServerStorageKey.appAnnouncementsJoined, true).ignore();
+        }
+        if (!store.hasMet(id)) {
+          prefs
+              .setBool(ServerStorageKey.ofServer(id).announcementsJoined, true)
+              .ignore();
+        }
         store.confirmedAt(id, settings.address);
       }
     }

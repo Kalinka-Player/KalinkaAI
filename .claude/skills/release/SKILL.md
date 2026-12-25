@@ -32,6 +32,8 @@ GitHub Releases — nothing is built locally.
      curated and user-facing, summarizing `git log <prev-tag>..HEAD --oneline`).
      The pipeline pulls this section into the GitHub Release body; without it
      the body is footer + auto-notes only.
+   - If users must act on the release, put one `> [!IMPORTANT]` callout in that
+     section. The app shows it as a banner on Home. Most releases need none.
    - Create `fastlane/metadata/android/en-US/changelogs/<build>.txt` (plain
      build number, e.g. `10.txt`). Short, bulleted, user-facing.
 

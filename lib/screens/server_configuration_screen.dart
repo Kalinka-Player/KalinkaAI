@@ -8,6 +8,7 @@ import '../data_model/configuration_sections.dart';
 import '../data_model/presentation_schema.dart';
 import '../providers/app_update_provider.dart';
 import '../providers/connection_settings_provider.dart';
+import '../providers/release_notes_provider.dart';
 import '../providers/server_info_provider.dart';
 import '../providers/server_update_provider.dart';
 import '../providers/settings_provider.dart';
@@ -22,6 +23,7 @@ import '../widgets/kalinka_dialog.dart';
 import '../widgets/log_export_dialog.dart';
 import '../widgets/problem_report_form.dart';
 import '../widgets/kalinka_bottom_sheet.dart';
+import '../widgets/release_notes_dialog.dart';
 import '../widgets/server_update_banner.dart';
 import '../widgets/software_update_row.dart';
 import '../widgets/settings_controls/settings_action_row.dart';
@@ -61,6 +63,8 @@ class ServerSettingsBody extends ConsumerWidget {
     final general = section == SettingsDestination.server;
     final app = general ? ref.watch(appUpdateProvider).value : null;
     final update = general ? ref.watch(serverUpdateProvider).value : null;
+    final hasNotes =
+        general && ref.watch(releaseNotesProvider).value?.isNotEmpty == true;
     final showUpdate =
         update != null && (!update.updateAvailable || update.upgradeSupported);
     if (section == SettingsDestination.drives && group.isEmpty) {
@@ -206,7 +210,10 @@ class ServerSettingsBody extends ConsumerWidget {
                 showServerUpdate: false,
               ),
           if (general &&
-              (app != null || sections.updates.isNotEmpty || showUpdate)) ...[
+              (app != null ||
+                  sections.updates.isNotEmpty ||
+                  showUpdate ||
+                  hasNotes)) ...[
             heading(
               'Software updates',
               updateAvailable:
@@ -217,6 +224,16 @@ class ServerSettingsBody extends ConsumerWidget {
               children: [
                 if (app != null) SoftwareUpdateRow.app(app, ref),
                 if (showUpdate) const ServerUpdateBanner(embedded: true),
+                if (hasNotes)
+                  SettingsActionRow(
+                    label: 'Release notes',
+                    sublabel: 'What changed in the latest releases.',
+                    trailing: null,
+                    onTap: () => showKalinkaDialog<void>(
+                      context: context,
+                      builder: (_) => const ReleaseNotesDialog(),
+                    ),
+                  ),
                 for (final field in sections.updates)
                   _AutomaticUpdates(field: field),
               ],

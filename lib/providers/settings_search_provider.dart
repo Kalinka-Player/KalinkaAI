@@ -19,6 +19,7 @@ import 'modules_state_provider.dart';
 import 'network_setup_api.dart';
 import 'plugin_catalog_provider.dart';
 import 'plugin_state.dart';
+import 'release_notes_provider.dart';
 import 'renderer_dashboard_sections.dart';
 import 'renderer_provider.dart';
 import 'renderer_settings_provider.dart';
@@ -318,16 +319,25 @@ void _streamer(
   }
   final update = ref.watch(serverUpdateProvider).value;
   final app = ref.watch(appUpdateProvider).value;
+  final hasNotes = ref.watch(releaseNotesProvider).value?.isNotEmpty == true;
   if (app != null ||
       sections.updates.isNotEmpty ||
+      hasNotes ||
       (update != null &&
           (!update.updateAvailable || update.upgradeSupported))) {
-    heading('Software updates', aliases: 'version release notes install');
+    heading('Software updates', aliases: 'version install');
     if (app != null) {
       row(app.title, 'Software updates', aliases: app.action);
     }
     if (update?.canUpgrade == true) {
       row('Streamer software', 'Software updates', aliases: 'review update');
+    }
+    if (hasNotes) {
+      row(
+        'Release notes',
+        'Software updates',
+        aliases: 'whats new changelog version',
+      );
     }
     if (sections.updates.isNotEmpty) {
       row('Automatic updates', 'Software updates');
