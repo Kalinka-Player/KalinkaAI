@@ -22,22 +22,39 @@ import wave
 
 # Longer than the worker's first read, which would tell it the length.
 STREAM_FRAMES = 300001
+# A minute at 176400 bytes a second, of which 30 seconds are read ahead.
+AHEAD_FRAMES = 60 * 88200
+AHEAD_BYTES = 30 * 176400
 
 
 def wav(frames):
     output = io.BytesIO()
     with wave.open(output, "wb") as track:
         track.setparams((1, 2, 88200, 0, "NONE", ""))
-        track.writeframes(b"".join(struct.pack("<H", i % 65536) for i in range(frames)))
+        ramp = struct.pack("<65536H", *range(65536))
+        track.writeframes((ramp * (frames // 65536 + 1))[: frames * 2])
     return output.getvalue()
 
 
-def endless_wav():
+def endless_wav(frames):
     """A WAV written as it is sent: neither its header nor the response says
     how long it is."""
-    data = bytearray(wav(STREAM_FRAMES))
+    data = bytearray(wav(frames))
     data[4:8] = data[40:44] = b"\xff" * 4
     return bytes(data)
+
+
+class FlakyFile:
+    """Fails the first read past the start of a file, and every read once cut off."""
+
+    def __init__(self):
+        self.sent = self.refused = 0
+        self.cut_off = False
+
+    def refuses(self, first):
+        refused = self.cut_off or (first > 0 and not self.refused)
+        self.refused += refused
+        return refused
 
 
 # Observe real Web Audio starts without changing their timing. An ended-event
@@ -54,7 +71,22 @@ HTMLMediaElement.prototype.play = function() {
 // The output clock should start with a reserve even on a cold worker.
 const post = Worker.prototype.postMessage;
 let firstDisc;
+// The playing track has the network to itself until it has read ahead.
+const opened = [], readAhead = new Set();
 Worker.prototype.postMessage = function(data, ...rest) {
+  if (data?.type === 'open') {
+    opened.push(this);
+    this.addEventListener('message', ({data}) => {
+      if (data.filled || data.last || data.live) readAhead.add(this);
+    });
+  }
+  if (data?.type === 'readAhead') {
+    const playing = opened[opened.indexOf(this) - 1];
+    // The app hears of the same message before the listener above does.
+    setTimeout(() => {
+      if (playing && !readAhead.has(playing)) error = 'a queued track read ahead first';
+    });
+  }
   if (data?.type === 'open' && data.start === 137) firstDisc = this;
   if (this === firstDisc && data === 'next') {
     firstDisc = null;
@@ -130,9 +162,38 @@ function decode([path, expected]) {
     worker.postMessage({type:'open', uri:url.href, format:path.endsWith('.flac') ? 'audio/flac' : ''});
   });
 }
+// Playback has to survive a failed read and then 25 seconds without a server.
+async function checkReadAhead(path) {
+  const worker = new Worker('/cue/worker.js');
+  const ask = message => new Promise((resolve, reject) => {
+    const late = setTimeout(() => reject(path + ' ran out of audio'), 5000);
+    worker.onmessage = ({data}) => {
+      clearTimeout(late);
+      data.error ? reject(path + ' ' + data.error) : resolve(data.planes?.[0]);
+    };
+    worker.postMessage(message);
+  });
+  const server = async action => (await fetch(path + '/' + action)).json();
+  let at = 0;
+  const check = samples => {
+    for (const sample of samples)
+      if (sample !== (at++ << 16 >> 16) / 32768) throw path + ' wrong sample at ' + at;
+  };
+  check(await ask({type:'open', uri:new URL(path, location).href, format:'audio/wav'}));
+  for (let i = 0; i < 7; ++i) check(await ask({type:'next'}));
+  if ((await server('status')).sent > 512 * 1024) throw path + ' read ahead unasked';
+  await ask({type:'readAhead'});
+  const {sent, refused} = await server('cut-off');
+  if (refused !== 1 || sent < AHEAD_BYTES || sent > AHEAD_BYTES + 1024 * 1024)
+    throw path + ' read ' + sent + ' bytes ahead';
+  while (at < 27 * 88200) check(await ask({type:'next'}));
+  if ((await server('status')).refused > 5) throw path + ' kept asking the server';
+  worker.terminate();
+}
 async function report(failure) {
   if (!failure) {
     try {
+      await checkReadAhead('/ahead.wav');
       for (const file of Object.entries(FIXTURES)) await decode(file);
     } catch (e) { failure = String(e); }
   }
@@ -167,8 +228,10 @@ def run(tmp, player):
     files = {
         "/app.js": app.read_bytes(),
         "/disc.wav": wav(160000),
-        "/stream.wav": endless_wav(),
+        "/stream.wav": endless_wav(STREAM_FRAMES),
+        "/ahead.wav": wav(AHEAD_FRAMES),
     }
+    flaky = FlakyFile()
     files["/content/live"] = files["/disc.wav"]
     if player:
         folder = player / "packages/kalinka-renderer/tests/data"
@@ -188,9 +251,9 @@ def run(tmp, player):
             path = f"/server/tones/{name}.flac"
             files[path] = (tones / f"{name}.flac").read_bytes()
             fixtures[path] = 144000
-    files["/"] = PAGE.replace(b"FIXTURES", json.dumps(fixtures).encode()).replace(
-        b"STREAM_FRAMES", str(STREAM_FRAMES).encode()
-    )
+    page = PAGE.replace(b"FIXTURES", json.dumps(fixtures).encode())
+    page = page.replace(b"STREAM_FRAMES", str(STREAM_FRAMES).encode())
+    files["/"] = page.replace(b"AHEAD_BYTES", str(AHEAD_BYTES).encode())
     for subdir in ("cue", "audio"):
         for file in Path("web", subdir).glob("*.*"):
             files["/" + file.relative_to("web").as_posix()] = file.read_bytes()
@@ -205,15 +268,21 @@ def run(tmp, player):
             self.end_headers()
 
         def do_GET(self):
-            data = files.get(self.path)
+            if self.path.startswith("/ahead.wav/"):
+                flaky.cut_off |= self.path.endswith("/cut-off")
+                data = json.dumps(vars(flaky)).encode()
+            else:
+                data = files.get(self.path)
             if data is None:
                 return self.send_error(404)
             endless = self.path.startswith("/stream.")
             asked = "" if endless else self.headers.get("Range", "")
             part = re.fullmatch(r"bytes=(\d+)-(\d+)", asked)
+            first, last = map(int, part.groups()) if part else (0, 0)
+            if self.path == "/ahead.wav" and flaky.refuses(first):
+                return self.send_error(503)
             self.send_response(206 if part else 200)
             if part:
-                first, last = map(int, part.groups())
                 # A storage backend can provide less than the requested window.
                 if self.path == "/disc.wav":
                     last = min(last, first + 65535)
@@ -229,6 +298,8 @@ def run(tmp, player):
                 self.send_header("Content-Length", str(len(data)))
             self.end_headers()
             self.wfile.write(data)
+            if self.path == "/ahead.wav":
+                flaky.sent += len(data)
 
         def do_POST(self):
             result = self.rfile.read(int(self.headers["Content-Length"])).decode()
@@ -252,12 +323,12 @@ def run(tmp, player):
             ],
         ) as browser:
             try:
-                result = results.get(timeout=20)
+                result = results.get(timeout=40)
                 if result != "ok":
                     raise AssertionError(result)
                 print(
-                    "Contiguous files and streams of unknown length, live routing "
-                    f"and {len(fixtures)} codec fixtures passed"
+                    "Contiguous files and streams of unknown length, live routing, "
+                    f"read-ahead and {len(fixtures)} codec fixtures passed"
                 )
             finally:
                 # Let Chromium flush its temporary profile before cleanup.

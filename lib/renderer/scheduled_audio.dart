@@ -22,6 +22,7 @@ extension type _Chunk(JSObject _) implements JSObject {
   external String? get live;
   external String? get error;
   external bool? get network;
+  external bool? get filled;
 }
 
 class ScheduledAudio {
@@ -145,6 +146,9 @@ class ScheduledAudio {
       }
       return;
     }
+    // On a slow network a queued track would hold up the playing one.
+    _current?.readAhead();
+    if (_current?.hasReadAhead ?? false) _next?.readAhead();
     try {
       if (active && track.rate != 0 && !track.reportedFormat) {
         // Give the decoder one block of reserve before starting a new
@@ -296,6 +300,7 @@ class _Track {
   int rate = 0, frames = 0, offset = 0, until = 0;
   bool complete = false, disposed = false, requested = false;
   bool reportedFormat = false, reportedEnd = false, whole = false;
+  bool _readsAhead = false, _filled = false;
   int reportedFrames = 0;
   String? liveUri;
   String? failure;
@@ -326,6 +331,11 @@ class _Track {
       decoder.onmessage = ((web.MessageEvent event) {
         if (disposed) return;
         final chunk = _Chunk(event.data as JSObject);
+        if (chunk.filled == true) {
+          _filled = true;
+          ready();
+          return;
+        }
         requested = false;
         try {
           if (chunk.live != null) {
@@ -407,6 +417,16 @@ class _Track {
     if (requested || worker == null) return;
     requested = true;
     worker!.postMessage('next'.toJS);
+  }
+
+  /// Whether the worker holds all it is meant to, or needs no more.
+  bool get hasReadAhead => _filled || complete;
+
+  /// Has the worker download ahead of what [pull] asks it to decode.
+  void readAhead() {
+    if (_readsAhead || worker == null) return;
+    _readsAhead = true;
+    worker!.postMessage({'type': 'readAhead'}.jsify());
   }
 
   void dispose() {

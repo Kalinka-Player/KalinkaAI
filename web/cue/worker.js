@@ -1,11 +1,21 @@
-// Each worker owns one file. Both decoders use the same bounded byte window
-// and return one planar Web Audio block per request.
+// Each worker owns one file. Both decoders read it through the same bounded
+// run of pieces and return one planar Web Audio block per request.
 class NetworkError extends Error {}
 class LiveStream extends Error {}
 
 const chunkBytes = 512 * 1024;
-let url, size = Infinity, cache, cacheStart = 0;
+const aheadSeconds = 30, maxAheadBytes = 32 * 1024 * 1024;
+const patienceMs = 15000, retryMs = 1000;
+let url, size = Infinity, checkedLive;
+// Consecutive pieces of the file: the one being decoded, the one before it for
+// a decoder that steps back, and those read ahead.
+let pieces = [], readAt = 0, aheadBytes = 0;
+// At most one request runs at a time. A decoder waiting for data goes first.
+let fetching, controller, waiting = false, retry, lost;
+// Set by the page, which has the playing track read ahead before a queued one.
+let mayReadAhead = false, filled = false;
 let decoder, remaining, position, channels, blockFrames, sampleRate, frames, offset;
+let fileFrames;
 let failure, sequential, sequentialAt = 0, leftover;
 
 function isLive(headers) {
@@ -64,23 +74,21 @@ async function readSequential(at, signal) {
       sequentialAt += n;
       leftover = leftover.subarray(n);
     }
-    cache = buffer.subarray(0, count);
+    return buffer.subarray(0, count);
   } finally {
     signal.removeEventListener('abort', abort);
   }
 }
 
-async function fetchWindow(at) {
+async function fetchWindow(at, controller) {
   const last = Math.min(at + chunkBytes, size) - 1;
-  const controller = new AbortController();
   const {signal} = controller;
-  const timeout = setTimeout(() => controller.abort(), 15000);
-  cacheStart = at;
   try {
-    if (!cache && url.pathname.startsWith('/content/')) {
+    if (!checkedLive && url.pathname.startsWith('/content/')) {
       // GET would consume the first bytes of a single-use Kalinka live stream.
       const head = await request({method: 'HEAD', signal});
       if (isLive(head.headers)) throw new LiveStream();
+      checkedLive = true;
     }
     if (sequential) return await readSequential(at, signal);
     let response = await request({
@@ -106,14 +114,76 @@ async function fetchWindow(at) {
         (Number.isFinite(size) && Number(range[3]) !== size))
       throw new Error('Invalid byte range (HTTP ' + response.status + ')');
     size = Number(range[3]);
-    cache = new Uint8Array(await response.arrayBuffer());
-    if (cache.length !== Number(range[2]) - at + 1) throw new Error('Short audio file read');
+    const data = new Uint8Array(await response.arrayBuffer());
+    if (data.length !== Number(range[2]) - at + 1) throw new Error('Short audio file read');
+    return data;
   } catch (error) {
     controller.abort();
     if (error instanceof LiveStream) throw error;
     throw new NetworkError(String(error));
+  }
+}
+
+function fetchPiece(at) {
+  const own = controller = new AbortController();
+  // An open response cannot be resumed, so it is only given up on once a
+  // decoder waits for it. A range can simply be asked for again.
+  const timeout = sequential ? undefined : setTimeout(() => own.abort(), patienceMs);
+  return fetching = fetchWindow(at, own).then(data => {
+    if (data.length) pieces.push({at, data});
+  }).catch(error => {
+    if (sequential) lost = error;
+    throw error;
+  }).finally(() => {
+    clearTimeout(timeout);
+    fetching = null;
+  });
+}
+
+function heldTo() {
+  const last = pieces.at(-1);
+  return last ? last.at + last.data.length : readAt;
+}
+
+function readAhead() {
+  if (!mayReadAhead || !aheadBytes || fetching || waiting || retry || lost) return;
+  const at = heldTo();
+  if (at >= size || at - readAt >= aheadBytes) {
+    if (!filled) postMessage({filled: true});
+    filled = true;
+    return;
+  }
+  // What is held plays on meanwhile, so a failure here only delays the next try.
+  fetchPiece(at).then(readAhead, () => {
+    retry = setTimeout(() => {
+      retry = null;
+      readAhead();
+    }, retryMs);
+  });
+}
+
+async function waitFor(request) {
+  const timeout = setTimeout(() => controller.abort(), patienceMs);
+  try {
+    await request;
   } finally {
     clearTimeout(timeout);
+  }
+}
+
+async function pieceAt(at) {
+  const held = () => pieces.find(piece => at >= piece.at && at < piece.at + piece.data.length);
+  waiting = true;
+  try {
+    if (!held() && fetching) await waitFor(fetching).catch(() => {});
+    if (!held() && at < size) {
+      if (lost) throw lost;
+      if (at !== heldTo()) pieces = [];
+      await waitFor(fetchPiece(at));
+    }
+    return held();
+  } finally {
+    waiting = false;
   }
 }
 
@@ -122,14 +192,16 @@ async function readRange(at, dest) {
   let count = 0;
   try {
     while (count < dest.length && at < size) {
-      if (at < cacheStart || at >= cacheStart + cache.length) await fetchWindow(at);
-      if (at >= size) break;
-      const index = at - cacheStart;
-      const bytes = Math.min(cache.length - index, dest.length - count);
-      dest.set(cache.subarray(index, index + bytes), count);
-      count += bytes;
-      at += bytes;
+      const piece = await pieceAt(at);
+      if (!piece) break;
+      const part = piece.data.subarray(at - piece.at).subarray(0, dest.length - count);
+      dest.set(part, count);
+      count += part.length;
+      at += part.length;
     }
+    readAt = at;
+    while (pieces.length > 2 && pieces[2].at <= at) pieces.shift();
+    readAhead();
     return count;
   } catch (error) {
     failure = error;
@@ -147,7 +219,7 @@ async function decode(name, ...args) {
 async function openTrack({uri, format, rate, start, end, offsetMs = 0}) {
   if (!Number.isSafeInteger(offsetMs) || offsetMs < 0) throw new Error('Invalid playback offset');
   url = new URL(uri);
-  await fetchWindow(0);
+  await pieceAt(0);
   const disc = format === 'audio/flac' || format === 'audio/wav';
   if (disc) {
     // A stream encoded as it is sent has no length, and is read to its end.
@@ -159,7 +231,7 @@ async function openTrack({uri, format, rate, start, end, offsetMs = 0}) {
     if (channels !== 1 && channels !== 2) throw new Error('Cannot open the audio file');
     sampleRate = decoder._cue_rate();
     // A WAV header written before the end is known only holds a placeholder.
-    const total = known || format === 'audio/flac' ? decoder._cue_length() : 0;
+    const total = fileFrames = known || format === 'audio/flac' ? decoder._cue_length() : 0;
     if (end == null && start == null) {
       // FLAC permits a zero STREAMINFO sample count. Decode an ordinary
       // file to EOF, but never use a missing count to relax a disc boundary.
@@ -183,15 +255,25 @@ async function openTrack({uri, format, rate, start, end, offsetMs = 0}) {
     decoder = await createFileDecoder({
       readRange, locateFile: name => new URL('../audio/' + name, location.href).href,
     });
+    const magic = pieces[0]?.data ?? [];
     const mpc = format === 'audio/x-musepack' || /\.mpc$/i.test(url.pathname) ||
-      (cache[0] === 77 && cache[1] === 80 && [43, 67].includes(cache[2]));
+      (magic[0] === 77 && magic[1] === 80 && [43, 67].includes(magic[2]));
     channels = await decode('audio_open', Number.isFinite(size) ? size : -1, mpc, offsetMs);
     if (channels !== 1 && channels !== 2) throw new Error('Cannot open the audio file');
     sampleRate = decoder._audio_rate();
-    frames = decoder._audio_length();
+    frames = fileFrames = decoder._audio_length();
     offset = decoder._audio_position();
   }
   blockFrames = Math.min(65536, Math.ceil(sampleRate / 4));
+}
+
+// The file's own average rate, or the one so far where its length is unknown.
+function planReadAhead() {
+  const known = Number.isFinite(size) && fileFrames > 0;
+  const bytes = known ? size : readAt;
+  const span = known ? fileFrames : remaining != null ? position : decoder._audio_position();
+  aheadBytes = Math.min(maxAheadBytes, bytes / span * sampleRate * aheadSeconds);
+  readAhead();
 }
 
 async function next() {
@@ -222,6 +304,7 @@ async function next() {
     close();
     return;
   }
+  planReadAhead();
   const data = decoder.HEAPF32;
   const planes = [];
   for (let ch = 0; ch < channels; ch++) {
@@ -236,6 +319,11 @@ async function next() {
 }
 
 onmessage = async ({data}) => {
+  if (data.type === 'readAhead') {
+    mayReadAhead = true;
+    readAhead();
+    return;
+  }
   try {
     if (data.type === 'open') await openTrack(data);
     await next();
