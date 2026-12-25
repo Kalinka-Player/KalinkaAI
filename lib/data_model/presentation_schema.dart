@@ -93,6 +93,9 @@ enum WidgetKind {
   };
 }
 
+/// What a live one-shot choice does when rendered as a button.
+enum OptionAction { primary, secondary, cancel, destructive }
+
 /// One choice in a dynamic-options enum field.
 ///
 /// The backend ships these in the values envelope under
@@ -110,17 +113,20 @@ class OptionSpec {
   final String value;
   final String label;
   final String? description;
+  final OptionAction? action;
 
   const OptionSpec({
     required this.value,
     required this.label,
     this.description,
+    this.action,
   });
 
   factory OptionSpec.fromJson(Map<String, dynamic> j) => OptionSpec(
     value: j['value'] as String,
     label: j['label'] as String,
     description: j['description'] as String?,
+    action: OptionAction.values.where((a) => a.name == j['action']).firstOrNull,
   );
 
   @override
@@ -128,10 +134,11 @@ class OptionSpec {
       other is OptionSpec &&
       other.value == value &&
       other.label == label &&
-      other.description == description;
+      other.description == description &&
+      other.action == action;
 
   @override
-  int get hashCode => Object.hash(value, label, description);
+  int get hashCode => Object.hash(value, label, description, action);
 }
 
 /// An error blocks Apply; a warning is shown beside the field and saved anyway.
@@ -650,22 +657,22 @@ class PresentationSchema {
     this.expertFields = const [],
   });
 
-  /// The settable field at [path], or null when this schema has none:
-  /// from the flat list where the server sent one, else from the pages.
-  FieldSpec? field(String path) {
-    Iterable<FieldSpec> all() sync* {
-      yield* expertFields;
-      for (final page in pages) {
-        yield* _fieldsWithin(page.sections);
-        for (final module in page.modules) {
-          yield* module.fields;
-          yield* _fieldsWithin(module.sections);
-        }
+  /// Fields in display order, including live status omitted from the expert list.
+  Iterable<FieldSpec> get pageFields sync* {
+    for (final page in pages) {
+      yield* _fieldsWithin(page.sections);
+      for (final module in page.modules) {
+        yield* module.fields;
+        yield* _fieldsWithin(module.sections);
       }
     }
-
-    return all().where((f) => f.path == path).firstOrNull;
   }
+
+  /// The settable field at [path], or null when this schema has none.
+  FieldSpec? field(String path) => expertFields
+      .followedBy(pageFields)
+      .where((f) => f.path == path)
+      .firstOrNull;
 
   /// The collection at [path], or null when this schema has none.
   CollectionSpec? collection(String path) {

@@ -13,6 +13,7 @@ import 'settings_controls/footer_note.dart';
 import 'settings_controls/inline_markdown.dart';
 import 'settings_controls/issue_notes.dart';
 import 'settings_controls/settings_binding.dart';
+import 'settings_controls/settings_action_buttons.dart';
 import 'settings_controls/settings_card.dart';
 import 'settings_controls/settings_combo_input.dart';
 import 'settings_controls/settings_combo_list.dart';
@@ -192,6 +193,15 @@ class SchemaFieldRenderer extends StatelessWidget {
         control: SettingsReadonlyCard(text: (value ?? '').toString()),
       );
     }
+
+    final actions = settingsActionButtons(
+      binding: binding,
+      field: field,
+      status: status,
+      gutter: gutter,
+      contentPadding: contentPadding,
+    );
+    if (actions != null) return actions;
 
     // Sliders carry their own label + value readout + range labels, so we
     // render them bare (no SettingsRow wrapper — that would duplicate the

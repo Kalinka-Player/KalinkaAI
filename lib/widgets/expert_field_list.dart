@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 import '../data_model/presentation_schema.dart';
 import '../theme/app_theme.dart';
 import 'settings_controls/settings_binding.dart';
+import 'settings_controls/settings_action_buttons.dart';
 import 'keyboard/keyboard_presentation_scope.dart';
 import 'settings_renderer.dart' show buildFieldControl;
 import 'configuration_appearance.dart';
@@ -387,6 +388,12 @@ class _ExpertRow extends StatelessWidget {
   Widget build(BuildContext context) {
     final value = binding.effectiveValue(field.path) ?? field.defaultValue;
     final readOnly = field.readonly && field.widget != WidgetKind.speakerMap;
+    final actions = settingsActionButtons(
+      binding: binding,
+      field: field,
+      expert: true,
+    );
+    if (actions != null) return actions;
     final toggle = !readOnly && field.widget == WidgetKind.toggle;
     return SettingsRow(
       label: field.label,

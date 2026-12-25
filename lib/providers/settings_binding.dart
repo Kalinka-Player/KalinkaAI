@@ -46,6 +46,15 @@ abstract interface class SettingsBinding implements EnumOptionSource {
   Future<void> refreshOptions();
 }
 
+/// A settings store that can execute an action independently of its drafts.
+abstract interface class SettingsActionBinding implements SettingsBinding {
+  String? actionStatus(String path);
+
+  /// False means the write succeeded but the new status still needs reading.
+  Future<bool> runAction(String path, OptionSpec option);
+  Future<void> refreshActions();
+}
+
 extension ActiveFields on SettingsBinding {
   /// Whether [field] has an effect, going by staged edits too.
   bool isActive(FieldSpec field) {
