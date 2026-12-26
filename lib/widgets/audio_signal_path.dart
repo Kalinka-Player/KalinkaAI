@@ -63,6 +63,7 @@ String _pcm(int hz, int bits, int channels, String format) => _details([
 /// rate change between the decoded stream and the output happened past the
 /// renderer's DSP, in ALSA or a sound server.
 const _rateKeepingSteps = {
+  'decode',
   'channels',
   'float',
   'fir',
@@ -162,7 +163,7 @@ List<SignalStage> signalStages(
     if (decoded.isNotEmpty)
       (
         kind: 'decoded',
-        label: 'Decoded stream',
+        label: converted > 0 ? 'Decoded by transcoder' : 'Decoded stream',
         detail: decoded,
         icon: Icons.graphic_eq,
         bitPerfect: null,
@@ -179,6 +180,8 @@ List<SignalStage> signalStages(
           label: switch ((step.kind, step.name)) {
             ('channels', '2.1 crossover') => '2.1 crossover & bass mix',
             ('preamp', 'Preamp' || '') => 'Headroom',
+            ('decode', _) when inBrowser => 'Decoded by browser',
+            ('sent', _) when inBrowser => 'Sent to browser',
             (_, '') => step.kind,
             _ => step.name,
           },
@@ -192,6 +195,7 @@ List<SignalStage> signalStages(
             'volume' => Icons.volume_down_outlined,
             'dither' => Icons.grain_rounded,
             'encode' => Icons.compress_rounded,
+            'decode' => Icons.graphic_eq,
             'sent' => Icons.send_rounded,
             'channels' => Icons.call_split_rounded,
             'float' ||
@@ -203,7 +207,7 @@ List<SignalStage> signalStages(
           bitPerfect: switch (step.kind) {
             // The slider moves ahead of the restated path.
             'volume' when software => volume.currentVolume >= volume.maxVolume,
-            'sent' => null,
+            'sent' || 'decode' => null,
             _ => step.bitPerfect,
           },
         ),

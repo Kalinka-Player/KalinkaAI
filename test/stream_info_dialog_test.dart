@@ -606,9 +606,18 @@ void main() {
                     },
                   {
                     'kind': 'sent',
-                    'name': 'Sent to output',
+                    'name': 'Sent to renderer',
                     'bit_perfect': true,
                   },
+                  if (encoded)
+                    {
+                      'kind': 'decode',
+                      'name': 'Decoded by renderer',
+                      'summary': codec == 'flac'
+                          ? 'FLAC to PCM'
+                          : 'Ogg Vorbis to PCM',
+                      'bit_perfect': codec == 'flac',
+                    },
                 ],
               },
             },
@@ -617,10 +626,11 @@ void main() {
         final stages = signalStages(state, DeviceVolume.empty, inBrowser: true);
         expect(stages.map((s) => s.label), [
           'Source',
-          'Decoded stream',
+          'Decoded by transcoder',
           if (resampled != null) 'Resampling',
           if (encoded) 'Encoding',
-          'Sent to output',
+          'Sent to browser',
+          if (encoded) 'Decoded by browser',
           if (changed != null) 'Resampling',
           'Output',
         ]);
@@ -630,8 +640,9 @@ void main() {
         );
         expect(stages.where((s) => s.isState).map((s) => s.label), [
           'Source',
-          'Decoded stream',
-          'Sent to output',
+          'Decoded by transcoder',
+          'Sent to browser',
+          if (encoded) 'Decoded by browser',
           'Output',
         ]);
         expect(
