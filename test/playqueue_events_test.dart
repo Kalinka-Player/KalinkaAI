@@ -1,6 +1,12 @@
+import 'dart:async';
+
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kalinka/data_model/data_model.dart';
 import 'package:kalinka/data_model/playqueue_events.dart';
+import 'package:kalinka/providers/app_state_provider.dart';
+import 'package:kalinka/providers/toast_provider.dart';
+import 'package:kalinka/providers/wire_event_provider.dart';
 
 PlayQueueState _stateWith(List<Track> tracks) => PlayQueueState(
   playbackState: PlaybackState(state: PlayerStateType.stopped),
@@ -74,6 +80,45 @@ Map<String, dynamic> _modulesJson({String qobuz = 'error'}) => {
 };
 
 void main() {
+  test(
+    'a rejected play shows the server reason once, even if the queue stops',
+    () async {
+      final events = StreamController<PlayQueueEvent>();
+      addTearDown(events.close);
+      final container = ProviderContainer(
+        overrides: [
+          playQueueEventBusProvider.overrideWith((ref) => events.stream),
+        ],
+      );
+      addTearDown(container.dispose);
+      container.listen(playQueueStateStoreProvider, (_, _) {});
+      const reason =
+          'This browser cannot play DSD. Set Convert tracks to Automatic.';
+      events.add(
+        PlayQueueEvent.fromJson({
+          'event_type': 'playback_error',
+          'message': reason,
+          'seq': 1,
+        }),
+      );
+      events.add(
+        PlayQueueEvent.fromJson({
+          'event_type': 'state_changed',
+          'state': {'state': 'STOPPED'},
+          'seq': 2,
+        }),
+      );
+      await Future<void>.delayed(Duration.zero);
+      final notice = container.read(toastProvider).single;
+      expect(notice.message, reason);
+      expect(notice.isError, isTrue);
+      expect(
+        container.read(playQueueStateStoreProvider).playbackState.state,
+        PlayerStateType.stopped,
+      );
+    },
+  );
+
   test('source handover clears stale codec, format and message', () {
     final local = PlaybackState(
       state: PlayerStateType.playing,

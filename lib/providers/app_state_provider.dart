@@ -11,8 +11,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart'
 import '../data_model/data_model.dart' show PlayerStateType;
 import '../data_model/ext_device_events.dart';
 import '../data_model/playqueue_events.dart'
-    show PlayQueueState, PlayQueueEvent, TrackMovedEvent;
+    show PlaybackErrorEvent, PlayQueueState, PlayQueueEvent, TrackMovedEvent;
 import '../providers/monotonic_clock_provider.dart' show monotonicClockProvider;
+import '../providers/toast_provider.dart' show toastProvider;
 import '../providers/wire_event_provider.dart'
     show playQueueEventBusProvider, extDeviceEventBusProvider;
 
@@ -42,6 +43,12 @@ class PlayQueueStateStore extends Notifier<PlayQueueState> {
               .elapsedMilliseconds;
           scheduleMicrotask(() {
             if (_disposed) return;
+            if (event is PlaybackErrorEvent) {
+              ref
+                  .read(toastProvider.notifier)
+                  .show(event.message, isError: true);
+              return;
+            }
             if (event is TrackMovedEvent) {
               final idx = _pendingMoves.indexWhere(
                 (m) => m.from == event.fromIndex && m.to == event.toIndex,
