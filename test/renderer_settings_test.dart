@@ -1632,7 +1632,13 @@ void main() {
                   SignalStep(kind: 'dsd_gain', name: 'DSD gain'),
                   SignalStep(kind: 'dither', name: 'Dither'),
                   SignalStep(kind: 'encode', name: 'Encoding'),
-                  SignalStep(kind: 'sent', name: 'Sent to output'),
+                  SignalStep(kind: 'sent', name: 'Sent to renderer'),
+                  SignalStep(
+                    kind: 'decode',
+                    name: 'Decoded by renderer',
+                    summary: 'FLAC to PCM · 48 kHz · 24-bit · Stereo',
+                    bitPerfect: true,
+                  ),
                   SignalStep(kind: 'float', name: '64-bit float'),
                 ],
               ),
@@ -1662,6 +1668,9 @@ void main() {
         return [y[1] - y[0], y[2] - y[1]];
       }
 
+      expect(step('Decoded by transcoder'), findsOneWidget);
+      expect(step('Decoded by renderer'), findsOneWidget);
+      expect(link('Decoded by renderer'), findsNothing);
       final original = gaps();
       final buffering = PlaybackState.fromJson(playing.playbackState.toJson())
         ..state = PlayerStateType.buffering
@@ -1717,11 +1726,11 @@ void main() {
         await tester.pumpAndSettle();
       }
 
-      await follow('Sent to output');
+      await follow('Sent to renderer');
       await tester.pumpAndSettle();
       expect(page, findsOneWidget);
       expect(outlined, findsNothing);
-      expect(link('Sent to output'), findsNothing);
+      expect(link('Sent to renderer'), findsNothing);
     });
 
     testWidgets('all output settings stay under Audio output', (tester) async {
