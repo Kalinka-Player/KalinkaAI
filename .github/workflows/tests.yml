@@ -63,3 +63,8 @@ jobs:
       - run: flutter test --dart-define=KALINKA_FLUTTER_PI=true test/kiosk_fonts_test.dart
       - run: python3 test/kiosk_launcher_test.py
       - run: python3 test/web_deb_test.py
+      - name: Chromium audio scheduling and worker cancellation
+        run: |
+          export CHROME_EXECUTABLE="$(command -v google-chrome)"
+          flutter test --platform chrome test/html_audio_backend_test.dart
+          python3 test/gapless_smoke.py

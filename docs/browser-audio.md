@@ -2,8 +2,8 @@
 
 ## Playing files and live streams
 
-Kalinka uses Web Audio for files. Each track has its own worker, which fetches
-the original file in chunks and decodes a limited number of blocks ahead.
+Kalinka uses Web Audio for files. A worker fetches the source in chunks and
+decodes a limited number of blocks ahead.
 There is no 12 MiB cutoff. The renderer advertises the decoders it ships so
 the browser's media element codec list doesn't exclude ALAC or Musepack.
 
@@ -18,6 +18,11 @@ The file decoders for MP4, Musepack, MP3, AAC and Ogg support mono and
 stereo. The Musepack reader requires a known length below 2 GiB.
 Cross-origin files need a server that allows browser reads. A file that
 cannot be read or decoded reports an error.
+
+The worker reports the decoded rate and channel count, plus bit depth for
+FLAC and WAV. The renderer sends these separately from the shared browser
+output format. The signal path shows browser resampling when the two rates
+differ, even when the streaming provider supplies no catalog format.
 
 Only identified live streams use HTML Audio. The worker checks Kalinka
 content URLs with HEAD before consuming any bytes of a live stream. It
@@ -51,12 +56,41 @@ and it reports them read-only so that the server can take them over.
 A transcoded stream has no length and cannot be read in ranges. The file worker
 reads it once from its start, and a seek has the server send a new one.
 
-## Joining tracks
+## Continuous server playback
+
+A scheduling backend advertises `music_pcm = 2`. Level 1 supports continuous
+PCM and FLAC. Level 2 adds Ogg Vorbis. For converted PCM, the worker
+checks the epoch in the URL against the 32-byte KALPCM2 header, validates
+absolute frame numbers with BigInt and batches whole records into blocks
+of about 125 ms. For compressed playback, one FLAC or FFmpeg Vorbis decoder
+reads to the end of the run. The Vorbis reader hands partial network reads
+to FFmpeg so that playback can start with the first Ogg pages. The FLAC
+worker reads metadata in full and supplies aligned partial cache reads.
+This lets the first audio play even when silence compresses to fewer bytes
+than a decoder cache and the producer is waiting for playout progress.
+The browser keeps up to eight blocks and schedules
+the first block 16 ms ahead on the Web Audio clock.
+All three transports use one source token across logical track boundaries. Core
+resolves the queue and selects the item using playout feedback. The browser
+does not schedule an extra copy of the next item.
+
+While playing, the engine reports the next frame due on the audio clock at
+50 ms intervals. It subtracts output latency when available. The frame is
+relative to the response. A seek disconnects scheduled nodes and aborts the
+old fetch. The worker opens a fresh decoder and tags replies with the new
+epoch. The backend ignores late replies, retaining the gain and clock when
+the output stays compatible. A pending block has a 15 second timeout.
+Pausing suspends that timeout. Older browsers keep their original format choices.
+
+## Joining direct tracks
 
 The renderer waits for two decoded blocks or the end of a shorter file
 before starting a new Web Audio clock. It prepares the first queued successor. When the current track's
 last buffer is scheduled, its end time becomes the start time for the next
-track on the same Web Audio clock. The ended event advances the displayed
+track on the same Web Audio clock. A seek in the first file returns the
+successor’s scheduled buffers to its pending queue in order. A prepared music
+response permits a single GET, so the browser keeps its worker until Core
+removes or replaces the source. The ended event advances the displayed
 track and the server's queue. Playback can already be crossing the boundary by
 the time the event reaches the UI. There is no crossfade or silence detection.
 Removing or replacing a queued source cancels its scheduled nodes. A seek
@@ -85,12 +119,28 @@ python3 test/web_deb_test.py
 ```
 
 The smoke test serves generated WAV files to Chromium on loopback, two of them
-as streams of unknown length. It checks every sample, four contiguous tracks,
-the total frame count and live stream routing. It also refuses
-every request for one file and checks that playback goes on for 25 seconds. The optional KalinkaPlayer path adds a FLAC file with an unspecified sample count and seven codec
-fixtures from the native renderer tests and checks the server's left, right
-and stereo speaker tests across host name and IP address origins. Set `CHROME_EXECUTABLE` if Chromium
-is outside PATH.
+as WAV streams of unknown length, plus framed music PCM with a 64-bit origin.
+It checks every sample, five contiguous sources, the total frame count,
+live stream routing, malformed records and replacement of a blocked reader.
+It verifies 25 seconds of buffered playback after a server failure.
+It also seeks backward with a single-use successor already queued. When
+the FLAC command-line encoder is available, the test holds a 17-second
+silent stream after 517 bytes until the first decoded block arrives.
+The optional KalinkaPlayer path adds a FLAC file with an unspecified sample
+count and seven codec fixtures from the native renderer tests. It checks
+the server's left, right and stereo speaker tests across host name and IP
+address origins. Set `CHROME_EXECUTABLE` if Chromium is outside PATH.
+
+With a built transcoder and the server Python environment in the player
+checkout, the smoke test also drives the real control socket. Chromium reads
+the C++ responses directly while a mono analysis job runs. The worker compares
+both channels of PCM and FLAC with a conversion of the unsplit DSD fixture.
+The Vorbis run is compared with a single Vorbis encode of that same fixture.
+An offline Web Audio render checks the same samples after scheduling.
+For a full application test, run `flutter build web` and pass the absolute
+`build/web` directory as `KALINKA_BROWSER_BUILD` to the player’s `make e2e-test`.
+The smoke test checks Web Audio scheduling. Hardware latency requires a
+recording at the device.
 
 The compiled worker modules are checked in. To regenerate them, activate the
 Emscripten SDK and run the appropriate script.

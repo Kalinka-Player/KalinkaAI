@@ -127,6 +127,7 @@ class FakeBackend implements RendererAudioBackend {
   void failed(BackendErrorKind kind, String message, [int? forGeneration]) =>
       emit(BackendFailed(forGeneration ?? generation, kind, message));
   void format({
+    ({int rate, int channels, int depth})? decoded,
     int sampleRateHz = 48000,
     int channels = 2,
     int bitsPerSample = 32,
@@ -135,6 +136,7 @@ class FakeBackend implements RendererAudioBackend {
   }) => emit(
     BackendDeviceFormat(
       forGeneration ?? generation,
+      decoded: decoded,
       sampleRateHz: sampleRateHz,
       channels: channels,
       bitsPerSample: bitsPerSample,
@@ -144,6 +146,14 @@ class FakeBackend implements RendererAudioBackend {
   void duration({int durationMs = 300000, int? forGeneration}) => emit(
     BackendDuration(forGeneration ?? generation, durationMs: durationMs),
   );
+}
+
+class MusicBackend extends FakeBackend implements MusicOutput {
+  @override
+  bool get supportsMusic => true;
+
+  @override
+  ({int frame, int queued})? playout;
 }
 
 const identity = RendererIdentity(
@@ -156,14 +166,15 @@ const identity = RendererIdentity(
 
 class Harness {
   final Map<String, String> formerDsd;
-  final backend = FakeBackend();
+  final FakeBackend backend;
   late final engine = RendererEngine(backend);
   final sent = <pb.Envelope>[];
   StreamController<dynamic> _incoming = StreamController<dynamic>(sync: true);
   late RendererConnection connection;
   int _inId = 0;
 
-  Harness({this.formerDsd = const {}}) {
+  Harness({this.formerDsd = const {}, FakeBackend? audio})
+    : backend = audio ?? FakeBackend() {
     connection = _connect();
   }
 
@@ -391,6 +402,58 @@ void main() {
     expect(playing.state, pb.PlaybackState.PLAYBACK_STATE_PLAYING);
     expect(playing.positionValid, isTrue);
     expect(playing.sourceToken, 't1');
+  });
+
+  test('music reports the active clock and fences the replaced source', () {
+    fakeAsync((async) {
+      expect(Harness().sent.first.hello.capabilities.musicPcm, 0);
+      expect(isMusicStream('audio/flac', 'http://media/file?epoch=1'), isFalse);
+      expect(
+        isMusicStream('audio/ogg', 'http://media/stream/x?epoch=2'),
+        isTrue,
+      );
+      expect(isMusicStream('audio/ogg', 'http://media/stream/x'), isFalse);
+      expect(isMusicStream('audio/ogg', 'http://media/file?epoch=1'), isFalse);
+      final backend = MusicBackend();
+      final h = Harness(audio: backend);
+      expect(h.sent.first.hello.capabilities.musicPcm, 2);
+      h.welcome();
+      h.openSession('s1');
+      h.setSource('a', uri: 'http://media/stream/token?epoch=1');
+      backend.format();
+      expect(h.last.playbackStateChanged.hasPlayout(), isFalse);
+      backend.playout = (frame: 0, queued: 512);
+      backend.playing();
+      final first = h.last.playbackStateChanged;
+      expect(first.hasPlayout(), isTrue);
+      expect(first.playout.frame, Int64.ZERO);
+      expect(first.hasDeviceInfo(), isTrue);
+      backend.playout = (frame: 1 << 34, queued: 256);
+      async.elapse(const Duration(milliseconds: 50));
+      expect(h.last.playbackStateChanged.playout.frame, Int64(1 << 34));
+      expect(h.last.playbackStateChanged.playout.queuedFrames, Int64(256));
+      final old = backend.generation;
+      backend.playout = null;
+      final replacement = Harness._source(
+        'b',
+        'http://media/stream/token?epoch=2',
+        0,
+      )..mimeType = musicPcmMimeType;
+      h.command(pb.Command(setSource: pb.SetSource(source: replacement)));
+      h.sent.clear();
+      backend.ended(old);
+      async.elapse(const Duration(milliseconds: 200));
+      expect(h.sent, isEmpty);
+      h.command(pb.Command(pause: pb.Pause()));
+      expect(h.last.playbackStateChanged.positionValid, isFalse);
+      backend.playout = (frame: 44, queued: 128);
+      h.command(pb.Command(resume: pb.Resume()));
+      expect(h.last.playbackStateChanged.sourceToken, 'b');
+      expect(h.last.playbackStateChanged.playout.frame.toInt(), 44);
+      h.openSession('s1');
+      expect(h.last.stateSnapshot.playout.frame.toInt(), 44);
+      h.engine.dispose();
+    });
   });
 
   test('set_source displaces the current source and the queue', () {
@@ -719,6 +782,7 @@ void main() {
 
   test('a broken stream reports an error naming the source', () {
     final h = Harness()..playing('t1');
+    h.backend.format(decoded: (rate: 96000, channels: 2, depth: 24));
     h.backend.failed(BackendErrorKind.network, 'http error');
     final state = h.last.playbackStateChanged;
     expect(state.state, pb.PlaybackState.PLAYBACK_STATE_ERROR);
@@ -731,6 +795,7 @@ void main() {
     h.command(pb.Command()..requestSnapshot = pb.RequestSnapshot());
     final snapshot = h.last.stateSnapshot;
     expect(snapshot.playbackState, pb.PlaybackState.PLAYBACK_STATE_ERROR);
+    expect(snapshot.hasFormat(), isFalse);
     expect(snapshot.error.message, 'http error');
     expect(snapshot.error.sourceToken, 't1');
   });
@@ -763,6 +828,31 @@ void main() {
       pb.PlaybackState.PLAYBACK_STATE_PREPARING,
     );
   });
+
+  test(
+    'direct playback reports the decoded format until the source changes',
+    () {
+      final h = Harness()..playing('t1');
+      h.backend.format(decoded: (rate: 96000, channels: 2, depth: 24));
+      final changed = h.last.playbackStateChanged;
+      expect(changed.format.sampleRateHz, 96000);
+      expect(changed.format.bitsPerSample, 24);
+      expect(changed.format.channels, 2);
+      expect(changed.format.sampleFormat, 'PCM');
+      expect(changed.deviceInfo.format.sampleRateHz, 48000);
+      h.command(pb.Command()..requestSnapshot = pb.RequestSnapshot());
+      expect(h.last.stateSnapshot.format, changed.format);
+      h.enqueue('t2');
+      h.backend.ended();
+      h.command(pb.Command()..requestSnapshot = pb.RequestSnapshot());
+      expect(h.last.stateSnapshot.hasFormat(), isFalse);
+      h.backend.format(decoded: (rate: 44100, channels: 1, depth: 16));
+      h.backend.ended();
+      h.command(pb.Command()..requestSnapshot = pb.RequestSnapshot());
+      expect(h.last.stateSnapshot.hasCurrentSource(), isFalse);
+      expect(h.last.stateSnapshot.hasFormat(), isFalse);
+    },
+  );
 
   test('the browser reports its own output as the device format', () {
     final h = Harness()..playing('t1');

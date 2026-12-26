@@ -1425,6 +1425,7 @@ class StateSnapshot extends $pb.GeneratedMessage {
     DeviceInfo? deviceInfo,
     $fixnum.Int64? durationMs,
     $0.SignalPath? signalPath,
+    Playout? playout,
   }) {
     final result = create();
     if (playbackState != null) result.playbackState = playbackState;
@@ -1441,6 +1442,7 @@ class StateSnapshot extends $pb.GeneratedMessage {
     if (deviceInfo != null) result.deviceInfo = deviceInfo;
     if (durationMs != null) result.durationMs = durationMs;
     if (signalPath != null) result.signalPath = signalPath;
+    if (playout != null) result.playout = playout;
     return result;
   }
 
@@ -1482,6 +1484,8 @@ class StateSnapshot extends $pb.GeneratedMessage {
         defaultOrMaker: $fixnum.Int64.ZERO)
     ..aOM<$0.SignalPath>(15, _omitFieldNames ? '' : 'signalPath',
         subBuilder: $0.SignalPath.create)
+    ..aOM<Playout>(16, _omitFieldNames ? '' : 'playout',
+        subBuilder: Playout.create)
     ..hasRequiredFields = false;
 
   @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
@@ -1633,6 +1637,17 @@ class StateSnapshot extends $pb.GeneratedMessage {
   void clearSignalPath() => $_clearField(15);
   @$pb.TagNumber(15)
   $0.SignalPath ensureSignalPath() => $_ensure(12);
+
+  @$pb.TagNumber(16)
+  Playout get playout => $_getN(13);
+  @$pb.TagNumber(16)
+  set playout(Playout value) => $_setField(16, value);
+  @$pb.TagNumber(16)
+  $core.bool hasPlayout() => $_has(13);
+  @$pb.TagNumber(16)
+  void clearPlayout() => $_clearField(16);
+  @$pb.TagNumber(16)
+  Playout ensurePlayout() => $_ensure(13);
 }
 
 /// First message on every new connection; registers the renderer with the Core.
@@ -1843,6 +1858,8 @@ class Capabilities extends $pb.GeneratedMessage {
     $core.Iterable<$core.int>? outputRatesHz,
     $core.Iterable<$core.int>? acceptedRatesHz,
     DsdOutput? dsdOutput,
+    $core.int? musicPcm,
+    $core.Iterable<$core.MapEntry<$core.int, $core.int>>? musicHistoryByRate,
   }) {
     final result = create();
     if (dsd != null) result.dsd = dsd;
@@ -1855,6 +1872,9 @@ class Capabilities extends $pb.GeneratedMessage {
     if (outputRatesHz != null) result.outputRatesHz.addAll(outputRatesHz);
     if (acceptedRatesHz != null) result.acceptedRatesHz.addAll(acceptedRatesHz);
     if (dsdOutput != null) result.dsdOutput = dsdOutput;
+    if (musicPcm != null) result.musicPcm = musicPcm;
+    if (musicHistoryByRate != null)
+      result.musicHistoryByRate.addEntries(musicHistoryByRate);
     return result;
   }
 
@@ -1888,6 +1908,12 @@ class Capabilities extends $pb.GeneratedMessage {
         9, _omitFieldNames ? '' : 'acceptedRatesHz', $pb.PbFieldType.KU3)
     ..aOM<DsdOutput>(10, _omitFieldNames ? '' : 'dsdOutput',
         subBuilder: DsdOutput.create)
+    ..aI(11, _omitFieldNames ? '' : 'musicPcm', fieldType: $pb.PbFieldType.OU3)
+    ..m<$core.int, $core.int>(12, _omitFieldNames ? '' : 'musicHistoryByRate',
+        entryClassName: 'Capabilities.MusicHistoryByRateEntry',
+        keyFieldType: $pb.PbFieldType.OU3,
+        valueFieldType: $pb.PbFieldType.OU3,
+        packageName: const $pb.PackageName('kalinka.renderer.v1'))
     ..hasRequiredFields = false;
 
   @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
@@ -2002,6 +2028,20 @@ class Capabilities extends $pb.GeneratedMessage {
   void clearDsdOutput() => $_clearField(10);
   @$pb.TagNumber(10)
   DsdOutput ensureDsdOutput() => $_ensure(9);
+
+  /// Continuous playback with frame reports. Level 1 supports PCM and FLAC, 2 adds Vorbis.
+  @$pb.TagNumber(11)
+  $core.int get musicPcm => $_getIZ(10);
+  @$pb.TagNumber(11)
+  set musicPcm($core.int value) => $_setUnsignedInt32(10, value);
+  @$pb.TagNumber(11)
+  $core.bool hasMusicPcm() => $_has(10);
+  @$pb.TagNumber(11)
+  void clearMusicPcm() => $_clearField(11);
+
+  /// Prior PCM consumed by room correction before the first presented frame.
+  @$pb.TagNumber(12)
+  $pb.PbMap<$core.int, $core.int> get musicHistoryByRate => $_getMap(11);
 }
 
 /// The DSD that reaches the sound card as DSD, native or DoP, as the output and
@@ -3718,6 +3758,7 @@ class PlaybackStateChanged extends $pb.GeneratedMessage {
     $core.bool? liveReady,
     $fixnum.Int64? liveSourceFrame,
     $0.SignalPath? signalPath,
+    Playout? playout,
   }) {
     final result = create();
     if (state != null) result.state = state;
@@ -3733,6 +3774,7 @@ class PlaybackStateChanged extends $pb.GeneratedMessage {
     if (liveReady != null) result.liveReady = liveReady;
     if (liveSourceFrame != null) result.liveSourceFrame = liveSourceFrame;
     if (signalPath != null) result.signalPath = signalPath;
+    if (playout != null) result.playout = playout;
     return result;
   }
 
@@ -3774,6 +3816,8 @@ class PlaybackStateChanged extends $pb.GeneratedMessage {
         defaultOrMaker: $fixnum.Int64.ZERO)
     ..aOM<$0.SignalPath>(13, _omitFieldNames ? '' : 'signalPath',
         subBuilder: $0.SignalPath.create)
+    ..aOM<Playout>(14, _omitFieldNames ? '' : 'playout',
+        subBuilder: Playout.create)
     ..hasRequiredFields = false;
 
   @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
@@ -3944,6 +3988,101 @@ class PlaybackStateChanged extends $pb.GeneratedMessage {
   void clearSignalPath() => $_clearField(13);
   @$pb.TagNumber(13)
   $0.SignalPath ensureSignalPath() => $_ensure(12);
+
+  @$pb.TagNumber(14)
+  Playout get playout => $_getN(13);
+  @$pb.TagNumber(14)
+  set playout(Playout value) => $_setField(14, value);
+  @$pb.TagNumber(14)
+  $core.bool hasPlayout() => $_has(13);
+  @$pb.TagNumber(14)
+  void clearPlayout() => $_clearField(14);
+  @$pb.TagNumber(14)
+  Playout ensurePlayout() => $_ensure(13);
+}
+
+/// Valid only with position_valid and the matching generation's source_token.
+class Playout extends $pb.GeneratedMessage {
+  factory Playout({
+    $fixnum.Int64? frame,
+    $fixnum.Int64? monotonicNs,
+    $fixnum.Int64? queuedFrames,
+  }) {
+    final result = create();
+    if (frame != null) result.frame = frame;
+    if (monotonicNs != null) result.monotonicNs = monotonicNs;
+    if (queuedFrames != null) result.queuedFrames = queuedFrames;
+    return result;
+  }
+
+  Playout._();
+
+  factory Playout.fromBuffer($core.List<$core.int> data,
+          [$pb.ExtensionRegistry registry = $pb.ExtensionRegistry.EMPTY]) =>
+      create()..mergeFromBuffer(data, registry);
+  factory Playout.fromJson($core.String json,
+          [$pb.ExtensionRegistry registry = $pb.ExtensionRegistry.EMPTY]) =>
+      create()..mergeFromJson(json, registry);
+
+  static final $pb.BuilderInfo _i = $pb.BuilderInfo(
+      _omitMessageNames ? '' : 'Playout',
+      package:
+          const $pb.PackageName(_omitMessageNames ? '' : 'kalinka.renderer.v1'),
+      createEmptyInstance: create)
+    ..a<$fixnum.Int64>(1, _omitFieldNames ? '' : 'frame', $pb.PbFieldType.OU6,
+        defaultOrMaker: $fixnum.Int64.ZERO)
+    ..a<$fixnum.Int64>(
+        2, _omitFieldNames ? '' : 'monotonicNs', $pb.PbFieldType.OU6,
+        defaultOrMaker: $fixnum.Int64.ZERO)
+    ..a<$fixnum.Int64>(
+        3, _omitFieldNames ? '' : 'queuedFrames', $pb.PbFieldType.OU6,
+        defaultOrMaker: $fixnum.Int64.ZERO)
+    ..hasRequiredFields = false;
+
+  @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
+  Playout clone() => deepCopy();
+  @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
+  Playout copyWith(void Function(Playout) updates) =>
+      super.copyWith((message) => updates(message as Playout)) as Playout;
+
+  @$core.override
+  $pb.BuilderInfo get info_ => _i;
+
+  @$core.pragma('dart2js:noInline')
+  static Playout create() => Playout._();
+  @$core.override
+  Playout createEmptyInstance() => create();
+  @$core.pragma('dart2js:noInline')
+  static Playout getDefault() =>
+      _defaultInstance ??= $pb.GeneratedMessage.$_defaultFor<Playout>(create);
+  static Playout? _defaultInstance;
+
+  @$pb.TagNumber(1)
+  $fixnum.Int64 get frame => $_getI64(0);
+  @$pb.TagNumber(1)
+  set frame($fixnum.Int64 value) => $_setInt64(0, value);
+  @$pb.TagNumber(1)
+  $core.bool hasFrame() => $_has(0);
+  @$pb.TagNumber(1)
+  void clearFrame() => $_clearField(1);
+
+  @$pb.TagNumber(2)
+  $fixnum.Int64 get monotonicNs => $_getI64(1);
+  @$pb.TagNumber(2)
+  set monotonicNs($fixnum.Int64 value) => $_setInt64(1, value);
+  @$pb.TagNumber(2)
+  $core.bool hasMonotonicNs() => $_has(1);
+  @$pb.TagNumber(2)
+  void clearMonotonicNs() => $_clearField(2);
+
+  @$pb.TagNumber(3)
+  $fixnum.Int64 get queuedFrames => $_getI64(2);
+  @$pb.TagNumber(3)
+  set queuedFrames($fixnum.Int64 value) => $_setInt64(2, value);
+  @$pb.TagNumber(3)
+  $core.bool hasQueuedFrames() => $_has(2);
+  @$pb.TagNumber(3)
+  void clearQueuedFrames() => $_clearField(3);
 }
 
 /// Emitted on AudioGraphNodeState::SOURCE_CHANGED — the gapless crossover.

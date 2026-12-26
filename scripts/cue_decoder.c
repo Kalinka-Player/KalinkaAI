@@ -73,6 +73,11 @@ int cue_rate(void) {
 }
 
 EMSCRIPTEN_KEEPALIVE
+int cue_depth(void) {
+    return flac ? flac->bitsPerSample : wav.bitsPerSample;
+}
+
+EMSCRIPTEN_KEEPALIVE
 int cue_seek(double first) {
     return flac ? drflac_seek_to_pcm_frame(flac, first)
                 : drwav_seek_to_pcm_frame(&wav, first);
