@@ -1,7 +1,10 @@
+import 'dart:async';
+
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../data_model/plugin_catalog.dart';
+import '../providers/playback_time_provider.dart' show appLifecycleProvider;
 import '../providers/settings_provider.dart';
 import '../theme/app_theme.dart';
 import '../widgets/plugin_catalog_entry.dart';
@@ -56,7 +59,10 @@ class PluginSettingsScreen extends ConsumerWidget {
         if (state.module case final module? when state.hasSettings)
           SettingsScope(
             binding: ServerSettingsBinding(settings, notifier),
-            child: SchemaModuleGroups(module: module, gutter: gutter),
+            child: _LiveStatus(
+              enabled: module.allFields.any((f) => f.dynamic_),
+              child: SchemaModuleGroups(module: module, gutter: gutter),
+            ),
           )
         else
           Padding(
@@ -69,4 +75,96 @@ class PluginSettingsScreen extends ConsumerWidget {
       ],
     );
   }
+}
+
+/// How soon the status lines are read again: at once while they change, less
+/// and less often while they stand, and no more once they have stood for long.
+/// Each read has the server contact every music folder and share.
+const _soonest = Duration(seconds: 5);
+const _latest = Duration(minutes: 1);
+const _settled = Duration(minutes: 10);
+
+/// Keeps the plugin's status lines current while they are on screen: how far
+/// a download is, say.
+class _LiveStatus extends ConsumerStatefulWidget {
+  final bool enabled;
+  final Widget child;
+
+  const _LiveStatus({required this.enabled, required this.child});
+
+  @override
+  ConsumerState<_LiveStatus> createState() => _LiveStatusState();
+}
+
+class _LiveStatusState extends ConsumerState<_LiveStatus> {
+  Timer? _next;
+  Duration _unchanged = Duration.zero;
+  bool _following = false;
+  bool _onScreen = false;
+
+  @override
+  void initState() {
+    super.initState();
+    ref.listenManual(appLifecycleProvider, (_, _) => _follow());
+    ref.listenManual(settingsProvider.select((s) => s.values), (_, _) {
+      _unchanged = Duration.zero;
+      _schedule();
+    });
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    // About covers this page without unmounting it.
+    _onScreen = TickerMode.valuesOf(context).enabled && Visibility.of(context);
+    _follow();
+  }
+
+  @override
+  void didUpdateWidget(_LiveStatus oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    _follow();
+  }
+
+  @override
+  void dispose() {
+    _next?.cancel();
+    super.dispose();
+  }
+
+  void _follow() {
+    final app = ref.read(appLifecycleProvider);
+    // A desktop window without focus is inactive and still in view.
+    final follow =
+        widget.enabled &&
+        _onScreen &&
+        (app == AppLifecycleState.resumed || app == AppLifecycleState.inactive);
+    if (follow == _following) return;
+    _following = follow;
+    _next?.cancel();
+    _unchanged = Duration.zero;
+    if (follow) unawaited(_refresh());
+  }
+
+  Future<void> _refresh() async {
+    await ref.read(settingsProvider.notifier).refreshOptions();
+    if (mounted) _schedule();
+  }
+
+  void _schedule() {
+    _next?.cancel();
+    if (!_following || _unchanged >= _settled) return;
+    final wait = _unchanged < _soonest
+        ? _soonest
+        : _unchanged > _latest
+        ? _latest
+        : _unchanged;
+    _next = Timer(wait, () {
+      _unchanged += wait;
+      unawaited(_refresh());
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) => widget.child;
 }

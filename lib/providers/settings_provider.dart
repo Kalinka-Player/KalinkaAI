@@ -202,10 +202,9 @@ class SettingsNotifier extends Notifier<SettingsState> {
   SettingsState build() {
     // Another server's settings, staged or loaded, say nothing about this one.
     ref.watch(connectionSettingsProvider.select((s) => s.serverChoice));
-    _refreshingOptions = null;
+    _dropLiveRead();
     _libraryChanged = false;
     _runningActions.clear();
-    _liveRevision++;
     ref.onDispose(() => _validationTimer?.cancel());
     return const SettingsState();
   }
@@ -247,7 +246,7 @@ class SettingsNotifier extends Notifier<SettingsState> {
   Future<void> loadConfig({bool preserveStagedChanges = false}) async {
     final server = _server();
     final generation = ++_loadGeneration;
-    _liveRevision++;
+    _dropLiveRead();
     state = state.copyWith(isLoading: true, error: null);
     try {
       final api = ref.read(kalinkaProxyProvider);
@@ -299,22 +298,33 @@ class SettingsNotifier extends Notifier<SettingsState> {
 
   /// Reads the suggestions again and refreshes the connection's name. What
   /// the user has staged and what the server said about it stay as they are.
-  /// A read still out is joined rather than raced.
-  Future<void> refreshOptions() => _refreshingOptions ??= _readOptions()
-      .whenComplete(() => _refreshingOptions = null);
-
-  Future<void>? _refreshingOptions;
-
-  Future<void> _readOptions() async {
+  /// A read still out, an action's own included, is joined rather than raced.
+  Future<void> refreshOptions() async {
     try {
-      await _refreshLiveSettings();
+      await (_liveRead ?? _refreshLiveSettings());
     } catch (_) {
       // A failed suggestions refresh leaves existing choices usable.
     }
   }
 
+  Future<void>? _liveRead;
+
   /// Read actions, status and credential presence in one snapshot, keeping drafts.
-  Future<void> _refreshLiveSettings() async {
+  Future<void> _refreshLiveSettings() {
+    late final Future<void> read;
+    read = _readLiveSettings().whenComplete(() {
+      if (identical(_liveRead, read)) _liveRead = null;
+    });
+    return _liveRead = read;
+  }
+
+  /// A read begun before a save or a full load is out of date after it.
+  void _dropLiveRead() {
+    _liveRevision++;
+    _liveRead = null;
+  }
+
+  Future<void> _readLiveSettings() async {
     final server = _server();
     final revision = ++_liveRevision;
     final envelope = await ref.read(kalinkaProxyProvider).getSettings();
@@ -536,7 +546,7 @@ class SettingsNotifier extends Notifier<SettingsState> {
         !_runningActions.add(path)) {
       throw StateError('This action is unavailable.');
     }
-    _liveRevision++;
+    _dropLiveRead();
     try {
       await applyLiveSetting(path, option.value);
       if (_stale(server)) return true;
@@ -565,7 +575,9 @@ class SettingsNotifier extends Notifier<SettingsState> {
           schemaVersion: state.schemaVersion!,
           changes: {path: value},
         );
-    if (_stale(server) || state.isImmediateAction(path)) return;
+    if (_stale(server)) return;
+    _dropLiveRead();
+    if (state.isImmediateAction(path)) return;
     final staged = {...state.stagedChanges};
     if (jsonEquals(staged[path], value)) staged.remove(path);
     state = state.copyWith(
@@ -605,6 +617,7 @@ class SettingsNotifier extends Notifier<SettingsState> {
         changes: changes,
       );
       if (_stale(server)) return;
+      _dropLiveRead();
       // Fold staged → values on success; a credential is kept only as set.
       final newValues = Map<String, dynamic>.from(state.values);
       final newSecrets = Set<String>.from(state.secretsSet);

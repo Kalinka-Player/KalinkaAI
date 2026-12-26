@@ -572,6 +572,12 @@ class ModuleSpec {
     sections: _listOf(j['sections'], SectionSpec.fromJson),
   );
 
+  /// Every field in the module, its sections' included.
+  Iterable<FieldSpec> get allFields sync* {
+    yield* fields;
+    yield* _fieldsWithin(sections);
+  }
+
   /// Every collection in the module, its sections' included.
   Iterable<CollectionSpec> get allCollections sync* {
     yield* collections;
@@ -662,8 +668,7 @@ class PresentationSchema {
     for (final page in pages) {
       yield* _fieldsWithin(page.sections);
       for (final module in page.modules) {
-        yield* module.fields;
-        yield* _fieldsWithin(module.sections);
+        yield* module.allFields;
       }
     }
   }

@@ -116,6 +116,9 @@ sections. Give each control one owner so plugin enable switches and status views
   badges beside the name only in wide layouts. Keep these details in About on all
   screen sizes. Preserve compatibility checks and restart requirements when changing
   [plugin settings](../lib/screens/plugin_settings_screen.dart).
+  While in view, that page keeps its live status lines current: every five seconds while
+  they change, then less and less often until it stops. Each read has the server contact
+  every music folder and share.
 - **Network and storage.** Rename the streamer inside its [details card](../lib/screens/server_configuration_screen.dart).
   The [network host name](../lib/widgets/network/network_settings.dart) is separate. Keep
   [IP edits](../lib/widgets/network/address_editor.dart) scoped to one interface. Leave manual

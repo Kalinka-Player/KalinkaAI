@@ -2,6 +2,8 @@
 // server does not send it, and the field starts a new value on the first
 // edit rather than revealing or appending to one it does not have.
 
+import 'dart:async';
+
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -84,9 +86,14 @@ class _FakeApi implements KalinkaPlayerProxy {
 
   final Map<String, dynamic> envelope;
   final PresentationSchema schema;
+  Completer<void>? reading;
+  Completer<void>? saving;
 
   @override
-  Future<Map<String, dynamic>> getSettings() async => envelope;
+  Future<Map<String, dynamic>> getSettings() async {
+    await reading?.future;
+    return envelope;
+  }
 
   @override
   Future<PresentationSchema> getSettingsSchema() async => schema;
@@ -95,7 +102,10 @@ class _FakeApi implements KalinkaPlayerProxy {
   Future<Set<String>?> saveSettings({
     required String schemaVersion,
     required Map<String, dynamic> changes,
-  }) async => null;
+  }) async {
+    await saving?.future;
+    return null;
+  }
 
   @override
   Future<List<ConfigIssue>> validateSettings({
@@ -347,6 +357,29 @@ void main() {
       expect(state.hasHiddenSecret(_password), isTrue);
       expect(state.values['base_config.server.port'], 9001);
     });
+
+    for (final begun in ['before', 'during']) {
+      test('a read begun $begun a save does not undo it', () async {
+        final container = _container();
+        final notifier = await _loaded(container);
+        final api = container.read(kalinkaProxyProvider) as _FakeApi;
+        notifier.stageChange(_password, '');
+        api
+          ..reading = Completer()
+          ..saving = Completer();
+        late final Future<void> read;
+        if (begun == 'before') read = notifier.refreshOptions();
+        final save = notifier.applyChanges();
+        await pumpEventQueue();
+        if (begun == 'during') read = notifier.refreshOptions();
+        api.saving!.complete();
+        await save;
+        expect(container.read(settingsProvider).secretsSet, isEmpty);
+        api.reading!.complete();
+        await read;
+        expect(container.read(settingsProvider).secretsSet, isEmpty);
+      });
+    }
 
     test('typing an unset credential back to empty unstages it', () async {
       final container = _container();

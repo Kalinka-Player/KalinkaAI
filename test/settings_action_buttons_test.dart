@@ -286,6 +286,30 @@ void main() {
     expect(app.read(settingsProvider).secretsSet, contains('token'));
   });
 
+  testWidgets('a background refresh leaves an action its own read', (
+    tester,
+  ) async {
+    final api = _Service()..saving = Completer();
+    final app = await _open(tester, api);
+    final settings = app.read(settingsProvider.notifier);
+    await tester.tap(find.text('Connect'));
+    await tester.pump();
+    final early = settings.refreshOptions();
+    final read = api.reading = Completer<void>();
+    api.saving!.complete();
+    await tester.pump();
+    final reads = api.reads;
+    api.failRead = true;
+    final joined = settings.refreshOptions();
+    await tester.pump();
+    expect(api.reads, reads);
+    read.complete();
+    await Future.wait([early, joined]);
+    await tester.pumpAndSettle();
+    expect(find.text('DEMO-4826'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox());
+  });
+
   testWidgets('the approval details survive leaving during the save', (
     tester,
   ) async {
