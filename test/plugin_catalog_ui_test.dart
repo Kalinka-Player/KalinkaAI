@@ -235,6 +235,15 @@ class _Proxy implements KalinkaPlayerProxy {
     };
   }
 
+  /// What `/server/config` answers, and how often it was asked.
+  Map<String, dynamic>? settings;
+  int settingsReads = 0;
+  @override
+  Future<Map<String, dynamic>> getSettings() async {
+    settingsReads++;
+    return {'values': settings ?? (throw Exception('offline'))};
+  }
+
   @override
   Future<StorageDeviceList> listStorageDevices() async =>
       StorageDeviceList.fromJson({
@@ -2647,6 +2656,128 @@ void main() {
       );
     },
   );
+
+  testWidgets('a status line is kept current while its page is on screen', (
+    tester,
+  ) async {
+    const status = 'input_modules.localfiles.database.status_view';
+    const region = 'input_modules.localfiles.region';
+    final module = _moduleSpec('localfiles')
+      ..['sections'] = [
+        {
+          'id': 'input_modules.localfiles.database',
+          'title': 'Database',
+          'fields': [
+            {
+              'path': status,
+              'label': 'Status',
+              'widget': 'rich_text',
+              'type': 'str',
+              'readonly': true,
+              'dynamic': true,
+            },
+          ],
+        },
+      ];
+    final proxy = _Proxy({'enabled': true, 'catalog_browsing': true})
+      ..settings = {status: 'Downloading 32%'};
+    final container = await _container(
+      proxy,
+      _CatalogApi(_catalog()),
+      settings: SettingsState(
+        schema: PresentationSchema.fromJson({
+          'schema_version': '1',
+          'pages': [
+            {
+              'id': 'input_modules',
+              'title': 'Modules',
+              'modules': [module],
+            },
+          ],
+        }),
+        values: const {
+          'input_modules.localfiles.enabled': true,
+          status: 'Downloading 0%',
+        },
+      ),
+      live: _Live(
+        ModulesAndDevices(inputModules: [_module('localfiles')], devices: []),
+      ),
+    );
+    Finder says(String text) => find.textContaining(text, findRichText: true);
+    Future<void> wait() async {
+      await tester.pump(const Duration(seconds: 6));
+      await tester.pump();
+    }
+
+    await _screen(tester, container);
+    expect(proxy.settingsReads, 0);
+    await _open(tester, 'localfiles');
+    expect(says('Downloading 32%'), findsOneWidget);
+
+    final field = _onPage<PluginSettingsScreen>(find.byType(TextField));
+    await tester.enterText(field, 'GB');
+    proxy.settings = {status: 'Downloading 35%', region: 'US'};
+    await wait();
+    expect(says('Downloading 35%'), findsOneWidget);
+    expect(container.read(settingsProvider).stagedChanges, {region: 'GB'});
+    expect(tester.testTextInput.hasAnyClients, isTrue);
+
+    proxy.settings = null;
+    await wait();
+    expect(says('Downloading 35%'), findsOneWidget);
+    proxy.settings = {status: 'Ready'};
+    await wait();
+    expect(says('Ready'), findsWidgets);
+
+    Future<void> still() async {
+      await tester.pump();
+      final reads = proxy.settingsReads;
+      await tester.pump(const Duration(minutes: 2));
+      expect(proxy.settingsReads, reads);
+    }
+
+    Future<int> readsIn(int minutes) async {
+      final before = proxy.settingsReads;
+      for (var s = 0; s < 60 * minutes; s++) {
+        await tester.pump(const Duration(seconds: 1));
+      }
+      return proxy.settingsReads - before;
+    }
+
+    // Nothing changes, so the streamer is asked less, then no more.
+    expect(await readsIn(1), 4);
+    expect(await readsIn(10), 10);
+    await still();
+    // A saved change may set something going.
+    await container.read(settingsProvider.notifier).applyChanges();
+    proxy.settings = {status: 'Downloading 0%'};
+    await wait();
+    expect(says('Downloading 0%'), findsOneWidget);
+
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+    final unfocused = proxy.settingsReads;
+    await wait();
+    expect(proxy.settingsReads, unfocused + 1);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
+    await still();
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    final back = proxy.settingsReads;
+    await tester.pump();
+    expect(proxy.settingsReads, back);
+    await wait();
+    expect(proxy.settingsReads, back + 1);
+
+    await _about(tester, 'localfiles');
+    await still();
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    expect(find.byType(PluginSettingsScreen), findsNothing);
+    await still();
+  });
 
   testWidgets(
     'plugin descriptions sit below the settings title and ordinary edits stay pending on return',
