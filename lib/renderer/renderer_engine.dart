@@ -44,11 +44,38 @@ class RendererEngine {
   // Owner routes, oldest to newest.
   final List<Object> _attached = [];
   Timer? _graceTimer;
+  Timer? _feedback;
+  final _clock = Stopwatch()..start();
+
+  MusicOutput? get _music =>
+      _backend is MusicOutput ? _backend as MusicOutput : null;
+
+  pb.Playout? get _playout {
+    final value = _music?.playout;
+    if (value == null || !_continuous) return null;
+    return pb.Playout(
+      frame: Int64(value.frame),
+      queuedFrames: Int64(value.queued),
+      monotonicNs: Int64(_clock.elapsedMicroseconds) * 1000,
+    );
+  }
+
+  bool get _continuous =>
+      _current != null && isMusicStream(_current!.mimeType, _current!.uri);
+
   pb.Source? _current;
   final List<pb.Source> _queued = [];
   pb.PlaybackState _lastState = pb.PlaybackState.PLAYBACK_STATE_STOPPED;
   pb.DeviceInfo? _deviceInfo;
+  AudioFormat? _decoded;
   int? _durationMs;
+
+  void _resetFormat() {
+    _deviceInfo = null;
+    _decoded = null;
+    _durationMs = null;
+  }
+
   pb.ErrorInfo? _lastError;
   int _nextGeneration = 0;
   int? _activeGeneration;
@@ -70,6 +97,7 @@ class RendererEngine {
 
   /// For Hello: what the backend decodes. No DSD, live PCM, DSP or levels.
   pb.Capabilities get capabilities => pb.Capabilities(
+    musicPcm: _music?.supportsMusic == true ? 2 : 0,
     formats: [
       for (final format in _backend.formats)
         pb.MediaFormat(
@@ -88,6 +116,7 @@ class RendererEngine {
 
   void dispose() {
     _graceTimer?.cancel();
+    _feedback?.cancel();
     _backendSub.cancel();
     _backend.dispose();
     _messages.close();
@@ -211,14 +240,14 @@ class RendererEngine {
   void _endSession() {
     final volumeToRestore = _session?.volumeToRestore;
     _session = null;
+    _feedback?.cancel();
     _graceTimer?.cancel();
     _graceTimer = null;
     _attached.clear();
     _queued.clear();
     _current = null;
     _activeGeneration = null;
-    _deviceInfo = null;
-    _durationMs = null;
+    _resetFormat();
     _lastError = null;
     _backend.stop();
     if (volumeToRestore != null) _applyVolume(volumeToRestore);
@@ -268,8 +297,7 @@ class RendererEngine {
         if (_current != null) {
           _current = null;
           _activeGeneration = null;
-          _deviceInfo = null;
-          _durationMs = null;
+          _resetFormat();
           _lastError = null;
           _backend.stop();
           _emitState(pb.PlaybackState.PLAYBACK_STATE_FINISHED, null);
@@ -295,8 +323,7 @@ class RendererEngine {
         final hadCurrent = _current != null;
         _current = null;
         _activeGeneration = null;
-        _deviceInfo = null;
-        _durationMs = null;
+        _resetFormat();
         _lastError = null;
         _backend.stop();
         if (hadCurrent) {
@@ -336,8 +363,7 @@ class RendererEngine {
         _start(_queued.removeAt(0), previousToken: token);
       } else {
         _activeGeneration = null;
-        _deviceInfo = null;
-        _durationMs = null;
+        _resetFormat();
         _lastError = null;
         _backend.stop();
         _emitState(pb.PlaybackState.PLAYBACK_STATE_FINISHED, token);
@@ -376,8 +402,7 @@ class RendererEngine {
   void _start(pb.Source source, {String? previousToken, bool advance = false}) {
     final previous = previousToken ?? _current?.sourceToken;
     _current = source;
-    _deviceInfo = null;
-    _durationMs = null;
+    _resetFormat();
     _lastError = null;
     final generation = ++_nextGeneration;
     _activeGeneration = generation;
@@ -428,12 +453,20 @@ class RendererEngine {
           _emitState(pb.PlaybackState.PLAYBACK_STATE_PAUSED, token);
         }
       case BackendDeviceFormat(
+        :final decoded,
         :final sampleRateHz,
         :final channels,
         :final bitsPerSample,
         :final sampleFormat,
       ):
         if (token == null || sampleRateHz <= 0) return;
+        _decoded = decoded == null
+            ? null
+            : (AudioFormat()
+                ..sampleRateHz = decoded.rate
+                ..channels = decoded.channels
+                ..bitsPerSample = decoded.depth
+                ..sampleFormat = 'PCM');
         _deviceInfo = pb.DeviceInfo()
           ..format = (AudioFormat()
             ..sampleRateHz = sampleRateHz
@@ -443,7 +476,10 @@ class RendererEngine {
           // Web Audio resamples to the context rate and mixes with every
           // other tab; nothing here is ever the card on its own.
           ..access = pb.DeviceAccess.DEVICE_ACCESS_SHARED;
-        _restate(token);
+        if (!_continuous ||
+            _lastState != pb.PlaybackState.PLAYBACK_STATE_PREPARING) {
+          _restate(token);
+        }
       case BackendMixRateChanged():
         break;
       case BackendDuration(:final durationMs):
@@ -458,11 +494,13 @@ class RendererEngine {
           _current = null;
           _activeGeneration = null;
           _emitState(pb.PlaybackState.PLAYBACK_STATE_FINISHED, token);
+          _resetFormat();
         }
       case BackendFailed(:final kind, :final message):
         final positionMs = _backend.positionMs;
         _current = null;
         _activeGeneration = null;
+        _resetFormat();
         _backend.stop();
         final error = pb.ErrorInfo()
           ..source = _errorSource(kind)
@@ -497,16 +535,28 @@ class RendererEngine {
   void _emitState(pb.PlaybackState state, String? token, {int? positionMs}) {
     _lastState = state;
     _lastError = null;
+    _feedback?.cancel();
+    if (_continuous && state == pb.PlaybackState.PLAYBACK_STATE_PLAYING) {
+      final generation = _activeGeneration;
+      _feedback = Timer(const Duration(milliseconds: 50), () {
+        if (generation == _activeGeneration &&
+            token == _current?.sourceToken &&
+            _lastState == state) {
+          _emitState(state, token);
+        }
+      });
+    }
+    final playout = _playout;
     final message = pb.PlaybackStateChanged()
       ..state = state
       ..positionMs = Int64(positionMs ?? _backend.positionMs)
-      ..positionValid =
-          state == pb.PlaybackState.PLAYBACK_STATE_PLAYING ||
-          state == pb.PlaybackState.PLAYBACK_STATE_PAUSED
+      ..positionValid = _positionValid(playout)
       ..atUnixMs = _now();
+    if (playout != null && message.positionValid) message.playout = playout;
     if (token != null) message.sourceToken = token;
     final deviceInfo = _deviceInfo;
     if (deviceInfo != null) message.deviceInfo = deviceInfo;
+    if (_decoded case final decoded?) message.format = decoded;
     final durationMs = _durationMs;
     if (durationMs != null) message.durationMs = Int64(durationMs);
     _emitSession(pb.Envelope()..playbackStateChanged = message);
@@ -521,20 +571,26 @@ class RendererEngine {
     );
   }
 
+  bool _positionValid(pb.Playout? playout) =>
+      (!_continuous || playout != null) &&
+      (_lastState == pb.PlaybackState.PLAYBACK_STATE_PLAYING ||
+          _lastState == pb.PlaybackState.PLAYBACK_STATE_PAUSED);
+
   void _emitSnapshot({Object? target}) {
+    final playout = _playout;
     final snapshot = pb.StateSnapshot()
       ..playbackState = _lastState
       ..positionMs = Int64(_backend.positionMs)
-      ..positionValid =
-          _lastState == pb.PlaybackState.PLAYBACK_STATE_PLAYING ||
-          _lastState == pb.PlaybackState.PLAYBACK_STATE_PAUSED
+      ..positionValid = _positionValid(playout)
       ..capturedAtUnixMs = _now()
       ..volume = _volumeState()
       ..queuedSourceTokens.addAll([for (final s in _queued) s.sourceToken]);
     final current = _current;
+    if (playout != null && snapshot.positionValid) snapshot.playout = playout;
     if (current != null) snapshot.currentSource = current;
     final deviceInfo = _deviceInfo;
     if (deviceInfo != null) snapshot.deviceInfo = deviceInfo;
+    if (_decoded case final decoded?) snapshot.format = decoded;
     final durationMs = _durationMs;
     if (durationMs != null) snapshot.durationMs = Int64(durationMs);
     final error = _lastError;

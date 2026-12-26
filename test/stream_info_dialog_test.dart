@@ -480,6 +480,40 @@ void main() {
         'Output',
       ]);
     });
+    test('a direct FLAC stream shows the decoder and browser separately', () {
+      final state = _playing()
+        ..mimeType = 'audio/flac'
+        ..audioCodec = null
+        ..currentTrack = Track(
+          id: 'kalinka:qobuz:track:1',
+          title: 'T',
+          duration: 1,
+        )
+        ..audioInfo = AudioInfo.fromJson({
+          'sample_format': 'PCM',
+          'sample_rate': 96000,
+          'bits_per_sample': 24,
+          'channels': 2,
+          'duration_ms': 1000,
+          'output': {
+            'sample_format': 'FLOAT32',
+            'sample_rate': 48000,
+            'bits_per_sample': 32,
+            'channels': 2,
+            'access': 'shared',
+          },
+        });
+      final stages = signalStages(state, DeviceVolume.empty, inBrowser: true);
+      expect(stages.map((s) => s.label), [
+        'Source',
+        'Decoded stream',
+        'Resampling',
+        'Output',
+      ]);
+      expect(stages.first.detail, contains('24-bit'));
+      expect(stages.first.detail, contains('96 kHz'));
+      expect(stages[2].detail, '96 kHz to 48 kHz, by the browser');
+    });
     for (final (rate, changed) in [
       (44100, '44.1 kHz to 48 kHz, by the browser'),
       (48000, null),

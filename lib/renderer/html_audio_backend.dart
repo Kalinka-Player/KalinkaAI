@@ -26,7 +26,13 @@ String _container(String value) {
   };
 }
 
-class HtmlAudioBackend implements RendererAudioBackend {
+class HtmlAudioBackend implements RendererAudioBackend, MusicOutput {
+  @override
+  bool get supportsMusic => _canSchedule;
+
+  @override
+  ({int frame, int queued})? get playout => _scheduled?.playout;
+
   web.HTMLAudioElement? _live;
   web.AudioContext? _formatContext;
   web.MediaDevices? _mediaDevices;
@@ -213,7 +219,8 @@ class HtmlAudioBackend implements RendererAudioBackend {
     _playWhenReady = true;
     _generation = generation;
     _retireLive();
-    if (!advance) _discardSchedule();
+    final music = isMusicStream(mimeType, uri);
+    if (!advance && !music) _discardSchedule();
     if (!_canSchedule) {
       _events.add(
         BackendFailed(
@@ -226,7 +233,7 @@ class HtmlAudioBackend implements RendererAudioBackend {
     }
     // Pages served over plain HTTP are not told of device changes, and one
     // can happen without leaving the window.
-    refreshMixRate();
+    if (!music || _scheduled == null) refreshMixRate();
     final player = _scheduled ??= ScheduledAudio(
       _formatContext!,
       _events.add,
