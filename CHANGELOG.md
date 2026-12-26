@@ -12,6 +12,10 @@ To put something in front of users once they have the release, add one `> [!IMPO
 
 ## Unreleased
 
+- Seeking keeps the signal path steady while the next part of the track loads.
+
+- When the server skips tracks it cannot play, the app shows the reason once. For DSD with conversion disabled, it explains which setting to change.
+
 - Direct browser playback now shows the decoded rate and any browser resampling in the signal path, including the original bit depth for FLAC and WAV.
 
 - Browser playback keeps one audio clock across compatible tracks the server converts to PCM, FLAC or Ogg Vorbis. Seeking keeps the current track and displays the requested position while the new audio loads.

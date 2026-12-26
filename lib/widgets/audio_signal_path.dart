@@ -118,12 +118,11 @@ List<SignalStage> signalStages(
   // A browser playing a file itself does not state what it decodes.
   final unstated =
       audio != null && decodedRate == 0 && !codec.startsWith('DSD');
-  final sentRate =
-      sent?.sampleRate ?? (unstated ? originalRate(state) : decodedRate);
+  // During a seek the server can report the path before the new stream opens.
+  final converted = (steps?.lastIndexWhere((s) => s.kind == 'sent') ?? -1) + 1;
+  final directRate = unstated ? originalRate(state) : decodedRate;
+  final sentRate = sent?.sampleRate ?? (converted > 0 ? 0 : directRate);
   final sentPcm = sent != null || unstated || _isPcm(audio?.sampleFormat ?? '');
-  final converted = sent == null || steps == null
-      ? 0
-      : steps.lastIndexWhere((s) => s.kind == 'sent') + 1;
   final ownSteps = steps?.skip(converted);
   // A step of any other kind may resample, and the renderer then says so.
   final stepsMayResample =
