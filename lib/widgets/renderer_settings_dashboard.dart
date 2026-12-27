@@ -557,6 +557,7 @@ class OutputSettingsLayout extends ConsumerWidget {
           s.currentTrack?.id,
           s.state,
           s.audioInfo,
+          s.transcoded,
           s.mimeType,
           s.audioCodec,
         ),

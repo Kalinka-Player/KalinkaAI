@@ -4,6 +4,7 @@ Exercise the actual browser backend, worker scripts and WebAssembly without
 a Kalinka server. Requires Chromium, optionally set CHROME_EXECUTABLE.
 """
 
+from contextlib import ExitStack
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import io
 import json
@@ -12,6 +13,7 @@ from pathlib import Path
 from queue import Queue
 import re
 import shutil
+import socket
 import struct
 import subprocess
 import sys
@@ -34,6 +36,18 @@ def wav(frames):
         ramp = struct.pack("<65536H", *range(65536))
         track.writeframes((ramp * (frames // 65536 + 1))[: frames * 2])
     return output.getvalue()
+
+
+def music_pcm():
+    first = (1 << 42) + 81
+    data = bytearray(struct.pack("<8sIHHQQ", b"KALPCM2", 88200, 1, 1, 9123456789, first))
+    pcm = wav(STREAM_FRAMES)[44:]
+    for at in range(0, STREAM_FRAMES, 4001):
+        block = pcm[at * 2:(at + 4001) * 2]
+        data.extend(struct.pack("<QII", first + at, len(block) // 2, len(block)))
+        data.extend(block)
+    data.extend(struct.pack("<QII", first + STREAM_FRAMES, 0, 0))
+    return bytes(data)
 
 
 def endless_wav(frames):
@@ -72,15 +86,16 @@ HTMLMediaElement.prototype.play = function() {
 const post = Worker.prototype.postMessage;
 let firstDisc;
 // The playing track has the network to itself until it has read ahead.
+let checkingQueue = true;
 const opened = [], readAhead = new Set();
 Worker.prototype.postMessage = function(data, ...rest) {
-  if (data?.type === 'open') {
+  if (checkingQueue && data?.type === 'open') {
     opened.push(this);
     this.addEventListener('message', ({data}) => {
-      if (data.filled || data.last || data.live) readAhead.add(this);
+      if (data.filled || data.last || data.ended || data.live) readAhead.add(this);
     });
   }
-  if (data?.type === 'readAhead') {
+  if (checkingQueue && data?.type === 'readAhead') {
     const playing = opened[opened.indexOf(this) - 1];
     // The app hears of the same message before the listener above does.
     setTimeout(() => {
@@ -110,9 +125,14 @@ AudioBufferSourceNode.prototype.start = function(when, offset) {
 };
 AudioBufferSourceNode.prototype.stop = function() {
   scheduled.delete(this);
+  if (!scheduled.size) origin = null;
   stopNode.apply(this, arguments);
 };
-function checkSchedule() {
+function resetSchedule() {
+  scheduled.clear();
+  origin = null;
+}
+function checkSchedule(firstFrames = discFrames, firstOffset = 137, streams = 3) {
   let frames = 0;
   for (const [node, first] of scheduled) {
     if (frames !== first) return 'discontinuity at ' + frames;
@@ -121,19 +141,30 @@ function checkSchedule() {
     const samples = node.buffer.getChannelData(0);
     for (let i = 0; i < samples.length; ++i) {
       const at = frames + i;
-      const source = at < discFrames ? at + 137 : (at - discFrames) % streamFrames;
+      const source = at < firstFrames ? at + firstOffset : (at - firstFrames) % streamFrames;
       if (samples[i] !== (source << 16 >> 16) / 32768) return 'wrong sample at ' + at;
     }
     frames += samples.length;
   }
-  if (frames !== discFrames + 2 * streamFrames)
+  if (frames !== firstFrames + streams * streamFrames)
     return 'wrong frame count ' + frames;
   return 'ok';
+}
+let album, vorbis;
+function reference(frame, channel) {
+  const at = 6 * frame + 3 * channel;
+  return (album.getUint16(at, true) + album.getInt8(at + 2) * 65536) / 8388608;
 }
 function decode([path, expected]) {
   return new Promise((resolve, reject) => {
     const worker = new Worker('/cue/worker.js');
     let total = 0;
+    const ogg = path.includes('.ogg?epoch=');
+    const offline = path.startsWith('/album.') ?
+      new OfflineAudioContext(2, expected, ogg ? 48000 : 176400) : null;
+    const expectedSample = ogg ? (i, ch) => vorbis[ch][i] : reference;
+    const unsplit = path.startsWith('/whole.ogg');
+    if (unsplit) vorbis = [new Float32Array(expected), new Float32Array(expected)];
     const tone = path.startsWith('/server/tones/');
     const url = new URL(path, location);
     // As on a LAN, the renderer receives a URL with a different host name.
@@ -143,7 +174,24 @@ function decode([path, expected]) {
     worker.onerror = reject;
     worker.onmessage = ({data}) => {
       if (data.error) return reject(path + ' ' + data.error);
+      if (ogg && data.epoch !== url.searchParams.get('epoch')) return reject('lost Ogg epoch');
       if (data.planes) {
+        if (unsplit) data.planes.forEach((p, ch) => vorbis[ch].set(p, total));
+        if (offline) {
+          if (data.planes.length !== 2 || data.sampleRate !== offline.sampleRate)
+            return reject('wrong album format');
+          const block = offline.createBufferSource();
+          block.buffer = offline.createBuffer(2, data.planes[0].length, data.sampleRate);
+          data.planes.forEach((plane, ch) => block.buffer.copyToChannel(plane, ch));
+          block.connect(offline.destination);
+          start.call(block, total / data.sampleRate);
+          for (let i = 0; i < data.planes[0].length; ++i) {
+            for (let ch = 0; ch < 2; ++ch) {
+              if (data.planes[ch][i] !== expectedSample(total + i, ch))
+                return reject('wrong album sample at frame ' + (total + i));
+            }
+          }
+        }
         total += data.planes[0].length;
         data.planes.forEach((plane, ch) => {
           sound[ch] ||= plane.some(sample => Math.abs(sample) > 0.001);
@@ -156,10 +204,21 @@ function decode([path, expected]) {
         else if (tone && (sound[0] !== !path.endsWith('/right.flac') ||
                           sound[1] !== !path.endsWith('/left.flac')))
           reject(path + ' played on the wrong channel');
+        else if (offline) offline.startRendering().then(rendered => {
+          for (let ch = 0; ch < 2; ++ch) {
+            const samples = rendered.getChannelData(ch);
+            for (let i = 0; i < expected; ++i) {
+              if (samples[i] !== expectedSample(i, ch))
+                return reject('wrong rendered sample at frame ' + i);
+            }
+          }
+          resolve();
+        }, reject);
         else resolve();
       } else worker.postMessage({type:'next'});
     };
-    worker.postMessage({type:'open', uri:url.href, format:path.endsWith('.flac') ? 'audio/flac' : ''});
+    worker.postMessage({type:'open', uri:url.href, music:!!offline || ogg, format:ogg ? 'audio/ogg' : path.includes('.pcm?') ?
+      'application/vnd.kalinka.music-pcm' : url.pathname.endsWith('.flac') ? 'audio/flac' : ''});
   });
 }
 // Playback has to survive a failed read and then 25 seconds without a server.
@@ -190,21 +249,85 @@ async function checkReadAhead(path) {
   if ((await server('status')).refused > 5) throw path + ' kept asking the server';
   worker.terminate();
 }
+async function replaceBlockedReader() {
+  const worker = new Worker('/cue/worker.js');
+  const open = (name, epoch) => new Promise((resolve, reject) => {
+    worker.onmessage = ({data}) => {
+      if (data.epoch !== epoch) reject('stale reply from displaced generation');
+      else resolve(data);
+    };
+    worker.onerror = reject;
+    worker.postMessage({type: 'open', format: 'application/vnd.kalinka.music-pcm',
+                        uri: new URL('/' + name + '.pcm?epoch=' + epoch, location).href});
+  });
+  try {
+    const first = await open('blocked', '7');
+    if (first.planes?.[0].length !== 4001) throw new Error('missing first record');
+    worker.postMessage('next');
+    const replacement = await open('stream', '9123456789');
+    if (replacement.planes?.[0][1] !== 1 / 32768) throw new Error('wrong replacement');
+    for (const [file, epoch] of [['stale', '8'], ['short', '9'], ['gap', '10']]) {
+      if (!(await open(file, epoch)).error) throw new Error('accepted ' + file);
+    }
+  } finally {
+    worker.terminate();
+  }
+}
+async function incrementalFlac() {
+  const worker = new Worker('/cue/worker.js');
+  const url = new URL('/silent.flac?epoch=19', location);
+  try {
+    await new Promise((resolve, reject) => {
+      let total = 0;
+      worker.onerror = reject;
+      worker.onmessage = async ({data}) => {
+        if (data.error) return reject(data.error);
+        if (data.planes) {
+          if (!total) await fetch('/release', {method:'POST'});
+          if (data.planes.some(p => p.some(sample => sample !== 0))) return reject('noise');
+          total += data.planes[0].length;
+        }
+        if (data.last || data.ended) {
+          if (total !== 17 * 44100) return reject('silent FLAC lost samples');
+          resolve();
+        } else worker.postMessage('next');
+      };
+      worker.postMessage({type:'open', uri:url.href, format:'audio/flac', music:true});
+    });
+  } finally {
+    worker.terminate();
+  }
+}
 async function report(failure) {
+  checkingQueue = false;
   if (!failure) {
     try {
       await checkReadAhead('/ahead.wav');
-      for (const file of Object.entries(FIXTURES)) await decode(file);
+      const schedule = checkSchedule();
+      if (schedule !== 'ok') throw new Error(schedule);
+      await probeSeek();
+      const resumed = checkSchedule(160000, 0, 1);
+      if (resumed !== 'ok') throw new Error('after direct seek: ' + resumed);
+      if (SILENT_FLAC) await incrementalFlac();
+      await replaceBlockedReader();
+      const files = FIXTURES;
+      if (files['/album.flac?epoch=2'])
+        album = new DataView(await (await fetch('/album.raw')).arrayBuffer());
+      for (const file of Object.entries(files)) {
+        await decode(file);
+        if (file[0].startsWith('/album.')) await fetch('/consumed', {method:'POST', body:''});
+      }
     } catch (e) { failure = String(e); }
   }
   if (live !== 1) error ||= 'expected one HTML Audio live stream';
-  fetch('/result', {method:'POST', body:failure || error || checkSchedule()});
+  fetch('/result', {method:'POST', body:failure || error || 'ok'});
 }
 window.onerror = message => report(message);
 </script><script src="/app.js"></script>"""
 
 
-def run(tmp, player):
+def run(tmp, player, resources):
+    producer_process = None
     fixtures = {
         "click.mpc": 2717,
         "ladder.mpc": 264600,
@@ -230,12 +353,56 @@ def run(tmp, player):
         "/disc.wav": wav(160000),
         "/stream.wav": endless_wav(STREAM_FRAMES),
         "/ahead.wav": wav(AHEAD_FRAMES),
+        "/stream.pcm?epoch=9123456789": music_pcm(),
     }
     flaky = FlakyFile()
+    files["/once.pcm?epoch=9123456789"] = files["/stream.pcm?epoch=9123456789"]
+    flac = shutil.which("flac")
+    if flac:
+        files["/silent.flac?epoch=19"] = subprocess.run(
+            [flac, "--silent", "--no-padding", "--no-seektable", "--force-raw-format",
+             "--channels=2", "--bps=16", "--sample-rate=44100", "--sign=signed",
+             "--endian=little", "-c", "-"],
+            check=True, input=bytes(17 * 44100 * 4), stdout=subprocess.PIPE,
+        ).stdout
+    ready = threading.Event()
+    released = threading.Event()
+    record = bytearray(files["/stream.pcm?epoch=9123456789"][:32 + 16 + 4001 * 2])
+    struct.pack_into("<I", record, 8, 16000)
+    struct.pack_into("<Q", record, 16, 7)
+    files["/blocked.pcm?epoch=7"] = files["/stale.pcm?epoch=8"] = bytes(record)
+    struct.pack_into("<Q", record, 16, 9)
+    files["/short.pcm?epoch=9"] = record[:-1]
+    struct.pack_into("<Q", record, 16, 10)
+    record[32] += 1
+    files["/gap.pcm?epoch=10"] = record
     files["/content/live"] = files["/disc.wav"]
     if player:
+        producer = player / "benchmarks/continuous_album.py"
+        if producer.exists() and (player / "packages/kalinka-transcoder/build/kalinka-transcoder").exists():
+            env = dict(os.environ, PYTHONPATH=os.pathsep.join(
+                str(src) for src in (player / "packages").glob("*/src")
+            ))
+            python = player / ".venv/bin/python"
+            control, child = socket.socketpair()
+            with child:
+                producer_process = resources.enter_context(subprocess.Popen(
+                    [python if python.exists() else sys.executable, producer, tmp, str(child.fileno())],
+                    env=env, pass_fds=(child.fileno(),),
+                ))
+            resources.enter_context(control)
+            control.settimeout(15)
+            replies = resources.enter_context(control.makefile("rb"))
+            assert replies.read(5) == b"ready"
+            fixtures["/album.pcm?epoch=1"] = fixtures["/album.flac?epoch=2"] = 88200
+            files["/album.raw"] = (tmp / "album.raw").read_bytes()
+            if (tmp / "whole.ogg").exists():
+                files["/whole.ogg?epoch=4"] = (tmp / "whole.ogg").read_bytes()
+                fixtures["/whole.ogg?epoch=4"] = fixtures["/album.ogg?epoch=3"] = 24000
         folder = player / "packages/kalinka-renderer/tests/data"
         for name in fixtures:
+            if name.startswith(("/album.", "/whole.")):
+                continue
             files["/" + name] = (folder / name).read_bytes()
         # FLAC permits an unspecified total sample count in STREAMINFO.
         unknown = bytearray((folder / "ladder.flac").read_bytes())
@@ -251,7 +418,8 @@ def run(tmp, player):
             path = f"/server/tones/{name}.flac"
             files[path] = (tones / f"{name}.flac").read_bytes()
             fixtures[path] = 144000
-    page = PAGE.replace(b"FIXTURES", json.dumps(fixtures).encode())
+    page = PAGE.replace(b"SILENT_FLAC", b"true" if flac else b"false")
+    page = page.replace(b"FIXTURES", json.dumps(fixtures).encode())
     page = page.replace(b"STREAM_FRAMES", str(STREAM_FRAMES).encode())
     files["/"] = page.replace(b"AHEAD_BYTES", str(AHEAD_BYTES).encode())
     for subdir in ("cue", "audio"):
@@ -268,14 +436,28 @@ def run(tmp, player):
             self.end_headers()
 
         def do_GET(self):
-            if self.path.startswith("/ahead.wav/"):
+            if producer_process and self.path in fixtures and self.path.startswith("/album."):
+                control.sendall(bytes([int(self.path.split("epoch=")[1])]))
+                location = replies.readline(512).strip().decode()
+                if not location.startswith("http://127.0.0.1:"):
+                    return self.send_error(500)
+                self.send_response(302)
+                self.send_header("Location", location)
+                self.end_headers()
+                return
+            if self.path.startswith("/once.pcm"):
+                data = files.pop(self.path, None)
+                if data is None:
+                    return self.send_error(409)
+            elif self.path.startswith("/ahead.wav/"):
                 flaky.cut_off |= self.path.endswith("/cut-off")
                 data = json.dumps(vars(flaky)).encode()
             else:
                 data = files.get(self.path)
             if data is None:
                 return self.send_error(404)
-            endless = self.path.startswith("/stream.")
+            blocked = self.path.startswith("/blocked.")
+            endless = blocked or self.path.startswith(("/stream.", "/album."))
             asked = "" if endless else self.headers.get("Range", "")
             part = re.fullmatch(r"bytes=(\d+)-(\d+)", asked)
             first, last = map(int, part.groups()) if part else (0, 0)
@@ -297,11 +479,33 @@ def run(tmp, player):
             if not endless:
                 self.send_header("Content-Length", str(len(data)))
             self.end_headers()
+            if self.path.startswith("/silent.flac"):
+                self.wfile.write(data[:517])
+                if not ready.wait(timeout=4):
+                    return
+                data = data[517:]
             self.wfile.write(data)
             if self.path == "/ahead.wav":
                 flaky.sent += len(data)
+            if blocked:
+                self.connection.settimeout(5)
+                try:
+                    if self.connection.recv(1) == b"":
+                        released.set()
+                except ConnectionResetError:
+                    released.set()
 
         def do_POST(self):
+            if self.path == "/release":
+                ready.set()
+                self.send_response(204)
+                self.end_headers()
+                return
+            if producer_process and self.path == "/consumed":
+                control.sendall(b"!")
+                self.send_response(204)
+                self.end_headers()
+                return
             result = self.rfile.read(int(self.headers["Content-Length"])).decode()
             self.send_response(204)
             self.end_headers()
@@ -326,6 +530,10 @@ def run(tmp, player):
                 result = results.get(timeout=40)
                 if result != "ok":
                     raise AssertionError(result)
+                if not released.wait(timeout=3):
+                    raise AssertionError("Displaced HTTP reader still connected")
+                if producer_process and producer_process.wait(timeout=10):
+                    raise AssertionError("Continuous playback failed")
                 print(
                     "Contiguous files and streams of unknown length, live routing, "
                     f"read-ahead and {len(fixtures)} codec fixtures passed"
@@ -342,5 +550,5 @@ def run(tmp, player):
 
 
 if __name__ == "__main__":
-    with tempfile.TemporaryDirectory() as work:
-        run(Path(work), Path(sys.argv[1]) if len(sys.argv) > 1 else None)
+    with tempfile.TemporaryDirectory() as work, ExitStack() as resources:
+        run(Path(work), Path(sys.argv[1]) if len(sys.argv) > 1 else None, resources)

@@ -15,9 +15,11 @@ import 'renderer_backend.dart';
 extension type _Chunk(JSObject _) implements JSObject {
   external JSArray<JSFloat32Array> get planes;
   external int get sampleRate;
+  external int? get bitsPerSample;
   external double get frames;
   external double get offset;
   external bool get last;
+  external String? get epoch;
   external bool? get ended;
   external String? get live;
   external String? get error;
@@ -39,6 +41,7 @@ class ScheduledAudio {
 
   web.AudioContext? _context;
   web.GainNode? _gain;
+  int? _sourceRate;
   double _volume;
   int _generation = 0;
   _Track? _current;
@@ -48,11 +51,25 @@ class ScheduledAudio {
 
   bool get isPaused => _paused;
 
+  ({int frame, int queued})? get playout {
+    final track = _current;
+    final context = _context;
+    if (track == null || track.origin == null || context == null) return null;
+    final latency = context.has('outputLatency') ? context.outputLatency : 0.0;
+    final now = context.currentTime - (latency.isFinite ? latency : 0);
+    final frame = ((now - track.origin!) * track.rate).floor().clamp(
+      track.offset,
+      track.until,
+    );
+    return (frame: frame, queued: track.until - frame);
+  }
+
   int get positionMs {
     final track = _current;
     if (track == null) return 0;
     final origin = track.origin;
     if (origin == null) return track.item.startOffsetMs;
+    if (track.music) return playout!.frame * 1000 ~/ track.rate;
     final position = (_context!.currentTime - origin) * track.rate;
     return (position.clamp(track.offset, track.until) * 1000 / track.rate)
         .round();
@@ -60,17 +77,32 @@ class ScheduledAudio {
 
   void play(PlaybackItem item, int generation, {required bool advance}) {
     _generation = generation;
-    _current?.dispose();
+    final old = _current;
+    final music = isMusicStream(item.mimeType, item.uri);
+    web.Worker? reader;
+    final prepared = _next?.item == item && (advance || music);
+    if (!prepared && !advance && music && old?.music == true) {
+      reader = old!.worker;
+      old.worker = null;
+    }
+    old?.dispose();
     _playing = false;
-    if (advance && _next?.item == item) {
+    if (prepared) {
       final track = _current = _next!;
+      if (!advance) track.unschedule();
       _next = null;
       _pump(track);
       return;
     }
     _next?.dispose();
     _next = null;
-    _current = _load(item);
+    _current = _load(item, reader);
+    if (music &&
+        (_paused ||
+            old?.reportedEnd == true ||
+            _context?.state == 'suspended')) {
+      resume();
+    }
   }
 
   void prepareNext(PlaybackItem? item) {
@@ -79,11 +111,13 @@ class ScheduledAudio {
     _next = item == null ? null : _load(item);
   }
 
-  _Track _load(PlaybackItem item) {
-    final track = _Track(item);
+  _Track _load(PlaybackItem item, [web.Worker? reader]) {
+    final track = _Track(item)..worker = reader;
     // Don't call the engine during play() or before the owner holds this track.
     scheduleMicrotask(() {
-      if (!track.disposed) track.load(device, () => _pump(track));
+      if (track.disposed) return;
+      track.load(device, () => _pump(track));
+      if (_paused) track.hold(true);
     });
     return track;
   }
@@ -99,6 +133,7 @@ class ScheduledAudio {
       context = web.AudioContext();
     }
     _context = context;
+    _sourceRate = rate;
     _gain = context.createGain()..connect(context.destination);
     setVolume(_volume);
     context.onstatechange = ((web.Event _) {
@@ -151,8 +186,12 @@ class ScheduledAudio {
     if (_current?.hasReadAhead ?? false) _next?.readAhead();
     try {
       if (active && track.rate != 0 && !track.reportedFormat) {
-        // Give the decoder one block of reserve before starting a new
-        // clock. A queued successor already has a deadline on that clock.
+        if (track.music &&
+            track.origin == null &&
+            _context != null &&
+            _sourceRate != track.rate) {
+          _closeClock();
+        }
         if (_context == null && !track.complete && track.pending.length < 2) {
           track.pull();
           return;
@@ -162,6 +201,13 @@ class ScheduledAudio {
         emit(
           BackendDeviceFormat(
             _generation,
+            decoded: track.channels == 0
+                ? null
+                : (
+                    rate: track.rate,
+                    channels: track.channels,
+                    depth: track.depth,
+                  ),
             sampleRateHz: device.sampleRate.round(),
             channels: device.destination.channelCount,
             bitsPerSample: 32,
@@ -218,19 +264,20 @@ class ScheduledAudio {
 
   void _schedule(_Track track, web.AudioBuffer buffer, double? boundary) {
     final context = _context!;
+    final node = context.createBufferSource()
+      ..buffer = buffer
+      ..connect(_gain!);
     final now = context.currentTime;
     final rate = track.rate;
     final first = track.until;
     var when = track.origin == null ? boundary : track.origin! + first / rate;
     if (when == null || when < now) {
-      when = ((now + 0.04) * context.sampleRate).ceil() / context.sampleRate;
+      final lead = track.music && track.origin == null ? 0.016 : 0.04;
+      when = ((now + lead) * context.sampleRate).ceil() / context.sampleRate;
       track.origin = when - first / rate;
     }
     // Keep one origin for all blocks to avoid cumulative rounding error.
     track.origin ??= when - first / rate;
-    final node = context.createBufferSource()
-      ..buffer = buffer
-      ..connect(_gain!);
     track.scheduled.add(node);
     node.onended = ((web.Event _) {
       if (track.disposed) return;
@@ -249,12 +296,14 @@ class ScheduledAudio {
   }
 
   void pause() {
+    _current?.hold(true);
     _paused = true;
     _playing = false;
     unawaited(_setSuspended(true));
   }
 
   void resume() {
+    _current?.hold(false);
     _paused = false;
     unawaited(_setSuspended(false));
     if (_current != null) _pump(_current!);
@@ -262,7 +311,9 @@ class ScheduledAudio {
 
   void seek(int positionMs) {
     final item = _current!.item;
-    final following = _next?.item;
+    final following = _next;
+    _next = null;
+    following?.unschedule();
     play(
       (
         uri: item.uri,
@@ -273,7 +324,7 @@ class ScheduledAudio {
       _generation,
       advance: false,
     );
-    prepareNext(following);
+    _next = following;
   }
 
   void setVolume(double value) {
@@ -285,6 +336,10 @@ class ScheduledAudio {
     _current?.dispose();
     _next?.dispose();
     _current = _next = null;
+    _closeClock();
+  }
+
+  void _closeClock() {
     _context?.onstatechange = null;
     _context?.close();
     _context = null;
@@ -294,11 +349,13 @@ class ScheduledAudio {
 class _Track {
   _Track(this.item);
   final PlaybackItem item;
+  late final music = isMusicStream(item.mimeType, item.uri);
   final pending = Queue<web.AudioBuffer>();
   final scheduled = <web.AudioBufferSourceNode>{};
   web.Worker? worker;
+  int channels = 0, depth = 0;
   int rate = 0, frames = 0, offset = 0, until = 0;
-  bool complete = false, disposed = false, requested = false;
+  bool complete = false, disposed = false, requested = true;
   bool reportedFormat = false, reportedEnd = false, whole = false;
   bool _readsAhead = false, _filled = false;
   int reportedFrames = 0;
@@ -323,7 +380,8 @@ class _Track {
         unawaited(_decodeInline(device, ready));
         return;
       }
-      final decoder = worker = web.Worker('cue/worker.js'.toJS);
+      final epoch = music ? Uri.parse(item.uri).queryParameters['epoch'] : null;
+      final decoder = worker ??= web.Worker('cue/worker.js'.toJS);
       decoder.onerror = ((web.Event _) {
         failure = 'The browser audio decoder could not start';
         ready();
@@ -331,6 +389,8 @@ class _Track {
       decoder.onmessage = ((web.MessageEvent event) {
         if (disposed) return;
         final chunk = _Chunk(event.data as JSObject);
+        // A cancelled fetch may already have posted a block to the event queue.
+        if (chunk.epoch != epoch) return;
         if (chunk.filled == true) {
           _filled = true;
           ready();
@@ -350,6 +410,8 @@ class _Track {
           } else {
             if (rate == 0) {
               rate = chunk.sampleRate;
+              channels = chunk.planes.toDart.length;
+              depth = chunk.bitsPerSample ?? 0;
               until = offset = chunk.offset.toInt();
             }
             frames = chunk.frames.toInt();
@@ -372,12 +434,12 @@ class _Track {
         }
         ready();
       }).toJS;
-      requested = true;
       decoder.postMessage(
         {
           'type': 'open',
           'uri': web.URL(item.uri, web.document.baseURI).href,
           'format': item.mimeType,
+          'music': music,
           'rate': item.range?.rate,
           'start': item.range?.start,
           'end': item.range?.end,
@@ -413,6 +475,10 @@ class _Track {
     }
   }
 
+  void hold(bool paused) {
+    if (music) worker?.postMessage((paused ? 'pause' : 'resume').toJS);
+  }
+
   void pull() {
     if (requested || worker == null) return;
     requested = true;
@@ -424,20 +490,27 @@ class _Track {
 
   /// Has the worker download ahead of what [pull] asks it to decode.
   void readAhead() {
-    if (_readsAhead || worker == null) return;
+    if (music || _readsAhead || worker == null) return;
     _readsAhead = true;
     worker!.postMessage({'type': 'readAhead'}.jsify());
   }
 
-  void dispose() {
-    disposed = true;
-    worker?.terminate();
-    for (final node in scheduled) {
+  void unschedule() {
+    for (final node in scheduled.toList().reversed) {
+      if (!disposed) pending.addFirst(node.buffer!);
       node.onended = null;
       node.stop();
       node.disconnect();
     }
     scheduled.clear();
+    origin = null;
+    until = offset;
+  }
+
+  void dispose() {
+    disposed = true;
+    worker?.terminate();
+    unschedule();
     pending.clear();
   }
 }

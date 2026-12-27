@@ -10,6 +10,16 @@ paragraph, however long; blank lines separate paragraphs.
 
 To put something in front of users once they have the release, add one `> [!IMPORTANT]` callout to its section: the app shows it as a banner on Home. A link at its end is where the banner leads. See KalinkaPlayer's RELEASING.md, "Announce something in the app".
 
+## Unreleased
+
+- Seeking keeps the signal path steady while the next part of the track loads.
+
+- When the server skips tracks it cannot play, the app shows the reason once. For DSD with conversion disabled, it explains which setting to change.
+
+- Direct browser playback now shows the decoded rate and any browser resampling in the signal path, including the original bit depth for FLAC and WAV.
+
+- Browser playback keeps one audio clock across compatible tracks the server converts to PCM, FLAC or Ogg Vorbis. Seeking keeps the current track and displays the requested position while the new audio loads.
+
 ## 0.34.1
 
 This patch fixes text on the streamer's built-in display. It works with server 5.19.0 or later.

@@ -1604,47 +1604,52 @@ void main() {
           },
       ]);
       final track = homeTrack('kalinka:localfiles:track:1');
-      final queue = SettableQueue(
-        PlayQueueState(
-          currentRendererId: rendererId,
-          playbackState: PlaybackState(
-            state: PlayerStateType.playing,
-            currentTrack: track,
-            mimeType: 'audio/x-dsf',
-            transcoded: const TranscodedFormat(
-              mimeType: 'audio/wav',
-              audioCodec: 'pcm',
+      final playing = PlayQueueState(
+        currentRendererId: rendererId,
+        playbackState: PlaybackState(
+          state: PlayerStateType.playing,
+          currentTrack: track,
+          mimeType: 'audio/x-dsf',
+          transcoded: const TranscodedFormat(
+            mimeType: 'audio/wav',
+            audioCodec: 'pcm',
+            sampleRate: 48000,
+          ),
+          audioInfo: AudioInfo(
+            sampleFormat: 'DSD',
+            sampleRate: 2822400,
+            channels: 2,
+            bitsPerSample: 1,
+            output: OutputInfo(
+              sampleFormat: 'PCM24_LE',
               sampleRate: 48000,
-            ),
-            audioInfo: AudioInfo(
-              sampleFormat: 'DSD',
-              sampleRate: 2822400,
+              bitsPerSample: 24,
               channels: 2,
-              bitsPerSample: 1,
-              output: OutputInfo(
-                sampleFormat: 'PCM24_LE',
-                sampleRate: 48000,
-                bitsPerSample: 24,
-                channels: 2,
-                signalPath: const SignalPath(
-                  steps: [
-                    SignalStep(kind: 'dsd_to_pcm', name: 'DSD to PCM'),
-                    SignalStep(kind: 'resample', name: 'Resampling'),
-                    SignalStep(kind: 'dsd_gain', name: 'DSD gain'),
-                    SignalStep(kind: 'dither', name: 'Dither'),
-                    SignalStep(kind: 'encode', name: 'Encoding'),
-                    SignalStep(kind: 'sent', name: 'Sent to output'),
-                    SignalStep(kind: 'float', name: '64-bit float'),
-                  ],
-                ),
+              signalPath: const SignalPath(
+                steps: [
+                  SignalStep(kind: 'dsd_to_pcm', name: 'DSD to PCM'),
+                  SignalStep(kind: 'resample', name: 'Resampling'),
+                  SignalStep(kind: 'dsd_gain', name: 'DSD gain'),
+                  SignalStep(kind: 'dither', name: 'Dither'),
+                  SignalStep(kind: 'encode', name: 'Encoding'),
+                  SignalStep(kind: 'sent', name: 'Sent to renderer'),
+                  SignalStep(
+                    kind: 'decode',
+                    name: 'Decoded by renderer',
+                    summary: 'FLAC to PCM · 48 kHz · 24-bit · Stereo',
+                    bitPerfect: true,
+                  ),
+                  SignalStep(kind: 'float', name: '64-bit float'),
+                ],
               ),
             ),
           ),
-          trackList: [track],
-          playbackMode: PlayQueueState.empty.playbackMode,
-          seq: 1,
         ),
+        trackList: [track],
+        playbackMode: PlayQueueState.empty.playbackMode,
+        seq: 1,
       );
+      final queue = SettableQueue(playing);
       await pumpChain(tester, queue, _FakeApi(payload: jsonEncode(config)));
       final diagram = find.byType(PlaybackChainDiagram);
       Finder step(String name) =>
@@ -1655,6 +1660,32 @@ void main() {
           (w) => w is Semantics && w.properties.button == true,
         ),
       );
+      List<double> gaps() {
+        final y = [
+          for (final name in ['Resampling', 'DSD gain', 'Dither'])
+            tester.getTopLeft(step(name)).dy,
+        ];
+        return [y[1] - y[0], y[2] - y[1]];
+      }
+
+      expect(step('Decoded by transcoder'), findsOneWidget);
+      expect(step('Decoded by renderer'), findsOneWidget);
+      expect(link('Decoded by renderer'), findsNothing);
+      final original = gaps();
+      final buffering = PlaybackState.fromJson(playing.playbackState.toJson())
+        ..state = PlayerStateType.buffering
+        ..transcoded = null;
+      for (final update in [
+        playing.copyWith(seq: 2, playbackState: buffering),
+        playing,
+      ]) {
+        queue.set(update);
+        await tester.pump();
+        expect(gaps(), original);
+        expect(link('Resampling'), findsOneWidget);
+        expect(link('DSD gain'), findsOneWidget);
+      }
+
       final page = find.widgetWithText(SettingsTopBar, 'Audio conversion');
       final outlined = find.byWidgetPredicate(
         (w) => w is SettingsHighlight && w.active,
@@ -1695,11 +1726,11 @@ void main() {
         await tester.pumpAndSettle();
       }
 
-      await follow('Sent to output');
+      await follow('Sent to renderer');
       await tester.pumpAndSettle();
       expect(page, findsOneWidget);
       expect(outlined, findsNothing);
-      expect(link('Sent to output'), findsNothing);
+      expect(link('Sent to renderer'), findsNothing);
     });
 
     testWidgets('all output settings stay under Audio output', (tester) async {

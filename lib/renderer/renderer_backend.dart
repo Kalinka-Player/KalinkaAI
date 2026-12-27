@@ -28,6 +28,12 @@ typedef PlaybackItem = ({
   PlaybackRange? range,
 });
 
+/// A reader clock in frames relative to the current HTTP response.
+abstract interface class MusicOutput {
+  bool get supportsMusic;
+  ({int frame, int queued})? get playout;
+}
+
 abstract interface class RendererAudioBackend {
   /// Every container this backend decodes; empty when it cannot tell.
   List<PlayableContainer> get formats;
@@ -104,10 +110,9 @@ class BackendEnded extends BackendEvent {
   const BackendEnded(super.generation);
 }
 
-/// What the browser's own output runs at. HTMLMediaElement never exposes the
-/// format it decoded, so a browser renderer has this to report and no stream
-/// format. Emitted only when the browser will say — never invented.
+/// The browser output and, when the decoder exposes it, the source format.
 class BackendDeviceFormat extends BackendEvent {
+  final ({int rate, int channels, int depth})? decoded;
   final int sampleRateHz;
   final int channels;
   final int bitsPerSample;
@@ -115,6 +120,7 @@ class BackendDeviceFormat extends BackendEvent {
 
   const BackendDeviceFormat(
     super.generation, {
+    this.decoded,
     required this.sampleRateHz,
     required this.channels,
     required this.bitsPerSample,
@@ -140,4 +146,15 @@ class BackendFailed extends BackendEvent {
   final BackendErrorKind kind;
   final String message;
   const BackendFailed(super.generation, this.kind, this.message);
+}
+
+const musicPcmMimeType = 'application/vnd.kalinka.music-pcm';
+
+bool isMusicStream(String mimeType, String uri) {
+  if (mimeType == musicPcmMimeType) return true;
+  if (mimeType != 'audio/flac' && mimeType != 'audio/ogg') return false;
+  final location = Uri.tryParse(uri);
+  return location != null &&
+      location.path.startsWith('/stream/') &&
+      location.queryParameters.containsKey('epoch');
 }
