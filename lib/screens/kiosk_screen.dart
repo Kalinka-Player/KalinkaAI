@@ -100,7 +100,8 @@ class _KioskScreenState extends ConsumerState<KioskScreen> {
     ) {
       if (away) {
         _closeOutputs();
-        _armDim();
+        // An idle countdown already running is not restarted by the outage.
+        if (!_dimmed && _dimTimer?.isActive != true) _armDim();
       } else if (_playbackKeepsAwake) {
         // Back in the same state, the player-state listener hears no change.
         _wake();

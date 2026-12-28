@@ -7,6 +7,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../data_model/data_model.dart';
 import '../../providers/app_state_provider.dart';
 import '../../providers/connection_settings_provider.dart';
+import '../../providers/connection_state_provider.dart';
 import '../../providers/display_power_provider.dart';
 import '../../providers/display_settings_provider.dart';
 import '../../providers/kiosk_provider.dart';
@@ -20,6 +21,10 @@ import 'kiosk_media_keys.dart';
 typedef _DisplayState = ({bool enabled, bool kiosk, bool waiting});
 
 final _playbackPreventsBlankingProvider = Provider<bool>((ref) {
+  // While the server is away its last state is stale.
+  if (ref.watch(connectionStateProvider.select((s) => s.isInterrupted))) {
+    return false;
+  }
   final playback = ref.watch(playerStateProvider.select((s) => s.state));
   return playback != PlayerStateType.paused &&
       playback != PlayerStateType.stopped;

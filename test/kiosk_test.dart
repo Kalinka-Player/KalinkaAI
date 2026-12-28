@@ -1277,6 +1277,27 @@ void main() {
       expect(power.calls, [true, false]);
     });
 
+    testWidgets('losing the server mid-track lets the display blank', (
+      tester,
+    ) async {
+      final h = await pumpLocal(tester);
+      h.queue.set(_queue(PlayerStateType.playing, seq: 2));
+      await tester.pump();
+      await tester.pump(const Duration(minutes: 6));
+      expect(find.byKey(const ValueKey('display-blanked')), findsNothing);
+      final connection =
+          h.container.read(connectionStateProvider.notifier) as _Connection;
+      connection.set(ConnectionStatus.reconnecting);
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 299));
+      expect(find.byKey(const ValueKey('display-blanked')), findsNothing);
+      await tester.pump(const Duration(seconds: 1));
+      expect(find.byKey(const ValueKey('display-blanked')), findsOneWidget);
+      connection.set(ConnectionStatus.connected);
+      await tester.pump();
+      expect(find.byKey(const ValueKey('display-blanked')), findsNothing);
+    });
+
     testWidgets(
       'zero disables blanking and changing it to zero wakes the screen',
       (tester) async {
@@ -3863,14 +3884,33 @@ void main() {
   ) async {
     final h = await _pump(
       tester,
-      _queue(PlayerStateType.paused),
+      _queue(PlayerStateType.buffering),
       preferences: {NowPlayingIdleNotifier.secondsKey: 60},
     );
-    await tester.pumpAndSettle();
+    // Buffering animates, so it never settles.
+    await tester.pump(const Duration(seconds: 1));
     connectionOf(h).set(ConnectionStatus.reconnecting);
     await tester.pump();
     h.queue.set(_queue(PlayerStateType.playing, seq: 2));
     await tester.pump(const Duration(seconds: 59));
+    expect(dimOpacity(tester), 0);
+    await tester.pump(const Duration(seconds: 1));
+    expect(dimOpacity(tester), 1);
+  });
+
+  testWidgets('an outage while paused keeps the idle time counted so far', (
+    tester,
+  ) async {
+    final h = await _pump(
+      tester,
+      _queue(PlayerStateType.paused),
+      preferences: {NowPlayingIdleNotifier.secondsKey: 60},
+    );
+    await tester.pumpAndSettle();
+    h.queue.set(_queue(PlayerStateType.stopped, seq: 2));
+    await tester.pump(const Duration(seconds: 30));
+    connectionOf(h).set(ConnectionStatus.reconnecting);
+    await tester.pump(const Duration(seconds: 29));
     expect(dimOpacity(tester), 0);
     await tester.pump(const Duration(seconds: 1));
     expect(dimOpacity(tester), 1);
