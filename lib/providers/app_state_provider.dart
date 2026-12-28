@@ -211,6 +211,11 @@ bool keepsDisplayAwake(PlayerStateType? state) =>
     state != PlayerStateType.paused &&
     state != PlayerStateType.stopped;
 
+/// Whether going from [previous] to [next] is the connected server changing
+/// its state, not the server being lost or its first report after coming back.
+bool isServerChange(PlayerStateType? previous, PlayerStateType? next) =>
+    previous != null && next != null;
+
 /// What the current renderer reported happening in the play the state names:
 /// the latest details of each kind. Events of other plays rebuild nothing.
 final playbackEventsProvider = Provider(

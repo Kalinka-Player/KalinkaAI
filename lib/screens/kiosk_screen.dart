@@ -105,7 +105,7 @@ class _KioskScreenState extends ConsumerState<KioskScreen> {
       // Playback, even buffering, and the server's own changes wake the
       // picture. Losing the server, or its first report on coming back,
       // keeps the idle time counted so far.
-      if (keepsDisplayAwake(next) || (previous != null && next != null)) {
+      if (keepsDisplayAwake(next) || isServerChange(previous, next)) {
         _wake();
       } else if (!_dimmed && _dimTimer?.isActive != true) {
         _armDim();

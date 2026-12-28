@@ -91,7 +91,7 @@ class _LocalKioskHostState extends ConsumerState<LocalKioskHost> {
       // never changes the separate deadline for returning from Home to the
       // kiosk.
       if (awake ||
-          (previous != null && next != null) ||
+          isServerChange(previous, next) ||
           _blankTimer?.isActive != true) {
         _armBlankTimer();
       }
