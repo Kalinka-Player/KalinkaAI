@@ -1,0 +1,6 @@
+- Set how the streamer converts tracks for each output
+- Browse network shares beside your drives
+- Connect AcoustID with a button in My Library's settings
+- Jump anywhere in long lists and folders at once
+- Read release notes in the app
+- Copy the signal path, and prepare a bug report from Help & Support
