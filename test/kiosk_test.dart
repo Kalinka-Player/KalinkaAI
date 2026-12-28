@@ -3813,26 +3813,133 @@ void main() {
     expect(h.api.sent, [const QueueCommand.play(index: 2)]);
   });
 
+  double dimOpacity(WidgetTester tester) => tester
+      .widget<AnimatedOpacity>(
+        find.ancestor(
+          of: find.byWidgetPredicate(
+            (w) => w is ColoredBox && w.color == const Color(0xB3000000),
+          ),
+          matching: find.byType(AnimatedOpacity),
+        ),
+      )
+      .opacity;
+
+  _Connection connectionOf(_Harness h) =>
+      h.container.read(connectionStateProvider.notifier) as _Connection;
+
   testWidgets('music starting on a dimmed display undims it', (tester) async {
     final h = await _pump(tester, _queue(PlayerStateType.stopped, index: 1));
-    double dim() => tester
-        .widget<AnimatedOpacity>(
-          find.ancestor(
-            of: find.byWidgetPredicate(
-              (w) => w is ColoredBox && w.color == const Color(0xB3000000),
-            ),
-            matching: find.byType(AnimatedOpacity),
-          ),
-        )
-        .opacity;
 
     await tester.pump(const Duration(minutes: 2, seconds: 1));
     await tester.pumpAndSettle();
-    expect(dim(), 1);
+    expect(dimOpacity(tester), 1);
 
     h.queue.set(_queue(PlayerStateType.playing, index: 1, seq: 2));
     await tester.pumpAndSettle();
-    expect(dim(), 0);
+    expect(dimOpacity(tester), 0);
+  });
+
+  testWidgets('losing the server mid-track dims after the idle time', (
+    tester,
+  ) async {
+    final h = await _pump(
+      tester,
+      _queue(PlayerStateType.playing),
+      preferences: {NowPlayingIdleNotifier.secondsKey: 60},
+    );
+    await tester.pumpAndSettle();
+    await tester.pump(const Duration(minutes: 3));
+    expect(dimOpacity(tester), 0);
+
+    connectionOf(h).set(ConnectionStatus.reconnecting);
+    await tester.pump(const Duration(seconds: 59));
+    expect(dimOpacity(tester), 0);
+    await tester.pump(const Duration(seconds: 1));
+    expect(dimOpacity(tester), 1);
+  });
+
+  testWidgets('a playing state heard while the server is away still dims', (
+    tester,
+  ) async {
+    final h = await _pump(
+      tester,
+      _queue(PlayerStateType.paused),
+      preferences: {NowPlayingIdleNotifier.secondsKey: 60},
+    );
+    await tester.pumpAndSettle();
+    connectionOf(h).set(ConnectionStatus.reconnecting);
+    await tester.pump();
+    h.queue.set(_queue(PlayerStateType.playing, seq: 2));
+    await tester.pump(const Duration(seconds: 59));
+    expect(dimOpacity(tester), 0);
+    await tester.pump(const Duration(seconds: 1));
+    expect(dimOpacity(tester), 1);
+  });
+
+  testWidgets('the server coming back playing undims the display', (
+    tester,
+  ) async {
+    final h = await _pump(
+      tester,
+      _queue(PlayerStateType.playing),
+      preferences: {NowPlayingIdleNotifier.secondsKey: 60},
+    );
+    await tester.pumpAndSettle();
+    final connection = connectionOf(h);
+    connection.set(ConnectionStatus.reconnecting);
+    await tester.pump(const Duration(minutes: 1));
+    expect(dimOpacity(tester), 1);
+
+    connection.set(ConnectionStatus.connected);
+    await tester.pump();
+    h.queue.set(_queue(PlayerStateType.playing, seq: 2));
+    await tester.pump();
+    expect(dimOpacity(tester), 0);
+    await tester.pump(const Duration(minutes: 3));
+    expect(dimOpacity(tester), 0);
+  });
+
+  testWidgets('the server coming back paused counts idle time again', (
+    tester,
+  ) async {
+    final h = await _pump(
+      tester,
+      _queue(PlayerStateType.playing),
+      preferences: {NowPlayingIdleNotifier.secondsKey: 60},
+    );
+    await tester.pumpAndSettle();
+    final connection = connectionOf(h);
+    connection.set(ConnectionStatus.reconnecting);
+    await tester.pump(const Duration(minutes: 1));
+    expect(dimOpacity(tester), 1);
+
+    connection.set(ConnectionStatus.connected);
+    await tester.pump();
+    h.queue.set(_queue(PlayerStateType.paused, seq: 2));
+    await tester.pump();
+    expect(dimOpacity(tester), 0);
+    await tester.pump(const Duration(seconds: 59));
+    expect(dimOpacity(tester), 0);
+    await tester.pump(const Duration(seconds: 1));
+    expect(dimOpacity(tester), 1);
+  });
+
+  testWidgets('a server display leaves an outage to its blanking timer', (
+    tester,
+  ) async {
+    final h = await _pump(
+      tester,
+      _queue(PlayerStateType.playing),
+      launched: true,
+      localDisplay: true,
+      idleHost: true,
+      preferences: {NowPlayingIdleNotifier.secondsKey: 60},
+    );
+    await tester.pumpAndSettle();
+    expect(h.container.read(kioskProvider).lock, KioskLock.server);
+    connectionOf(h).set(ConnectionStatus.reconnecting);
+    await tester.pump(const Duration(minutes: 3));
+    expect(dimOpacity(tester), 0);
   });
 
   _Device device(_Harness h) =>
