@@ -8,10 +8,12 @@ import 'package:flutter_riverpod/flutter_riverpod.dart'
         Provider,
         ProviderListenableSelect;
 
-import '../data_model/data_model.dart' show PlayerStateType;
+import '../data_model/data_model.dart' show PlaybackState, PlayerStateType;
 import '../data_model/ext_device_events.dart';
 import '../data_model/playqueue_events.dart'
     show PlaybackErrorEvent, PlayQueueState, PlayQueueEvent, TrackMovedEvent;
+import '../providers/connection_state_provider.dart'
+    show ConnectionStatus, connectionStateProvider;
 import '../providers/monotonic_clock_provider.dart' show monotonicClockProvider;
 import '../providers/toast_provider.dart' show toastProvider;
 import '../providers/wire_event_provider.dart'
@@ -179,6 +181,35 @@ final playerStateProvider = Provider(
   (ref) =>
       ref.watch(playQueueStateStoreProvider.select((s) => s.playbackState)),
 );
+
+/// The player state the connected server reported. Null while it is not
+/// connected, and after connecting until its first report: what it said
+/// before may be stale, or another server's.
+final livePlayerStateProvider =
+    NotifierProvider<_LivePlayerState, PlayerStateType?>(_LivePlayerState.new);
+
+class _LivePlayerState extends Notifier<PlayerStateType?> {
+  PlaybackState? _stale;
+
+  @override
+  PlayerStateType? build() {
+    final playback = ref.watch(playerStateProvider);
+    if (ref.watch(connectionStateProvider) != ConnectionStatus.connected) {
+      _stale = playback;
+      return null;
+    }
+    if (identical(playback, _stale)) return null;
+    _stale = null;
+    return playback.state;
+  }
+}
+
+/// Whether [state] holds a display awake: anything but paused, stopped or no
+/// live report.
+bool keepsDisplayAwake(PlayerStateType? state) =>
+    state != null &&
+    state != PlayerStateType.paused &&
+    state != PlayerStateType.stopped;
 
 /// What the current renderer reported happening in the play the state names:
 /// the latest details of each kind. Events of other plays rebuild nothing.
