@@ -10,15 +10,35 @@ paragraph, however long; blank lines separate paragraphs.
 
 To put something in front of users once they have the release, add one `> [!IMPORTANT]` callout to its section: the app shows it as a banner on Home. A link at its end is where the banner leads. See KalinkaPlayer's RELEASING.md, "Announce something in the app".
 
-## Unreleased
+## 0.35.0
 
+Each output has its own audio conversion, network shares are listed beside your drives, long lists open anywhere at once, and AcoustID connects in two taps. Works with server 5.19.0 or later. Audio conversion, shares, AcoustID, release notes and the letter index need server 5.28.0.
+
+### Added
+- Audio conversion, under Audio output, sets how the server converts tracks for each output: Automatic, Enabled or Disabled, with the format, sample rate and how DSD becomes PCM. A step of the signal path opens the setting behind it.
+- Drives & shares lists the SMB and NFS shares on your network beside your drives. Open one as a guest or with an account, add a folder of it to My Library, and eject it when you are done.
+- AcoustID connects from My Library's settings with a button. The page shows the link and code to approve, and says when the account is connected.
+- Release notes are under Settings, General, Software updates, readable without internet access. A release that needs something from you says so on Home.
+- Signal path and stream details have a Copy button in Now Playing.
+- Help & Support can prepare a bug report with details of what was playing. You review it before it opens on GitHub.
+- The built-in display shows the next track and albums from your library on standby.
+- A plugin that needs attention is marked in the Settings list and on the Home gear.
+
+### Changed
+- Now Playing, the queue and the mini player show the format the output is sent, with a mark when the server converted it. The signal path tells what the audio is from what was done to it.
+- The signal path of a browser shows the rate and bit depth it decodes and any resampling it does.
+- Long lists and folders keep their full length from the start and load only around where you are. Every letter of the index works at once.
+- The browser player reads about 30 seconds ahead, plays converted tracks without a gap, and leaves DSD to the server, which needs server 5.28.0.
+- Updates are announced by a dot on the Home gear, and app downloads are in General beside the streamer's updates. Every part of an update is named.
+- Artists without albums show how many tracks they have.
+- Covers are decoded at the size they are shown, so large ones no longer push each other out of memory.
+
+### Fixed
 - Seeking keeps the signal path steady while the next part of the track loads.
-
-- When the server skips tracks it cannot play, the app shows the reason once. For DSD with conversion disabled, it explains which setting to change.
-
-- Direct browser playback now shows the decoded rate and any browser resampling in the signal path, including the original bit depth for FLAC and WAV.
-
-- Browser playback keeps one audio clock across compatible tracks the server converts to PCM, FLAC or Ogg Vorbis. Seeking keeps the current track and displays the requested position while the new audio loads.
+- When the server skips tracks it cannot play, the app shows the reason once, and for DSD says which setting to change.
+- Progress on a plugin's settings page, such as the MusicBrainz download, updates while the page is open.
+- Copying a report works in the browser on a streamer's own address.
+- Library scans no longer show a stage as finished while more work can still arrive.
 
 ## 0.34.1
 
