@@ -22,7 +22,7 @@ The description must show the change was tested on the device the issue is about
 
 Use Flutter **3.50.3** (Dart **3.14**) to match CI, and the checked-in Gradle wrapper for Android builds.
 
-Fork the repository, create a feature branch, and open a pull request describing what changed and why. Run `flutter analyze` and `flutter test` for the area you touched; note that the repository is not `dart format` clean as a whole, so format only the code you actually changed rather than reformatting whole files.
+Fork the repository, create a feature branch, and open a pull request describing what changed and why. Run `bash tool/analyze.sh` and `flutter test` for the area you touched. The script analyzes as CI does and is what has to pass: plain `flutter analyze` on 3.50.3 also fails on the deprecation infos for imports that 3.47.9 still needs. On 3.47.9, run it with `--kiosk`; on any other version it stops. Note that the repository is not `dart format` clean as a whole, so format only the code you actually changed rather than reformatting whole files.
 
 Some cross-cutting changes — anything touching generated models or events — need `build_runner` re-run, and may also require a matching change in the backend repository ([KalinkaPlayer](https://github.com/Kalinka-Player/KalinkaPlayer)). Mention it in the pull request when that is the case.
 
