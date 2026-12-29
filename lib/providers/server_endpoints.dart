@@ -167,6 +167,19 @@ class ServerEndpointStore {
         : null;
   }
 
+  /// Drops [serverId]'s addresses and the record of it at each, so nothing
+  /// is followed to it or kept for it any more.
+  void forget(String serverId) {
+    if (_chosen?.serverId == serverId) _chosen = null;
+    _prefs.remove(keyOf(serverId)).ignore();
+    for (final key in _prefs.getKeys()) {
+      if (key.startsWith(_serverIdAtPrefix) &&
+          _prefs.getString(key) == serverId) {
+        _prefs.remove(key).ignore();
+      }
+    }
+  }
+
   /// Takes [address] off every server's addresses but [toServer]'s.
   void _leave(ServerAddress address, {String? toServer}) {
     for (final key in _prefs.getKeys()) {

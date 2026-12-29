@@ -36,24 +36,27 @@ typedef ServerIdProbe = Future<String?> Function(ServerAddress address);
 /// About what ARP takes to give up on an address that left the network.
 const _probeTimeout = Duration(seconds: 3);
 
+/// A [ServerIdProbe] that gives up on an address after [timeout].
+ServerIdProbe serverIdProbe({required Duration timeout}) => (address) async {
+  final client = kalinkaHttpClient(
+    Uri(
+      scheme: address.scheme,
+      host: address.host,
+      port: address.port,
+    ).toString(),
+  );
+  client.options
+    ..connectTimeout = timeout
+    ..receiveTimeout = timeout;
+  try {
+    return await askServerId(client);
+  } finally {
+    client.close(force: true);
+  }
+};
+
 final serverIdProbeProvider = Provider<ServerIdProbe>(
-  (ref) => (address) async {
-    final client = kalinkaHttpClient(
-      Uri(
-        scheme: address.scheme,
-        host: address.host,
-        port: address.port,
-      ).toString(),
-    );
-    client.options
-      ..connectTimeout = _probeTimeout
-      ..receiveTimeout = _probeTimeout;
-    try {
-      return await askServerId(client);
-    } finally {
-      client.close(force: true);
-    }
-  },
+  (ref) => serverIdProbe(timeout: _probeTimeout),
 );
 
 /// A browse that never finishes must not hold the search, but one that takes

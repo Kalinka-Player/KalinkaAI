@@ -43,6 +43,11 @@ class DiscoveredServer {
   bool reachableAt(String candidate) =>
       host == candidate || endpoints.any((e) => e.host == candidate);
 
+  /// Whether it announces [candidate] on [candidatePort].
+  bool announcesAt(String candidate, int candidatePort) =>
+      (host == candidate && port == candidatePort) ||
+      endpoints.any((e) => e.host == candidate && e.port == candidatePort);
+
   /// Signal strength 0-3 derived from latency.
   int get signalStrength {
     if (latencyMs <= 0) return 0;
@@ -80,6 +85,10 @@ class DiscoveryState {
 /// Selected at compile time: the mDNS scanner on native, a no-op stub on web.
 abstract class DiscoveryNotifier extends Notifier<DiscoveryState> {
   Future<void> startScan();
+
+  /// Looks until [stopScan], listing each server as it is announced.
+  Future<void> browse() => startScan();
+
   Future<void> stopScan();
   Future<void> rescan();
 }

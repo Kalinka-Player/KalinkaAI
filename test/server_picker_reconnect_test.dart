@@ -403,8 +403,7 @@ void main() {
     await _pumpPlayer(tester, server);
 
     await _openPicker(tester);
-    // The scan finds nothing, which offers the address field.
-    await tester.pump(const Duration(seconds: 7));
+    // The address field shows from the start, beside the saved servers.
     await tester.enterText(find.byType(TextField), '10.0.0.5:8000');
     await tester.tap(find.text('Connect'));
     await tester.pump();
@@ -440,8 +439,6 @@ void main() {
     await _settle(tester);
     expect(find.byType(DiscoveryScreen), findsNothing);
     expect(find.byType(OnboardingScreen), findsOneWidget);
-    // The picker's scan runs out.
-    await tester.pump(const Duration(seconds: 7));
   });
 
   testWidgets('a server picked while an earlier setup check runs is checked '
@@ -455,7 +452,6 @@ void main() {
 
     await _openPicker(tester);
     server.setUp = false;
-    await tester.pump(const Duration(seconds: 7));
     await tester.enterText(find.byType(TextField), '10.0.0.5:8000');
     await tester.tap(find.text('Connect'));
     await _settle(tester);
