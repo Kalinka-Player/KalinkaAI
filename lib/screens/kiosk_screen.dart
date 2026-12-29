@@ -101,15 +101,14 @@ class _KioskScreenState extends ConsumerState<KioskScreen> {
       if (away) _closeOutputs();
     });
     SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
-    ref.listenManual(playerStateProvider.select((s) => s.state), (_, next) {
-      switch (next) {
-        case PlayerStateType.playing:
-        case PlayerStateType.buffering:
-          // Playback wakes the picture even while the stream is buffering.
-          _dimTimer?.cancel();
-          if (_dimmed) setState(() => _dimmed = false);
-        default:
-          _wake();
+    ref.listenManual(livePlayerStateProvider, (previous, next) {
+      // Playback, even buffering, and the server's own changes wake the
+      // picture. Losing the server, or its first report on coming back,
+      // keeps the idle time counted so far.
+      if (keepsDisplayAwake(next) || isServerChange(previous, next)) {
+        _wake();
+      } else if (!_dimmed && _dimTimer?.isActive != true) {
+        _armDim();
       }
     });
     if (ref.read(kioskProvider).lock != KioskLock.server) {
@@ -142,15 +141,14 @@ class _KioskScreenState extends ConsumerState<KioskScreen> {
   }
 
   void _armDim() {
+    // Read first: a pending update runs the listener, which may arm a timer.
+    final playback = ref.read(livePlayerStateProvider);
     _dimTimer?.cancel();
     // The local display's configurable blanking timer owns its idle state.
     // Avoid a second dim layer that would consume another tap after wake.
     if (_pointers.isNotEmpty ||
-        ref.read(kioskProvider).lock == KioskLock.server) {
-      return;
-    }
-    final state = ref.read(playerStateProvider).state;
-    if (state != PlayerStateType.paused && state != PlayerStateType.stopped) {
+        ref.read(kioskProvider).lock == KioskLock.server ||
+        keepsDisplayAwake(playback)) {
       return;
     }
     final seconds = ref.read(nowPlayingIdleProvider).seconds;

@@ -4,7 +4,6 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../data_model/data_model.dart';
 import '../../providers/app_state_provider.dart';
 import '../../providers/connection_settings_provider.dart';
 import '../../providers/display_power_provider.dart';
@@ -18,12 +17,6 @@ import 'kiosk_display_layout.dart';
 import 'kiosk_media_keys.dart';
 
 typedef _DisplayState = ({bool enabled, bool kiosk, bool waiting});
-
-final _playbackPreventsBlankingProvider = Provider<bool>((ref) {
-  final playback = ref.watch(playerStateProvider.select((s) => s.state));
-  return playback != PlayerStateType.paused &&
-      playback != PlayerStateType.stopped;
-});
 
 final _displayStateProvider = Provider<_DisplayState>((ref) {
   final state = ref.watch(kioskProvider);
@@ -90,11 +83,18 @@ class _LocalKioskHostState extends ConsumerState<LocalKioskHost> {
       _wake();
       _recordActivity();
     });
-    ref.listenManual(_playbackPreventsBlankingProvider, (_, preventsBlanking) {
-      if (preventsBlanking) _wake();
-      // A pause gets a fresh blanking interval. Playback never changes the
-      // separate deadline for returning from Home to the kiosk.
-      _armBlankTimer();
+    ref.listenManual(livePlayerStateProvider, (previous, next) {
+      final awake = keepsDisplayAwake(next);
+      if (awake) _wake();
+      // A pause gets a fresh blanking interval. Losing the server, or its
+      // first report on coming back, keeps the time counted so far. Playback
+      // never changes the separate deadline for returning from Home to the
+      // kiosk.
+      if (awake ||
+          isServerChange(previous, next) ||
+          _blankTimer?.isActive != true) {
+        _armBlankTimer();
+      }
     });
     FocusManager.instance.addEarlyKeyEventHandler(_onKeyEvent);
     FocusManager.instance.addLateKeyEventHandler(_onUnhandledBack);
@@ -158,13 +158,15 @@ class _LocalKioskHostState extends ConsumerState<LocalKioskHost> {
   }
 
   void _armBlankTimer() {
+    // Read first: a pending update runs the listener, which may arm a timer.
+    final playback = ref.read(livePlayerStateProvider);
     _blankTimer?.cancel();
     final timeout = ref.read(displaySettingsProvider).blankTimeout;
     if (!ref.read(_displayStateProvider).enabled ||
         _pointers.isNotEmpty ||
         _blanked ||
         timeout == Duration.zero ||
-        ref.read(_playbackPreventsBlankingProvider)) {
+        keepsDisplayAwake(playback)) {
       return;
     }
     _blankTimer = Timer(timeout, () {
