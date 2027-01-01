@@ -206,10 +206,20 @@ class KioskMetersNotifier extends Notifier<MeterStyle?> {
       set(nextMeterStyle(state, offered));
 }
 
+/// Keep a saved LED choice for the next output that supplies sample peaks.
+MeterStyle? visibleMeterStyle(MeterStyle? chosen, List<MeterStyle> offered) {
+  if (offered.contains(chosen)) return chosen;
+  if (chosen == MeterStyle.ladder && offered.contains(MeterStyle.classic)) {
+    return MeterStyle.classic;
+  }
+  return null;
+}
+
 /// What follows [showing] (null for the cover) among the [offered] styles:
 /// the cover after the last.
 MeterStyle? nextMeterStyle(MeterStyle? showing, List<MeterStyle> offered) {
-  final at = showing == null ? -1 : offered.indexOf(showing);
+  final visible = visibleMeterStyle(showing, offered);
+  final at = visible == null ? -1 : offered.indexOf(visible);
   return at + 1 < offered.length ? offered[at + 1] : null;
 }
 

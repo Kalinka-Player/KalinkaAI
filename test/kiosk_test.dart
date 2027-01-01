@@ -1729,6 +1729,58 @@ void main() {
           : tester.widget<LevelMeters>(meters).style;
     }
 
+    testWidgets(
+      'DSD and DoP skip peak-only LED without changing the PCM preference',
+      (tester) async {
+        PlayQueueState playing(String format, int seq) {
+          final queue = _queue(PlayerStateType.playing, seq: seq);
+          queue.playbackState.audioInfo!.output = OutputInfo(
+            sampleFormat: format,
+          );
+          return queue;
+        }
+
+        final h = await _pump(
+          tester,
+          playing('DSD_U32_BE', 1),
+          meterLevels: true,
+          preferences: {KioskMetersNotifier.preferenceKey: 'ladder'},
+        );
+        await tester.pumpAndSettle();
+        expect(shown(tester), MeterStyle.classic);
+        expect(h.container.read(kioskMetersProvider), MeterStyle.ladder);
+        h.queue.set(playing('PCM24_LE', 2));
+        await tester.pumpAndSettle();
+        expect(shown(tester), MeterStyle.ladder);
+        h.queue.set(playing('DoP_S32_LE', 3));
+        await tester.pumpAndSettle();
+        expect(shown(tester), MeterStyle.classic);
+
+        await tester.tap(find.byType(LevelMeters));
+        await tester.pumpAndSettle();
+        expect(shown(tester), MeterStyle.night);
+        final button = find.byKey(const ValueKey('kiosk-meters'));
+        await tester.tap(button);
+        await tester.tap(button);
+        await tester.pumpAndSettle();
+        expect(shown(tester), MeterStyle.amber);
+        await h.container
+            .read(kioskMetersProvider.notifier)
+            .set(MeterStyle.green);
+        await tester.pumpAndSettle();
+        await tester.tap(button, kind: PointerDeviceKind.mouse);
+        await tester.pumpAndSettle();
+        expect(shown(tester), MeterStyle.spectrum);
+        expect(h.container.read(levelFeedProvider(true).exists), isTrue);
+        expect(await tabTo(tester, button), isTrue);
+        await tester.sendKeyEvent(LogicalKeyboardKey.select);
+        await tester.pumpAndSettle();
+        expect(shown(tester), isNull);
+        expect(h.container.read(levelFeedProvider(true).exists), isFalse);
+        expect(h.container.read(levelFeedProvider(false).exists), isFalse);
+      },
+    );
+
     testWidgets('a tap on the cover brings the meters, each tap on them the '
         'next style, and past the last the cover again', (tester) async {
       final h = await _pump(

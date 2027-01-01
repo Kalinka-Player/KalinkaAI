@@ -281,12 +281,6 @@ class _KioskScreenState extends ConsumerState<KioskScreen> {
 
   void _exit() => ref.read(kioskProvider.notifier).exit();
 
-  /// From the cover to each meter style the server can feed in turn, and
-  /// back to the cover.
-  void _nextView() => ref
-      .read(kioskMetersProvider.notifier)
-      .next(ref.read(meterStylesProvider));
-
   @override
   Widget build(BuildContext context) {
     final track = ref.watch(
@@ -319,9 +313,19 @@ class _KioskScreenState extends ConsumerState<KioskScreen> {
         (!notice &&
             (playback == PlayerStateType.stopped ||
                 playback == PlayerStateType.error));
-    final styles = ref.watch(meterStylesProvider);
-    final chosen = ref.watch(kioskMetersProvider);
-    final meters = styles.contains(chosen) ? chosen : null;
+    final format = ref.watch(
+      playerStateProvider.select(
+        (s) => s.audioInfo?.output?.sampleFormat ?? '',
+      ),
+    );
+    final dsd =
+        !standby && (format.startsWith('DSD_') || format.startsWith('DoP_'));
+    final offered = ref.watch(meterStylesProvider);
+    final styles = dsd
+        ? offered.where((s) => s != MeterStyle.ladder).toList()
+        : offered;
+    final meters = visibleMeterStyle(ref.watch(kioskMetersProvider), styles);
+    void nextView() => ref.read(kioskMetersProvider.notifier).next(styles);
     final urls = ref.watch(urlResolverProvider);
     final cover = track?.largeImage;
     final preview =
@@ -383,7 +387,7 @@ class _KioskScreenState extends ConsumerState<KioskScreen> {
               showing: meters,
               next: nextMeterStyle(meters, styles),
               onTap: () {
-                _nextView();
+                nextView();
                 if (standby) {
                   final next = ref.read(kioskMetersProvider);
                   showSafeToast(
@@ -454,7 +458,7 @@ class _KioskScreenState extends ConsumerState<KioskScreen> {
                               meters: meters,
                               live:
                                   !away && playback == PlayerStateType.playing,
-                              onTap: styles.isEmpty ? null : _nextView,
+                              onTap: styles.isEmpty ? null : nextView,
                             ),
                           ),
                         ),
