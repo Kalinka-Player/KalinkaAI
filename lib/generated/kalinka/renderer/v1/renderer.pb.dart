@@ -851,7 +851,8 @@ class DeviceInfo extends $pb.GeneratedMessage {
 /// What plays, measured after the DSP and before the volume, in consecutive
 /// windows, oldest first. Sent while the session asks for it (MeterLevels),
 /// each message shortly before its last window is heard; nothing is sent while
-/// nothing plays, nor for DSD left as DSD.
+/// nothing plays. Native DSD and DoP report audio-band RMS and spectrum
+/// relative to full modulation, with zero peak pairs (no sample peaks).
 class Levels extends $pb.GeneratedMessage {
   factory Levels({
     $core.int? windowUs,
