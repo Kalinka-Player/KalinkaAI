@@ -26,7 +26,8 @@ String _container(String value) {
   };
 }
 
-class HtmlAudioBackend implements RendererAudioBackend, MusicOutput {
+class HtmlAudioBackend
+    implements RendererAudioBackend, MusicOutput, MeterOutput {
   @override
   bool get supportsMusic => _canSchedule;
 
@@ -39,6 +40,24 @@ class HtmlAudioBackend implements RendererAudioBackend, MusicOutput {
   int? _mixRateHz;
   ScheduledAudio? _scheduled;
   bool get _canSchedule => _formatContext != null && ScheduledAudio.supported;
+
+  MeterMode _meterMode = MeterMode.off;
+  bool _meterFailed = false;
+
+  @override
+  bool get supportsMetering => _canSchedule && !_meterFailed && _live == null;
+
+  @override
+  void setMeterMode(MeterMode mode) {
+    _meterMode = mode;
+    _scheduled?.setMeterMode(mode);
+  }
+
+  void _meterUnavailable() {
+    _meterFailed = true;
+    setMeterMode(MeterMode.off);
+    _events.add(const BackendCapabilitiesChanged());
+  }
 
   final _events = StreamController<BackendEvent>.broadcast();
   final _listeners = <String, JSFunction>{};
@@ -92,7 +111,7 @@ class HtmlAudioBackend implements RendererAudioBackend, MusicOutput {
     current.close();
     if (rate == _mixRateHz) return;
     _mixRateHz = rate;
-    _events.add(const BackendMixRateChanged());
+    _events.add(const BackendCapabilitiesChanged());
   }
 
   @override
@@ -118,6 +137,7 @@ class HtmlAudioBackend implements RendererAudioBackend, MusicOutput {
     if (_disposed || generation != _generation) return;
     _discardSchedule();
     final element = _live = web.HTMLAudioElement()..volume = _volume;
+    _events.add(const BackendCapabilitiesChanged());
     _listen(element, 'playing', (_) {
       _events.add(BackendPlaying(generation));
     });
@@ -168,6 +188,7 @@ class HtmlAudioBackend implements RendererAudioBackend, MusicOutput {
     final element = _live;
     if (element == null) return;
     _live = null;
+    if (!_disposed) _events.add(const BackendCapabilitiesChanged());
     for (final entry in _listeners.entries) {
       element.removeEventListener(entry.key, entry.value);
     }
@@ -239,7 +260,8 @@ class HtmlAudioBackend implements RendererAudioBackend, MusicOutput {
       _events.add,
       _playLive,
       _volume,
-    );
+      onMeterError: _meterUnavailable,
+    )..setMeterMode(_meterMode);
     player.play(
       (
         uri: uri,

@@ -50,6 +50,16 @@ class RendererEngine {
   MusicOutput? get _music =>
       _backend is MusicOutput ? _backend as MusicOutput : null;
 
+  MeterOutput? get _meter =>
+      _backend is MeterOutput ? _backend as MeterOutput : null;
+  MeterMode _meterMode = MeterMode.off;
+
+  void _setMeterMode(MeterMode mode) {
+    if (mode == _meterMode) return;
+    _meterMode = mode;
+    _meter?.setMeterMode(mode);
+  }
+
   pb.Playout? get _playout {
     final value = _music?.playout;
     if (value == null || !_continuous) return null;
@@ -95,9 +105,11 @@ class RendererEngine {
   /// Targeted protocol messages without a per-connection message_id.
   Stream<RendererOutbound> get messages => _messages.stream;
 
-  /// For Hello: what the backend decodes. No DSD, live PCM, DSP or levels.
+  /// For Hello and subsequent changes to the output.
   pb.Capabilities get capabilities => pb.Capabilities(
     musicPcm: _music?.supportsMusic == true ? 2 : 0,
+    levels: _meter?.supportsMetering == true,
+    spectrum: _meter?.supportsMetering == true,
     formats: [
       for (final format in _backend.formats)
         pb.MediaFormat(
@@ -144,6 +156,8 @@ class RendererEngine {
   void detachConnection(Object connection) {
     if (!_attached.remove(connection)) return;
     if (_session == null || _attached.isNotEmpty) return;
+    // The server asks again when the session resumes.
+    _setMeterMode(MeterMode.off);
     _graceTimer?.cancel();
     _graceTimer = Timer(ownerGrace, () {
       _graceTimer = null;
@@ -238,6 +252,7 @@ class RendererEngine {
   }
 
   void _endSession() {
+    _setMeterMode(MeterMode.off);
     final volumeToRestore = _session?.volumeToRestore;
     _session = null;
     _feedback?.cancel();
@@ -349,8 +364,15 @@ class RendererEngine {
             positionMs: position,
           );
         }
-      // Its capabilities offer no levels, so the server never asks.
       case pb.Command_Op.meterLevels:
+        final request = command.meterLevels;
+        _setMeterMode(
+          !request.enabled || _meter?.supportsMetering != true
+              ? MeterMode.off
+              : request.spectrum
+              ? MeterMode.spectrum
+              : MeterMode.levels,
+        );
       case pb.Command_Op.notSet:
         break;
     }
@@ -430,13 +452,31 @@ class RendererEngine {
   // ---------------------------------------------------------- backend events
 
   void _onBackendEvent(BackendEvent event) {
-    if (event is BackendMixRateChanged) {
+    if (event is BackendCapabilitiesChanged) {
+      if (_meter?.supportsMetering != true) _setMeterMode(MeterMode.off);
       _capabilitiesChanged.add(null);
       return;
     }
     if (event.generation != _activeGeneration) return;
     final token = _current?.sourceToken;
     switch (event) {
+      case BackendLevels():
+        if (_meterMode == MeterMode.off ||
+            _lastState != pb.PlaybackState.PLAYBACK_STATE_PLAYING) {
+          return;
+        }
+        final spectrum =
+            _meterMode == MeterMode.spectrum && event.spectrum.isNotEmpty;
+        _emitSession(
+          pb.Envelope()
+            ..levels = pb.Levels(
+              windowUs: event.windowUs,
+              peak: event.peak,
+              rms: event.rms,
+              bands: spectrum ? 31 : null,
+              spectrum: spectrum ? event.spectrum : null,
+            ),
+        );
       case BackendPlaying():
         if (token != null &&
             _lastState != pb.PlaybackState.PLAYBACK_STATE_PLAYING) {
@@ -480,7 +520,7 @@ class RendererEngine {
             _lastState != pb.PlaybackState.PLAYBACK_STATE_PREPARING) {
           _restate(token);
         }
-      case BackendMixRateChanged():
+      case BackendCapabilitiesChanged():
         break;
       case BackendDuration(:final durationMs):
         if (token == null || durationMs < 0) return;
