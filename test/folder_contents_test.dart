@@ -1,3 +1,4 @@
+import 'package:flutter/rendering.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -11,11 +12,15 @@ import 'package:kalinka/widgets/search_cards/row_columns.dart';
 import 'package:kalinka/widgets/search_cards/search_folder_row.dart';
 import 'package:kalinka/widgets/track_format_badge.dart';
 
+import 'support/favorites_server.dart';
+
 const _mp3 = StoredFormat(
   mimeType: 'audio/mpeg',
   audioCodec: 'mp3',
   sampleRate: 44100,
 );
+
+const _aac = StoredFormat(mimeType: 'audio/mp4', audioCodec: 'aac');
 
 StoredFormat _flac(int bits, int rate) => StoredFormat(
   mimeType: 'audio/flac',
@@ -165,6 +170,38 @@ void main() {
       expect(columns.detailWidth, greaterThanOrEqualTo(208));
     }
   });
+
+  test('and where there is no Type column, the name keeps its own room', () {
+    const typed = RowColumns(620, artists: false, contents: true);
+    const plain = RowColumns(620, artists: false);
+    expect(typed.artist, isFalse);
+    expect(typed.detailWidth, plain.detailWidth);
+  });
+
+  for (final (width, scale, formats) in [
+    (390.0, 1.0, [_flac(24, 96000), _flac(16, 44100), _mp3, _aac]),
+    (390.0, 2.0, [_flac(24, 96000)]),
+    (620.0, 1.0, [_flac(24, 96000), _flac(16, 44100), _mp3]),
+    (800.0, 1.0, [_flac(24, 96000), _flac(16, 44100), _mp3]),
+  ]) {
+    testWidgets('all of a type is in sight at $width, text at $scale', (
+      tester,
+    ) async {
+      await tester.runAsync(loadAppFonts);
+      await pumpRows(
+        tester,
+        [_folder('Mixed', CatalogContents(folders: 2, formats: formats))],
+        width: width,
+        textScale: scale,
+      );
+
+      final line = tester.renderObject<RenderParagraph>(
+        says('Mixed', 'Folders'),
+      );
+      expect(line.didExceedMaxLines, isFalse);
+      expect(badges(tester, row('Mixed')), hasLength(formats.length));
+    });
+  }
 
   testWidgets('folders of a source that says nothing stay as they were', (
     tester,

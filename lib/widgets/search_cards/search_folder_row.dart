@@ -55,13 +55,8 @@ class SearchFolderRow extends ConsumerStatefulWidget {
 class _FolderType extends StatelessWidget {
   final CatalogContents contents;
   final String rest;
-  final int maxLines;
 
-  const _FolderType({
-    required this.contents,
-    this.rest = '',
-    this.maxLines = 1,
-  });
+  const _FolderType({required this.contents, this.rest = ''});
 
   @override
   Widget build(BuildContext context) {
@@ -87,7 +82,7 @@ class _FolderType extends StatelessWidget {
         ],
       ),
       style: KalinkaTextStyles.trackRowSubtitle,
-      maxLines: maxLines,
+      maxLines: 2,
       overflow: TextOverflow.ellipsis,
     );
   }
@@ -257,7 +252,7 @@ class _SearchFolderRowState extends ConsumerState<SearchFolderRow>
                           detail: details,
                           type: type == null
                               ? null
-                              : _FolderType(contents: type, maxLines: 2),
+                              : _FolderType(contents: type),
                           sourceOf: item.id,
                         ),
                         RowTrailing(columns: columns, child: chevron),

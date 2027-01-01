@@ -102,10 +102,11 @@ class RowColumns {
 
   double get detailWidth =>
       (width * (tracks ? 0.26 : 0.2)).clamp(
-        // A folder's "12 folders · 120 tracks · 12 hr 45 min" fits in 208.
+        // A folder's "12 folders · 120 tracks · 12 hr 45 min" fits in 208,
+        // kept only beside its type: without that column the name has both.
         (tracks
                 ? 200.0
-                : contents
+                : contents && _artistFits
                 ? 208.0
                 : 140.0) *
             textScale,
