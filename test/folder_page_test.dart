@@ -157,7 +157,11 @@ const _playlistsId = 'kalinka:localfiles:catalog:playlists';
 
 String _idOf(String name) => 'kalinka:localfiles:catalog:folder.$name';
 
-BrowseItem _folder(String name, {bool canAdd = true}) => BrowseItem(
+BrowseItem _folder(
+  String name, {
+  bool canAdd = true,
+  CatalogContents? contents,
+}) => BrowseItem(
   id: _idOf(name),
   name: name,
   subname: '2 tracks',
@@ -168,6 +172,7 @@ BrowseItem _folder(String name, {bool canAdd = true}) => BrowseItem(
     title: name,
     description: '2 folders · 2 tracks · 15 min',
     previewConfig: Preview(type: PreviewType.folder),
+    contents: contents,
   ),
 );
 
@@ -680,6 +685,74 @@ void main() {
     expect(find.text('Kind of Blue'), findsNWidgets(2));
     // The page's own description, and each folder row's in its column.
     expect(find.text('2 folders · 2 tracks · 15 min'), findsNWidgets(3));
+  });
+
+  testWidgets(
+    'a folder page names its folders\' types and its tracks\' artists',
+    (tester) async {
+      tester.view.physicalSize = const Size(1100, 900);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      const held = CatalogContents(
+        folders: 1,
+        formats: [StoredFormat(audioCodec: 'mp3')],
+      );
+      final opened = _folder('Typed', contents: held);
+      final api = _FolderApi({
+        ..._listings,
+        _idOf('Typed'): [
+          _folder('Inside', contents: held),
+          _track('y1', 'Song'),
+        ],
+      })..holdRows = Completer();
+      await _pumpLibrary(tester, openedFolders: [opened], api: api);
+      // The folder opened says its source gives types, so the column waits too.
+      expect(find.text('TYPE'), findsOneWidget);
+      final waiting = tester.getTopLeft(find.text('TYPE')).dx;
+
+      api.holdRows!.complete();
+      await tester.pumpAndSettle();
+
+      final type = tester.getTopLeft(find.text('TYPE')).dx;
+      expect(type, waiting);
+      expect(type, tester.getTopLeft(find.text('ARTIST')).dx);
+      expect(
+        find.descendant(
+          of: find.byType(SearchFolderRow),
+          matching: find.text('MP3'),
+        ),
+        findsOneWidget,
+      );
+    },
+  );
+
+  testWidgets('types that only a later page gives reach the rows above it', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(1100, 900);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final folders = [
+      for (var i = 0; i < 200; i++)
+        _folder(
+          'Late $i',
+          contents: i < 50 ? null : const CatalogContents(folders: 1),
+        ),
+    ];
+    final api = _FolderApi({..._listings, _idOf('Late'): folders});
+    await _pumpLibrary(tester, openedFolders: [_folder('Late')], api: api);
+    final first = api.asked.firstWhere((ask) => ask.$1 == _idOf('Late'));
+    expect(first.$3, 50);
+    expect(find.text('TYPE'), findsNothing);
+
+    final position = tester.state<ScrollableState>(_list).position;
+    position.jumpTo(50 * 80);
+    await tester.pumpAndSettle();
+    expect(api.asked.last.$2, greaterThanOrEqualTo(50));
+    position.jumpTo(0);
+    await tester.pumpAndSettle();
+
+    expect(find.text('TYPE'), findsOneWidget);
   });
 
   testWidgets(

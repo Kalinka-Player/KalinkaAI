@@ -543,6 +543,13 @@ class Track {
   /// The folder page that lists the file, where its source has one.
   final String? folderId;
 
+  StoredFormat get format => StoredFormat(
+    mimeType: mimeType,
+    audioCodec: audioCodec,
+    sampleRate: sampleRate,
+    bitsPerSample: bitsPerSample,
+  );
+
   /// The cover to show for this track: its own, with its album's filling
   /// any size it lacks.
   AlbumImage? get artwork {
@@ -651,6 +658,35 @@ class Track {
     final number = value is num ? value.toInt() : int.tryParse('$value');
     return number != null && number > 0 ? number : null;
   }
+}
+
+/// A format a source keeps audio in, under the names [Track] gives its own.
+class StoredFormat {
+  final String? mimeType;
+  final String? audioCodec;
+  final int? sampleRate;
+  final int? bitsPerSample;
+
+  const StoredFormat({
+    this.mimeType,
+    this.audioCodec,
+    this.sampleRate,
+    this.bitsPerSample,
+  });
+
+  factory StoredFormat.fromJson(Map<String, dynamic> json) => StoredFormat(
+    mimeType: json["mime_type"] as String?,
+    audioCodec: json["audio_codec"] as String?,
+    sampleRate: Track._positiveInt(json["sample_rate"]),
+    bitsPerSample: Track._positiveInt(json["bits_per_sample"]),
+  );
+
+  Map<String, dynamic> toJson() => {
+    if (mimeType != null) "mime_type": mimeType,
+    if (audioCodec != null) "audio_codec": audioCodec,
+    if (sampleRate != null) "sample_rate": sampleRate,
+    if (bitsPerSample != null) "bits_per_sample": bitsPerSample,
+  };
 }
 
 class Album {
@@ -1112,6 +1148,30 @@ extension CatalogRoleExtension on CatalogRole {
   }
 }
 
+/// What a folder holds directly, its subfolders' own contents aside.
+class CatalogContents {
+  final int folders;
+
+  /// The distinct formats of its tracks, the most common first.
+  final List<StoredFormat> formats;
+
+  const CatalogContents({this.folders = 0, this.formats = const []});
+
+  factory CatalogContents.fromJson(Map<String, dynamic> json) =>
+      CatalogContents(
+        folders: json["folders"] as int? ?? 0,
+        formats: [
+          for (final format in json["formats"] as List? ?? const [])
+            StoredFormat.fromJson(format),
+        ],
+      );
+
+  Map<String, dynamic> toJson() => {
+    "folders": folders,
+    "formats": [for (final format in formats) format.toJson()],
+  };
+}
+
 class Catalog {
   final String id;
   final String title;
@@ -1148,6 +1208,10 @@ class Catalog {
   /// starts ([LetterIndex]).
   final bool letterIndex;
 
+  /// What a folder holds, where its source says so before it is opened. Older
+  /// servers and Drives & shares do not.
+  final CatalogContents? contents;
+
   Catalog({
     required this.id,
     required this.title,
@@ -1161,6 +1225,7 @@ class Catalog {
     this.onStorage = false,
     this.playIndividually = false,
     this.letterIndex = false,
+    this.contents,
   });
 
   static final empty = Catalog(
@@ -1191,6 +1256,9 @@ class Catalog {
     onStorage: json["on_storage"] == true,
     playIndividually: json["play_individually"] == true,
     letterIndex: json["letter_index"] == true,
+    contents: json["contents"] == null
+        ? null
+        : CatalogContents.fromJson(json["contents"]),
   );
 
   Map<String, dynamic> toJson() => {
@@ -1206,6 +1274,7 @@ class Catalog {
     if (onStorage) "on_storage": onStorage,
     if (playIndividually) "play_individually": playIndividually,
     if (letterIndex) "letter_index": letterIndex,
+    if (contents != null) "contents": contents!.toJson(),
   };
 
   Catalog copyWith({
@@ -1221,6 +1290,7 @@ class Catalog {
     bool? onStorage,
     bool? playIndividually,
     bool? letterIndex,
+    CatalogContents? contents,
   }) {
     return Catalog(
       id: id ?? this.id,
@@ -1235,6 +1305,7 @@ class Catalog {
       onStorage: onStorage ?? this.onStorage,
       playIndividually: playIndividually ?? this.playIndividually,
       letterIndex: letterIndex ?? this.letterIndex,
+      contents: contents ?? this.contents,
     );
   }
 }

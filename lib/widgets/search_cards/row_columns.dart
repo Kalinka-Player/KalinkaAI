@@ -6,6 +6,7 @@ import '../../providers/favorites_provider.dart';
 import '../../providers/selection_state_provider.dart';
 import '../../providers/source_modules_provider.dart';
 import '../../theme/app_theme.dart';
+import '../../utils/playback_utils.dart';
 import '../source_badge.dart';
 import '../track_format_badge.dart';
 import 'item_menu.dart';
@@ -28,6 +29,10 @@ class RowColumns {
   /// False where no row of the listing names an artist; the details take
   /// that column's room instead.
   final bool artists;
+
+  /// Whether the listing's folders say what they hold. Their rows do so in
+  /// the artist column, which the listing then has whoever its rows name.
+  final bool contents;
   final bool showSource;
   final bool tracks;
 
@@ -40,6 +45,7 @@ class RowColumns {
     this.width, {
     this.details = true,
     this.artists = true,
+    this.contents = false,
     this.showSource = true,
     this.tracks = false,
     this.favorites = false,
@@ -56,7 +62,8 @@ class RowColumns {
 
   bool get detail => details && width >= (tracks ? 576 : 600) * textScale;
   bool get _artistFits => width >= (tracks ? 1000 : 800) * textScale;
-  bool get artist => artists && _artistFits;
+  bool get _middle => artists || contents;
+  bool get artist => _middle && _artistFits;
   bool get source => showSource && width >= (tracks ? 1200 : 1000) * textScale;
   bool get any => detail || artist || source;
 
@@ -95,10 +102,16 @@ class RowColumns {
 
   double get detailWidth =>
       (width * (tracks ? 0.26 : 0.2)).clamp(
-        (tracks ? 200.0 : 140.0) * textScale,
+        // A folder's "12 folders · 120 tracks · 12 hr 45 min" fits in 208.
+        (tracks
+                ? 200.0
+                : contents
+                ? 208.0
+                : 140.0) *
+            textScale,
         (tracks ? 320.0 : 280.0) * textScale,
       ) +
-      (!artists && _artistFits ? artistWidth + gap : 0);
+      (!_middle && _artistFits ? artistWidth + gap : 0);
   double get artistWidth =>
       (width * 0.16).clamp(120.0 * textScale, 220.0 * textScale);
   static const double sourceWidth = 160;
@@ -127,6 +140,9 @@ class RowColumnsScope extends StatelessWidget {
         artists:
             RowColumnsListing.tableOf(context) &&
             RowColumnsListing.artistsOf(context),
+        contents:
+            RowColumnsListing.tableOf(context) &&
+            RowColumnsListing.contentsOf(context),
         showSource:
             RowColumnsListing.tableOf(context) &&
             SourceAttributionScope.of(context) == null,
@@ -144,6 +160,9 @@ class RowColumnsScope extends StatelessWidget {
 class RowColumnsListing extends InheritedWidget {
   final bool details;
   final bool artists;
+
+  /// As [RowColumns.contents].
+  final bool contents;
   final bool tracks;
   final bool hideTrackType;
 
@@ -165,6 +184,7 @@ class RowColumnsListing extends InheritedWidget {
     super.key,
     required this.details,
     this.artists = true,
+    this.contents = false,
     this.tracks = false,
     this.hideTrackType = false,
     this.favorites = false,
@@ -192,6 +212,12 @@ class RowColumnsListing extends InheritedWidget {
           .dependOnInheritedWidgetOfExactType<RowColumnsListing>()
           ?.artists ??
       true;
+
+  static bool contentsOf(BuildContext context) =>
+      context
+          .dependOnInheritedWidgetOfExactType<RowColumnsListing>()
+          ?.contents ??
+      false;
 
   static bool tracksOf(BuildContext context) =>
       context.dependOnInheritedWidgetOfExactType<RowColumnsListing>()?.tracks ??
@@ -233,6 +259,10 @@ class RowColumnsListing extends InheritedWidget {
         item.browseType == BrowseType.album,
   );
 
+  /// Whether any of [items] is a folder that says what it holds.
+  static bool anyContents(Iterable<BrowseItem> items) =>
+      items.any((item) => namesContents(item.catalog?.contents));
+
   /// Whether any track among [items] can be marked a favourite, [keeping]
   /// being the sources that keep them.
   static bool anyFavorites(Iterable<BrowseItem> items, Set<String> keeping) =>
@@ -247,6 +277,7 @@ class RowColumnsListing extends InheritedWidget {
   bool updateShouldNotify(RowColumnsListing oldWidget) =>
       details != oldWidget.details ||
       artists != oldWidget.artists ||
+      contents != oldWidget.contents ||
       tracks != oldWidget.tracks ||
       hideTrackType != oldWidget.hideTrackType ||
       favorites != oldWidget.favorites ||
@@ -261,6 +292,9 @@ class RowColumnCells extends ConsumerWidget {
   /// A track's album; for any other row, what its second line said of it.
   final String? detail;
   final String? artist;
+
+  /// In place of [artist], the type of what a folder holds.
+  final Widget? type;
 
   /// The entity whose source the source column names.
   final String? sourceOf;
@@ -281,6 +315,7 @@ class RowColumnCells extends ConsumerWidget {
     required this.columns,
     this.detail,
     this.artist,
+    this.type,
     this.sourceOf,
     this.sourceCell,
     this.format,
@@ -298,7 +333,7 @@ class RowColumnCells extends ConsumerWidget {
     );
     return layout(
       columns,
-      artist: text(artist),
+      artist: type ?? text(artist),
       detail: text(detail),
       source:
           sourceCell ??
@@ -424,7 +459,10 @@ class RowColumnsHeader extends ConsumerWidget {
               Expanded(child: label(tracks ? 'TITLE' : 'NAME')),
               if (columns.artist) ...[
                 line,
-                SizedBox(width: columns.artistWidth, child: label('ARTIST')),
+                SizedBox(
+                  width: columns.artistWidth,
+                  child: label(!tracks && columns.contents ? 'TYPE' : 'ARTIST'),
+                ),
               ],
               if (columns.detail) ...[
                 line,
