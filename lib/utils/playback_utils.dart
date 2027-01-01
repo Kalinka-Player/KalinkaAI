@@ -184,7 +184,10 @@ const _plainCodecs = {'FLAC', 'MP3', 'AAC', 'OPUS'};
 
 /// The codec [track]'s source keeps it in, or empty.
 String trackCodecLabel(Track? track) =>
-    audioFormatLabel(track?.mimeType, audioCodec: track?.audioCodec);
+    track == null ? '' : _codecLabel(track.format);
+
+String _codecLabel(StoredFormat format) =>
+    audioFormatLabel(format.mimeType, audioCodec: format.audioCodec);
 
 bool _isLoaded(PlaybackState state) =>
     state.mimeType != null ||
@@ -221,10 +224,12 @@ String _kilohertz(int hz) =>
 
 /// The format a track's source keeps it in, known before it plays, in
 /// full: `FLAC 24/96`, `DSD64`, `MP3`. Empty where the source says nothing.
-String trackFormatLabel(Track? track) => _trackFormat(track, spoken: false);
+String trackFormatLabel(Track? track) =>
+    track == null ? '' : _formatText(track.format, spoken: false);
 
 /// [trackFormatLabel] in words, for a screen reader: `FLAC, 24-bit, 96 kHz`.
-String trackFormatSpoken(Track? track) => _trackFormat(track, spoken: true);
+String trackFormatSpoken(Track? track) =>
+    track == null ? '' : _formatText(track.format, spoken: true);
 
 /// A sampling rate as it is written: `96 kHz`, `44.1 kHz`, `2.8 MHz`.
 String sampleRateLabel(int hz) => hz >= 1000000
@@ -290,18 +295,48 @@ const _losslessCodecs = {'FLAC', 'ALAC', 'WAV', 'AIFF', 'PCM', 'APE', 'WV'};
 
 /// The mark for [track]'s row, null where its source says nothing of its
 /// format: a bare row means unknown, never CD quality.
-TrackFormatMark? trackFormatMark(Track? track) {
-  final detail = trackFormatLabel(track);
-  if (track == null || detail.isEmpty) return null;
-  final codec = trackCodecLabel(track);
-  final rate = track.sampleRate ?? 0;
-  final bits = _depth(codec, track.bitsPerSample);
+TrackFormatMark? trackFormatMark(Track? track) =>
+    track == null ? null : _formatMark(track.format);
+
+/// The marks for a folder's [formats], one for each word its tracks' rows
+/// would show. A mark that stands for several formats gives no figures.
+List<TrackFormatMark> formatMarks(Iterable<StoredFormat> formats) {
+  final marks = <String, TrackFormatMark>{};
+  for (final mark in formats.map(_formatMark).nonNulls) {
+    marks.update(
+      mark.label,
+      (first) => first.detail == mark.detail
+          ? first
+          : TrackFormatMark(
+              label: mark.label,
+              grade: mark.grade,
+              detail: mark.label,
+              spoken: mark.label,
+            ),
+      ifAbsent: () => mark,
+    );
+  }
+  return marks.values.toList();
+}
+
+/// Whether a folder's row has anything to say of its [contents].
+bool namesContents(CatalogContents? contents) =>
+    contents != null &&
+    (contents.folders > 0 ||
+        contents.formats.any((format) => _formatMark(format) != null));
+
+TrackFormatMark? _formatMark(StoredFormat format) {
+  final detail = _formatText(format, spoken: false);
+  if (detail.isEmpty) return null;
+  final codec = _codecLabel(format);
+  final rate = format.sampleRate ?? 0;
+  final bits = _depth(codec, format.bitsPerSample);
   final (label, grade) = _grade(codec, bits, rate);
   return TrackFormatMark(
     label: label,
     grade: grade,
     detail: detail,
-    spoken: trackFormatSpoken(track),
+    spoken: _formatText(format, spoken: true),
     codec: codec,
     bitsPerSample: bits,
     sampleRate: rate,
@@ -334,11 +369,10 @@ int _depth(String codec, int? bits) =>
   );
 }
 
-String _trackFormat(Track? track, {required bool spoken}) {
-  if (track == null) return '';
-  final codec = trackCodecLabel(track);
-  final rate = track.sampleRate ?? 0;
-  final bits = _depth(codec, track.bitsPerSample);
+String _formatText(StoredFormat format, {required bool spoken}) {
+  final codec = _codecLabel(format);
+  final rate = format.sampleRate ?? 0;
+  final bits = _depth(codec, format.bitsPerSample);
   if (bits == 1 || _dsdCodecs.contains(codec)) return _dsdLabel(rate);
   // Figures with no format to name and no grade to give are no word for a
   // row: a rate alone, or a CD's depth with no rate, says nothing to show.

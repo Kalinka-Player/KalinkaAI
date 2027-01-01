@@ -127,6 +127,7 @@ class BrowseItemRows extends ConsumerWidget {
     return RowColumnsListing(
       details: RowColumnsListing.anyDetails(displayed),
       artists: RowColumnsListing.anyArtists(displayed),
+      contents: inFolder && RowColumnsListing.anyContents(displayed),
       tracks: displayed.every((item) => item.browseType == BrowseType.track),
       favorites: watchAnyFavorites(ref, displayed),
       table: table && RowColumnsListing.oneKind(displayed),

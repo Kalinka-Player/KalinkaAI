@@ -774,6 +774,9 @@ class _CatalogPageViewState extends ConsumerState<CatalogPageView> {
             trackIdsMemo,
             still: still,
             source: attributedSource(place.loaded),
+            // A source that counts the folders in this one says what each
+            // of them holds too.
+            contents: (listing.item?.catalog?.contents?.folders ?? 0) > 0,
           );
         }
         if (contentType == null) return const LoadingSpinner();
@@ -874,6 +877,7 @@ class _CatalogPageViewState extends ConsumerState<CatalogPageView> {
                         trackIdsMemo.foldersIn(loaded, _total),
                         _total,
                         trackIdsMemo.folderTagged(loaded, loaded),
+                        trackIdsMemo.contents(loaded),
                       )
                     : null,
               ),
@@ -1102,6 +1106,9 @@ class _CatalogPageViewState extends ConsumerState<CatalogPageView> {
             RowColumnsListing(
               details: trackIdsMemo.details(loaded) || memo.details(run),
               artists: trackIdsMemo.artists(loaded) || memo.artists(run),
+              contents:
+                  page.folderLayout &&
+                  (trackIdsMemo.contents(loaded) || memo.contents(run)),
               tracks: trackIdsMemo.tracksOnly(loaded),
               hideTrackType: trackIdsMemo.tracksOnly(loaded),
               favorites: trackIdsMemo.favorites(loaded) || memo.favorites(run),
@@ -1914,6 +1921,7 @@ Widget _waitingRows(
   required bool still,
   String? source,
   bool artistPage = false,
+  bool contents = false,
 }) {
   final (:index, :leading, :loaded, :total, :tracksFrom) = place;
   final inFolder = shape == ShimmerRowShape.folder;
@@ -1974,6 +1982,9 @@ Widget _waitingRows(
       artists: loaded.isEmpty
           ? shape == ShimmerRowShape.album || shape.track || tracksFrom != null
           : memo.artists(loaded) || (folders != null && end > folders),
+      contents:
+          inFolder &&
+          (loaded.isEmpty ? contents && folders != 0 : memo.contents(loaded)),
       tracks: tracksOnly,
       hideTrackType: tracksOnly,
       favorites: memo.favorites(loaded),
@@ -2242,6 +2253,18 @@ class _TrackIdsMemo {
       _artists = RowColumnsListing.anyArtists(loaded);
     }
     return _artists;
+  }
+
+  bool _contents = false;
+  int _contentsForLength = -1;
+
+  /// Whether any loaded folder says what it holds.
+  bool contents(List<BrowseItem> loaded) {
+    if (loaded.length != _contentsForLength) {
+      _contentsForLength = loaded.length;
+      _contents = RowColumnsListing.anyContents(loaded);
+    }
+    return _contents;
   }
 
   bool _favorites = false;

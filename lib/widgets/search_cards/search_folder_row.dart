@@ -5,10 +5,12 @@ import '../../data_model/data_model.dart';
 import '../../providers/search_session_provider.dart';
 import '../../providers/selection_state_provider.dart';
 import '../../theme/app_theme.dart';
+import '../../utils/playback_utils.dart';
 import '../keyboard/keyboard_activation.dart';
 import '../keyboard/remote_long_press.dart';
 import '../modifier_click.dart';
 import '../tap_highlight.dart';
+import '../track_format_badge.dart';
 import 'long_press_ring_painter.dart';
 import 'row_columns.dart';
 import 'selection_mark.dart';
@@ -48,6 +50,44 @@ class SearchFolderRow extends ConsumerStatefulWidget {
   ConsumerState<SearchFolderRow> createState() => _SearchFolderRowState();
 }
 
+/// What a folder holds, in the words its page would use: "Folders", then the
+/// badges of the formats among its own tracks. [rest] follows them.
+class _FolderType extends StatelessWidget {
+  final CatalogContents contents;
+  final String rest;
+
+  const _FolderType({required this.contents, this.rest = ''});
+
+  @override
+  Widget build(BuildContext context) {
+    final parts = <InlineSpan>[
+      if (contents.folders > 0) const TextSpan(text: 'Folders'),
+      for (final mark in formatMarks(contents.formats))
+        WidgetSpan(
+          alignment: PlaceholderAlignment.middle,
+          // The text already scales what it holds.
+          child: MediaQuery.withNoTextScaling(
+            child: TrackFormatBadge(mark: mark, opens: false),
+          ),
+        ),
+      if (rest.isNotEmpty) TextSpan(text: '\u00B7 $rest'),
+    ];
+    return Text.rich(
+      TextSpan(
+        children: [
+          for (final (i, part) in parts.indexed) ...[
+            if (i > 0) const TextSpan(text: ' '),
+            part,
+          ],
+        ],
+      ),
+      style: KalinkaTextStyles.trackRowSubtitle,
+      maxLines: 2,
+      overflow: TextOverflow.ellipsis,
+    );
+  }
+}
+
 class _SearchFolderRowState extends ConsumerState<SearchFolderRow>
     with LongPressRingMixin {
   @override
@@ -67,6 +107,8 @@ class _SearchFolderRowState extends ConsumerState<SearchFolderRow>
     // count its second line gives.
     final contents = item.catalog?.description ?? '';
     final details = contents.isNotEmpty ? contents : subname;
+    final held = item.catalog?.contents;
+    final type = namesContents(held) ? held : null;
     final selectionMode = ref.watch(
       selectionStateProvider.select((s) => s.isActive),
     );
@@ -179,14 +221,20 @@ class _SearchFolderRowState extends ConsumerState<SearchFolderRow>
                                   overflow: TextOverflow.ellipsis,
                                 ),
                                 const SizedBox(height: 3),
-                                Text(
-                                  subname.isEmpty || columns.detail
-                                      ? 'Folder'
-                                      : 'Folder · $subname',
-                                  style: KalinkaTextStyles.trackRowSubtitle,
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                ),
+                                if (type != null && !columns.artist)
+                                  _FolderType(
+                                    contents: type,
+                                    rest: columns.detail ? '' : subname,
+                                  )
+                                else
+                                  Text(
+                                    subname.isEmpty || columns.detail
+                                        ? 'Folder'
+                                        : 'Folder · $subname',
+                                    style: KalinkaTextStyles.trackRowSubtitle,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                  ),
                               ],
                             ),
                       ),
@@ -202,6 +250,9 @@ class _SearchFolderRowState extends ConsumerState<SearchFolderRow>
                         RowColumnCells(
                           columns: columns,
                           detail: details,
+                          type: type == null
+                              ? null
+                              : _FolderType(contents: type),
                           sourceOf: item.id,
                         ),
                         RowTrailing(columns: columns, child: chevron),

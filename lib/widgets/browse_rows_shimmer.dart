@@ -213,7 +213,9 @@ class BrowseRowsShimmer extends ConsumerWidget {
               height: shape.topAligned ? 60 : null,
               child: RowColumnCells.layout(
                 columns,
-                artist: folder ? null : ShimmerLine(subtitle, widthFactor: .65),
+                artist: folder && !columns.contents
+                    ? null
+                    : ShimmerLine(subtitle, widthFactor: .65),
                 detail: ShimmerLine(subtitle, widthFactor: .65),
                 source: ShimmerLine(subtitle, widthFactor: .55),
               ),
