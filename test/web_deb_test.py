@@ -99,6 +99,7 @@ class WebDebTest(unittest.TestCase):
             "audio/files.js",
             "audio/files.wasm",
             "cue/worker.js",
+            "cue/meter.js",
             "cue/decoder.js",
             "cue/decoder.wasm",
         ):

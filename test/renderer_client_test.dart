@@ -42,7 +42,7 @@ class FakeBackend implements RendererAudioBackend {
 
   set mixRateHz(int? rate) {
     _mixRateHz = rate;
-    _events.add(const BackendMixRateChanged());
+    _events.add(const BackendCapabilitiesChanged());
   }
 
   @override
@@ -154,6 +154,26 @@ class MusicBackend extends FakeBackend implements MusicOutput {
 
   @override
   ({int frame, int queued})? playout;
+}
+
+class MeterBackend extends FakeBackend implements MeterOutput {
+  @override
+  bool supportsMetering = true;
+
+  MeterMode mode = MeterMode.off;
+
+  @override
+  void setMeterMode(MeterMode mode) => this.mode = mode;
+
+  void measure({int? from}) => emit(
+    BackendLevels(
+      from ?? generation,
+      windowUs: 10000,
+      peak: const [0.5, 0.25],
+      rms: const [0.3, 0.15],
+      spectrum: List.filled(31, 24),
+    ),
+  );
 }
 
 const identity = RendererIdentity(
@@ -286,6 +306,97 @@ void main() {
     expect(capabilities.dsd, isFalse);
     expect(capabilities.livePcm, 0);
     expect(capabilities.levels, isFalse);
+    expect(capabilities.spectrum, isFalse);
+  });
+
+  group('renderer meters', () {
+    late MeterBackend backend;
+    late Harness h;
+    pb.Command meter(bool enabled, {bool spectrum = false}) =>
+        pb.Command()
+          ..meterLevels = pb.MeterLevels(enabled: enabled, spectrum: spectrum);
+
+    setUp(() {
+      backend = MeterBackend();
+      h = Harness(audio: backend);
+      expect(h.last.hello.capabilities.levels, isTrue);
+      expect(h.last.hello.capabilities.spectrum, isTrue);
+      h.playing('a');
+    });
+
+    tearDown(() => h.engine.dispose());
+
+    test('only the owning session can request levels and spectrum', () {
+      h.command(meter(true), sessionId: 'other');
+      expect(
+        h.last.commandRejected.command,
+        pb.ControlKind.CONTROL_KIND_METER_LEVELS,
+      );
+      expect(backend.mode, MeterMode.off);
+      h.sent.clear();
+      backend.measure();
+      expect(h.sent, isEmpty);
+
+      h.command(meter(true));
+      expect(backend.mode, MeterMode.levels);
+      backend.measure();
+      expect(h.last.sessionId, 's1');
+      expect(h.last.levels.windowUs, 10000);
+      expect(h.last.levels.peak, [0.5, 0.25]);
+      expect(h.last.levels.rms.first, closeTo(0.3, 1e-6));
+      expect(h.last.levels.bands, 0);
+      expect(h.last.levels.spectrum, isEmpty);
+
+      h.command(meter(true, spectrum: true));
+      expect(backend.mode, MeterMode.spectrum);
+      backend.measure();
+      expect(h.last.levels.bands, 31);
+      expect(h.last.levels.spectrum, List.filled(31, 24));
+      h.command(meter(false, spectrum: true));
+      expect(backend.mode, MeterMode.off);
+      h.sent.clear();
+      backend.measure();
+      expect(h.sent, isEmpty);
+    });
+
+    test('drops stale, preparing, paused and stopped measurements', () {
+      h.command(meter(true));
+      final old = backend.generation;
+      h.setSource('b');
+      backend.measure();
+      backend.playing();
+      backend.measure(from: old);
+      backend.measure();
+      h.command(pb.Command()..pause = pb.Pause());
+      backend.measure();
+      h.command(pb.Command()..stop = pb.Stop());
+      backend.measure();
+      expect(h.sent.where((e) => e.hasLevels()), hasLength(1));
+    });
+
+    test('releases the meter on disconnect and at session end', () {
+      h.command(meter(true));
+      h.reconnect();
+      expect(backend.mode, MeterMode.off);
+      h.welcome();
+      h.command(meter(true, spectrum: true));
+      expect(backend.mode, MeterMode.spectrum);
+      h.engine.abandonSession();
+      expect(backend.mode, MeterMode.off);
+    });
+
+    test('withdraws both capabilities when the source cannot be measured', () {
+      h.command(meter(true));
+      backend.supportsMetering = false;
+      backend.emit(const BackendCapabilitiesChanged());
+      expect(h.last.capabilitiesChanged.capabilities.levels, isFalse);
+      expect(h.last.capabilitiesChanged.capabilities.spectrum, isFalse);
+      h.command(meter(true));
+      expect(backend.mode, MeterMode.off);
+      backend.supportsMetering = true;
+      backend.emit(const BackendCapabilitiesChanged());
+      expect(h.last.capabilitiesChanged.capabilities.spectrum, isTrue);
+    });
   });
 
   test('the output rate is stated, shown and restated when it changes', () {

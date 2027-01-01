@@ -57,7 +57,7 @@ void main() {
     expect(backend.mixRateHz, inInclusiveRange(8000, 768000));
     backend.refreshMixRate();
     await Future<void>.delayed(Duration.zero);
-    expect(events.whereType<BackendMixRateChanged>(), isEmpty);
+    expect(events.whereType<BackendCapabilitiesChanged>(), isEmpty);
   });
 
   test('coming back to the window asks for the rate again', () async {
@@ -70,7 +70,7 @@ void main() {
     );
     web.window.dispatchEvent(web.Event('focus'));
     await Future<void>.delayed(Duration.zero);
-    expect(events.whereType<BackendMixRateChanged>(), hasLength(1));
+    expect(events.whereType<BackendCapabilitiesChanged>(), hasLength(1));
     expect(backend.mixRateHz, 16000);
   });
 

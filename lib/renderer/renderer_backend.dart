@@ -34,6 +34,14 @@ abstract interface class MusicOutput {
   ({int frame, int queued})? get playout;
 }
 
+enum MeterMode { off, levels, spectrum }
+
+/// An output that can measure the audio before software volume.
+abstract interface class MeterOutput {
+  bool get supportsMetering;
+  void setMeterMode(MeterMode mode);
+}
+
 abstract interface class RendererAudioBackend {
   /// Every container this backend decodes; empty when it cannot tell.
   List<PlayableContainer> get formats;
@@ -128,9 +136,25 @@ class BackendDeviceFormat extends BackendEvent {
   });
 }
 
-/// [RendererAudioBackend.mixRateHz] changed.
-class BackendMixRateChanged extends BackendEvent {
-  const BackendMixRateChanged() : super(0);
+/// The browser's mix rate or ability to measure the current source changed.
+class BackendCapabilitiesChanged extends BackendEvent {
+  const BackendCapabilitiesChanged() : super(0);
+}
+
+/// Consecutive stereo windows, with one optional third-octave spectrum each.
+class BackendLevels extends BackendEvent {
+  final int windowUs;
+  final List<double> peak;
+  final List<double> rms;
+  final List<int> spectrum;
+
+  const BackendLevels(
+    super.generation, {
+    required this.windowUs,
+    required this.peak,
+    required this.rms,
+    this.spectrum = const [],
+  });
 }
 
 /// How long the loaded source runs. Separate from the device, which is known

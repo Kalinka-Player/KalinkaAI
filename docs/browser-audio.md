@@ -29,6 +29,21 @@ content URLs with HEAD before consuming any bytes of a live stream. It
 recognises the server's `X-Kalinka-Live` header and common ICY headers.
 Transitions involving live audio are outside the Web Audio schedule.
 
+## VU meters and spectrum
+
+When **This browser** plays a file or a continuous stream, the full-screen
+Now Playing display can show meters on this or another connected device.
+Tap the cover to change styles. The server asks the renderer for levels
+while a display watches and requests the spectrum only for that style.
+Live radio uses HTML Audio and reports metering as unavailable.
+
+The renderer reads scheduled PCM before the volume control. Every 40 ms it
+uses the playback clock and available output latency to select samples up to
+50 ms ahead of what is heard. A separate worker measures stereo peak and RMS
+in 10 ms windows. For the spectrum it mixes the channels to mono and runs a
+Hann-windowed FFT every other window, reporting 31 third-octave bands. The
+worker runs on plain HTTP and has no part in decoding or playing audio.
+
 ## Disc images
 
 The browser advertises `frame_ranges` for FLAC and WAV. A compatible server
@@ -122,6 +137,8 @@ The smoke test serves generated WAV files to Chromium on loopback, two of them
 as WAV streams of unknown length, plus framed music PCM with a 64-bit origin.
 It checks every sample, five contiguous sources, the total frame count,
 live stream routing, malformed records and replacement of a blocked reader.
+It checks pre-volume metering through joins, pause and seek, and verifies
+stereo levels and spectrum calibration at 48, 96 and 192 kHz.
 It verifies 25 seconds of buffered playback after a server failure.
 It also seeks backward with a single-use successor already queued. When
 the FLAC command-line encoder is available, the test holds a 17-second

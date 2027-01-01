@@ -11,6 +11,7 @@ import 'dart:math' as math;
 import 'package:web/web.dart' as web;
 
 import 'renderer_backend.dart';
+import 'scheduled_meter.dart';
 
 extension type _Chunk(JSObject _) implements JSObject {
   external JSArray<JSFloat32Array> get planes;
@@ -28,11 +29,18 @@ extension type _Chunk(JSObject _) implements JSObject {
 }
 
 class ScheduledAudio {
-  ScheduledAudio(this.device, this.emit, this.onLive, this._volume);
+  ScheduledAudio(
+    this.device,
+    this.emit,
+    this.onLive,
+    this._volume, {
+    required this.onMeterError,
+  });
 
   final web.AudioContext device;
   final void Function(BackendEvent) emit;
   final void Function(String, int) onLive;
+  final void Function() onMeterError;
 
   static bool get supported =>
       globalContext.has('Worker') &&
@@ -48,6 +56,41 @@ class ScheduledAudio {
   _Track? _next;
   bool _paused = false;
   bool _playing = false;
+  MeterMode _meterMode = MeterMode.off;
+  ScheduledMeter? _meter;
+
+  void setMeterMode(MeterMode mode) {
+    if (_meterMode == mode) return;
+    _meterMode = mode;
+    _stopMeter();
+    _startMeter();
+  }
+
+  void _stopMeter() {
+    _meter?.dispose();
+    _meter = null;
+  }
+
+  void _startMeter() {
+    if (_meterMode == MeterMode.off || !_playing || _meter != null) return;
+    try {
+      final meter = _meter = ScheduledMeter(
+        _context!,
+        spectrum: _meterMode == MeterMode.spectrum,
+        generation: () => _generation,
+        emit: emit,
+        onError: onMeterError,
+      );
+      // A listener can arrive after the whole track has been scheduled.
+      for (final track in [_current, _next].nonNulls) {
+        for (final entry in track.scheduled.entries) {
+          meter.add(entry.key.buffer!, entry.value, track.skip);
+        }
+      }
+    } catch (_) {
+      onMeterError();
+    }
+  }
 
   bool get isPaused => _paused;
 
@@ -55,8 +98,7 @@ class ScheduledAudio {
     final track = _current;
     final context = _context;
     if (track == null || track.origin == null || context == null) return null;
-    final latency = context.has('outputLatency') ? context.outputLatency : 0.0;
-    final now = context.currentTime - (latency.isFinite ? latency : 0);
+    final now = outputTime(context);
     final frame = ((now - track.origin!) * track.rate).floor().clamp(
       track.offset,
       track.until,
@@ -81,6 +123,7 @@ class ScheduledAudio {
     final music = isMusicStream(item.mimeType, item.uri);
     web.Worker? reader;
     final prepared = _next?.item == item && (advance || music);
+    if (!prepared || !advance) _stopMeter();
     if (!prepared && !advance && music && old?.music == true) {
       reader = old!.worker;
       old.worker = null;
@@ -107,6 +150,8 @@ class ScheduledAudio {
 
   void prepareNext(PlaybackItem? item) {
     if (_next?.item == item) return;
+    final boundary = _current?.endTime;
+    if (_next != null && boundary != null) _meter?.cancelFrom(boundary);
     _next?.dispose();
     _next = item == null ? null : _load(item);
   }
@@ -176,7 +221,11 @@ class ScheduledAudio {
     if (track.complete && track.pending.isEmpty && track.scheduled.isEmpty) {
       if (active && !track.reportedEnd) {
         track.reportedEnd = true;
-        if (_next == null) unawaited(_setSuspended(true));
+        _playing = false;
+        if (_next == null) {
+          _stopMeter();
+          unawaited(_setSuspended(true));
+        }
         emit(BackendEnded(_generation));
       }
       return;
@@ -244,8 +293,10 @@ class ScheduledAudio {
             _context?.state == 'running') {
           _playing = true;
           emit(BackendPlaying(_generation));
+          _startMeter();
         } else if (_playing && track.scheduled.isEmpty && !track.complete) {
           _playing = false;
+          _stopMeter();
           emit(BackendStalled(_generation));
         }
         if (track.endTime != null && _next != null) _pump(_next!);
@@ -278,7 +329,7 @@ class ScheduledAudio {
     }
     // Keep one origin for all blocks to avoid cumulative rounding error.
     track.origin ??= when - first / rate;
-    track.scheduled.add(node);
+    track.scheduled[node] = when;
     node.onended = ((web.Event _) {
       if (track.disposed) return;
       node.disconnect();
@@ -287,15 +338,17 @@ class ScheduledAudio {
     }).toJS;
     // Only complete, browser-decoded files need an offset here. The worker
     // has already sought and clipped its own output in source frames.
-    final skip = track.whole ? track.offset : 0;
+    final skip = track.skip;
     node.start(
       (when * context.sampleRate).round() / context.sampleRate,
       skip / rate,
     );
     track.until += buffer.length - skip;
+    _meter?.add(buffer, when, skip);
   }
 
   void pause() {
+    _stopMeter();
     _current?.hold(true);
     _paused = true;
     _playing = false;
@@ -340,6 +393,7 @@ class ScheduledAudio {
   }
 
   void _closeClock() {
+    _stopMeter();
     _context?.onstatechange = null;
     _context?.close();
     _context = null;
@@ -351,7 +405,8 @@ class _Track {
   final PlaybackItem item;
   late final music = isMusicStream(item.mimeType, item.uri);
   final pending = Queue<web.AudioBuffer>();
-  final scheduled = <web.AudioBufferSourceNode>{};
+  final scheduled = <web.AudioBufferSourceNode, double>{};
+  int get skip => whole ? offset : 0;
   web.Worker? worker;
   int channels = 0, depth = 0;
   int rate = 0, frames = 0, offset = 0, until = 0;
@@ -496,7 +551,7 @@ class _Track {
   }
 
   void unschedule() {
-    for (final node in scheduled.toList().reversed) {
+    for (final node in scheduled.keys.toList().reversed) {
       if (!disposed) pending.addFirst(node.buffer!);
       node.onended = null;
       node.stop();

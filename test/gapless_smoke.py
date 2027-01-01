@@ -273,6 +273,47 @@ async function replaceBlockedReader() {
     worker.terminate();
   }
 }
+async function checkMeter() {
+  const worker = new Worker('/cue/meter.js');
+  const ask = blocks => new Promise((resolve, reject) => {
+    worker.onerror = reject;
+    worker.onmessage = ({data}) => resolve(data);
+    worker.postMessage(blocks);
+  });
+  try {
+    for (const rate of [48000, 96000, 192000]) {
+      const tone = (hz, peak) => Float32Array.from({length: rate / 5},
+        (_, i) => peak * Math.sin(2 * Math.PI * hz * i / rate));
+      const left = tone(1000, 0.5), right = tone(2000, 0.25);
+      const part = (from, to) => ({rate, spectrum: true,
+        left: left.slice(from, to), right: right.slice(from, to)});
+      if ((await ask([part(0, 17)])).length) throw Error('Premature level window');
+      const [levels] = await ask([part(17, 4013), part(4013)]);
+      if (levels.windowUs !== 10000 || levels.peak.length !== 40 ||
+          levels.spectrum.length !== 20 * 31) throw Error('Lost meter samples');
+      for (let i = 0; i < 40; i++) {
+        const peak = i % 2 ? 0.25 : 0.5;
+        if (levels.peak[i] !== peak || Math.abs(levels.rms[i] - peak / Math.SQRT2) > 1e-6)
+          throw Error('Wrong stereo levels at ' + rate);
+      }
+      // In the mono mix the two tones are at -12 and -18 dBFS.
+      const bands = levels.spectrum.slice(-31);
+      if (bands[17] !== 24 || bands[20] !== 36 || Math.min(...bands) !== 24)
+        throw Error('Wrong spectrum at ' + rate + ': ' + bands);
+      const [silent] = await ask([{rate, spectrum: true, reset: true,
+        left, right: left.map(v => -v)}]);
+      if (silent.spectrum.some(v => v !== 255)) throw Error('Stale spectrum or wrong mono mix');
+    }
+    const left = new Float32Array(480), right = new Float32Array(480);
+    left[0] = NaN;
+    right[0] = Infinity;
+    const [clean] = await ask([{rate: 48000, spectrum: true, left, right}]);
+    if (clean.peak.some(v => v !== 0) || clean.rms.some(v => v !== 0) ||
+        clean.spectrum.some(v => v !== 255)) throw Error('Invalid PCM reached the meter');
+  } finally {
+    worker.terminate();
+  }
+}
 async function incrementalFlac() {
   const worker = new Worker('/cue/worker.js');
   const url = new URL('/silent.flac?epoch=19', location);
@@ -305,6 +346,8 @@ async function report(failure) {
       await checkReadAhead('/ahead.wav');
       const schedule = checkSchedule();
       if (schedule !== 'ok') throw new Error(schedule);
+      await checkMeter();
+      await probeMeter();
       await probeSeek();
       const resumed = checkSchedule(160000, 0, 1);
       if (resumed !== 'ok') throw new Error('after direct seek: ' + resumed);
@@ -536,7 +579,7 @@ def run(tmp, player, resources):
                     raise AssertionError("Continuous playback failed")
                 print(
                     "Contiguous files and streams of unknown length, live routing, "
-                    f"read-ahead and {len(fixtures)} codec fixtures passed"
+                    f"metering, read-ahead and {len(fixtures)} codec fixtures passed"
                 )
             finally:
                 # Let Chromium flush its temporary profile before cleanup.
